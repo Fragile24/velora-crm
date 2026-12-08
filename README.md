@@ -1,17 +1,39 @@
 # Velora CRM
 
-Full-stack CRM monorepo built with **Next.js** (React 19, Tailwind CSS, `ui-sdk`), **NestJS**, **Prisma**, and **PostgreSQL**.
+Multi-tenant CRM monorepo built with **Next.js** (React 19, Tailwind CSS, `ui-sdk`), **NestJS**, **Prisma**, and **PostgreSQL Row-Level Security (RLS)**.
 
 ## Project Structure
 
 ```text
 velora-crm/
 ├── apps/
-│   ├── api/          # NestJS 12 + Prisma 7 + PostgreSQL API (http://localhost:4000/api)
-│   └── web/          # Next.js 16 + React 19 + Tailwind CSS + ui-sdk (http://localhost:3000)
+│   ├── api/
+│   │   ├── prisma/
+│   │   │   ├── schema.prisma           # Multi-tenant CRM schema
+│   │   │   └── migrations/             # DDL + PostgreSQL RLS policies
+│   │   └── src/
+│   │       ├── database/               # PrismaService & TenantDbService (RLS tx wrapper)
+│   │       ├── tenancy/                # AsyncLocalStorage context, middleware, global guard
+│   │       ├── health/                 # Public health + RLS role verification
+│   │       ├── tenants/                # Workspace onboarding & active tenant info
+│   │       ├── companies/              # Tenant-scoped companies module
+│   │       ├── contacts/               # Tenant-scoped contacts module
+│   │       ├── deals/                  # Tenant-scoped deals module
+│   │       └── activities/             # Tenant-scoped activities module
+│   └── web/                            # Next.js 16 + React 19 + Tailwind CSS + ui-sdk
+├── docker/
+│   └── postgres/init/                  # Creates non-superuser `velora_app` role for RLS
 ├── docker-compose.yml
 └── package.json
 ```
+
+## Multi-Tenant Row-Level Isolation (PostgreSQL RLS)
+
+Every tenant-scoped table (`tenant_members`, `companies`, `contacts`, `deals`, `activities`) carries a `tenant_id` column, composite tenant indexes, tenant-scoped unique constraints, and fail-closed PostgreSQL Row-Level Security policies:
+
+- **Runtime Role (`DATABASE_URL`):** connects as `velora_app` (`NOSUPERUSER NOBYPASSRLS`) so PostgreSQL physically enforces RLS on every query.
+- **Migration Role (`DIRECT_DATABASE_URL`):** connects as `postgres` (table owner) to apply Prisma migrations and RLS policies.
+- **Per-Request Scoping:** `TenantContextMiddleware` initializes an `AsyncLocalStorage` store, `TenantGuard` resolves and validates `x-tenant-id` or `x-tenant-slug` headers, and `TenantDbService.withTenant()` runs `SELECT set_config('app.current_tenant_id', $1, true)` inside each transaction (pool-safe `SET LOCAL`).
 
 ## Quick Start
 
@@ -28,34 +50,32 @@ cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env.local
 ```
 
-### 3. Start PostgreSQL
+### 3. Start PostgreSQL & apply migrations
 
 ```bash
 npm run db:up
-```
-
-### 4. Generate Prisma client & run migrations
-
-```bash
 npm run db:generate
 npm run db:migrate
 ```
 
-### 5. Run both apps in development
+### 4. Run both apps in development
 
 ```bash
 npm run dev
 ```
 
+### 5. Create a workspace and call tenant-scoped endpoints
+
+```bash
+# 1. Create a tenant workspace (public endpoint)
+curl -X POST http://localhost:4000/api/tenants \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Acme Corp","slug":"acme","ownerEmail":"founder@acme.com"}'
+
+# 2. Query tenant-scoped endpoints with x-tenant-slug (or x-tenant-id)
+curl http://localhost:4000/api/contacts -H "x-tenant-slug: acme"
+```
+
 - Web: `http://localhost:3000`
 - API Health: `http://localhost:4000/api/health`
-- API Contacts: `http://localhost:4000/api/contacts`
-
-## Useful Scripts
-
-- `npm run dev` — Start NestJS API and Next.js web app together
-- `npm run build` — Generate Prisma client and build both apps
-- `npm run db:up` / `npm run db:down` — Start or stop PostgreSQL via Docker Compose
-- `npm run db:generate` — Generate Prisma client
-- `npm run db:migrate` — Run Prisma migrations
-- `npm run db:studio` — Open Prisma Studio
+- API Routes: `/api/tenants`, `/api/companies`, `/api/contacts`, `/api/deals`, `/api/activities`

@@ -7,6 +7,30 @@ datasource db {
   provider = "postgresql"
 }
 
+enum TenantPlan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum ContactStatus {
+  LEAD
+  ACTIVE
+  INACTIVE
+}
+
 enum DealStage {
   LEAD
   QUALIFIED
@@ -16,40 +40,151 @@ enum DealStage {
   LOST
 }
 
+enum ActivityType {
+  NOTE
+  CALL
+  EMAIL
+  MEETING
+  TASK
+}
+
+model Tenant {
+  id         String         @id @default(cuid())
+  name       String
+  slug       String         @unique
+  plan       TenantPlan     @default(FREE)
+  status     TenantStatus   @default(ACTIVE)
+  members    TenantMember[]
+  companies  Company[]
+  contacts   Contact[]
+  deals      Deal[]
+  activities Activity[]
+  createdAt  DateTime       @default(now()) @map("created_at")
+  updatedAt  DateTime       @updatedAt @map("updated_at")
+
+  @@map("tenants")
+}
+
+model User {
+  id           String         @id @default(cuid())
+  email        String         @unique
+  name         String
+  passwordHash String?        @map("password_hash")
+  memberships  TenantMember[]
+  contacts     Contact[]      @relation("ContactOwner")
+  deals        Deal[]         @relation("DealOwner")
+  activities   Activity[]     @relation("ActivityAuthor")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+model TenantMember {
+  id        String     @id @default(cuid())
+  tenantId  String     @map("tenant_id")
+  userId    String     @map("user_id")
+  role      MemberRole @default(MEMBER)
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+  @@index([userId])
+  @@map("tenant_members")
+}
+
 model Company {
   id        String    @id @default(cuid())
+  tenantId  String    @map("tenant_id")
   name      String
-  domain    String?   @unique
+  domain    String?
   industry  String?
+  website   String?
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   contacts  Contact[]
   deals     Deal[]
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  @@unique([tenantId, domain])
+  @@index([tenantId, createdAt])
+  @@map("companies")
 }
 
 model Contact {
-  id        String   @id @default(cuid())
-  firstName String
-  lastName  String
-  email     String   @unique
-  phone     String?
-  title     String?
-  companyId String?
-  company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
-  deals     Deal[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String        @id @default(cuid())
+  tenantId   String        @map("tenant_id")
+  companyId  String?       @map("company_id")
+  ownerId    String?       @map("owner_id")
+  firstName  String        @map("first_name")
+  lastName   String        @map("last_name")
+  email      String
+  phone      String?
+  title      String?
+  status     ContactStatus @default(LEAD)
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  company    Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  owner      User?         @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  deals      Deal[]
+  activities Activity[]
+  createdAt  DateTime      @default(now()) @map("created_at")
+  updatedAt  DateTime      @updatedAt @map("updated_at")
+
+  @@unique([tenantId, email])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, companyId])
+  @@map("contacts")
 }
 
 model Deal {
-  id        String    @id @default(cuid())
-  title     String
-  value     Int       @default(0)
-  stage     DealStage @default(LEAD)
-  companyId String?
-  company   Company?  @relation(fields: [companyId], references: [id], onDelete: SetNull)
-  contactId String?
-  contact   Contact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id              String     @id @default(cuid())
+  tenantId        String     @map("tenant_id")
+  companyId       String?    @map("company_id")
+  contactId       String?    @map("contact_id")
+  ownerId         String?    @map("owner_id")
+  title           String
+  valueCents      Int        @default(0) @map("value_cents")
+  currency        String     @default("USD")
+  stage           DealStage  @default(LEAD)
+  expectedCloseAt DateTime?  @map("expected_close_at")
+  tenant          Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  company         Company?   @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  contact         Contact?   @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  owner           User?      @relation("DealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  activities      Activity[]
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  @@index([tenantId, stage])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, companyId])
+  @@index([tenantId, contactId])
+  @@map("deals")
+}
+
+model Activity {
+  id          String       @id @default(cuid())
+  tenantId    String       @map("tenant_id")
+  contactId   String?      @map("contact_id")
+  dealId      String?      @map("deal_id")
+  authorId    String?      @map("author_id")
+  type        ActivityType @default(NOTE)
+  subject     String
+  body        String?
+  dueAt       DateTime?    @map("due_at")
+  completedAt DateTime?    @map("completed_at")
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  contact     Contact?     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  deal        Deal?        @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  author      User?        @relation("ActivityAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, contactId])
+  @@index([tenantId, dealId])
+  @@map("activities")
 }

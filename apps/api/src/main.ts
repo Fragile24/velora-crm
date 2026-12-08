@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { TENANT_ID_HEADER, TENANT_SLUG_HEADER } from './tenancy/tenant.guard.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -11,6 +12,12 @@ async function bootstrap() {
   app.enableCors({
     origin: process.env.CORS_ORIGIN ?? 'http://localhost:3000',
     credentials: true,
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      TENANT_ID_HEADER,
+      TENANT_SLUG_HEADER,
+    ],
   });
 
   const port = Number(process.env.PORT ?? 4000);

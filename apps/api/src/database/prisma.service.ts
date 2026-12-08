@@ -10,7 +10,7 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
   constructor() {
     const connectionString =
       process.env.DATABASE_URL ??
-      'postgresql://postgres:postgres@localhost:5432/velora_crm?schema=public';
+      'postgresql://velora_app:velora_app_pass@localhost:5432/velora_crm?schema=public';
     const pool = new pg.Pool({ connectionString });
     const adapter = new PrismaPg(pool);
     super({ adapter });
