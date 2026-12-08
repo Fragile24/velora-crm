@@ -58,7 +58,7 @@ export function CampaignsFilterPanel({
   };
 
   return (
-    <aside className="w-full shrink-0 rounded-lg border border-slate-200 bg-white p-4 lg:w-72">
+    <aside className="crm-surface-enter w-full shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-xs lg:w-64">
       <search>
         <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
           <h2 className="text-sm font-semibold text-slate-900">

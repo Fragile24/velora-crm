@@ -113,12 +113,9 @@ export function HomeOverview() {
   const { t } = useI18n();
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-10 sm:px-6">
-      <header className="space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-widest text-blue-700">
-          {t("home.kicker")}
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight text-slate-900">
+    <div className="flex w-full flex-col gap-6 px-4 py-7 sm:px-6 lg:px-8">
+      <header className="space-y-1.5">
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
           {t("home.title")}
         </h1>
         <p className="max-w-2xl text-sm text-slate-600">{t("home.subtitle")}</p>
@@ -155,7 +152,7 @@ export function HomeOverview() {
               <li key={item.href}>
                 <Link
                   href={item.href}
-                  className="group flex h-full flex-col gap-2 rounded-lg border border-slate-200 bg-white p-4 transition-colors hover:border-blue-300 hover:bg-blue-50/50"
+                  className="crm-card-link group flex h-full flex-col gap-2 rounded-lg border border-slate-200 bg-white p-4 hover:border-blue-300 hover:bg-blue-50/50"
                 >
                   <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-700 group-hover:bg-blue-100">
                     <Icon className="h-4 w-4" aria-hidden="true" />
@@ -163,7 +160,7 @@ export function HomeOverview() {
                   <span className="flex items-center gap-1 text-sm font-semibold text-slate-900">
                     {t(item.labelKey)}
                     <ArrowRightIcon
-                      className="h-3.5 w-3.5 text-slate-400 group-hover:text-blue-700"
+                      className="h-3.5 w-3.5 text-slate-400 transition-transform duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-blue-700"
                       aria-hidden="true"
                     />
                   </span>
@@ -208,7 +205,7 @@ export function HomeOverview() {
               <li key={item.href}>
                 <Link
                   href={item.href}
-                  className="group flex h-full flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50/60 p-4 transition-colors hover:border-blue-300 hover:bg-blue-50/50"
+                  className="crm-card-link group flex h-full flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50/60 p-4 hover:border-blue-300 hover:bg-blue-50/50"
                 >
                   <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-blue-700 shadow-xs">
                     <Icon className="h-4 w-4" aria-hidden="true" />
@@ -216,7 +213,7 @@ export function HomeOverview() {
                   <span className="flex items-center gap-1 text-sm font-semibold text-slate-900">
                     {t(item.labelKey)}
                     <ArrowRightIcon
-                      className="h-3.5 w-3.5 text-slate-400 group-hover:text-blue-700"
+                      className="h-3.5 w-3.5 text-slate-400 transition-transform duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-blue-700"
                       aria-hidden="true"
                     />
                   </span>

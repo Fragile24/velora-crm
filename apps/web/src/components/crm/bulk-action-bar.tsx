@@ -37,7 +37,7 @@ export function BulkActionBar({
     <div
       role="region"
       aria-label="Bulk selection actions"
-      className="flex flex-col gap-2 rounded-lg border border-blue-200 bg-blue-50/90 px-4 py-2.5"
+      className="crm-surface-enter flex flex-col gap-2 rounded-xl border border-blue-200 bg-blue-50/90 px-4 py-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 text-sm text-blue-950">

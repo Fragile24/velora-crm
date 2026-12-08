@@ -53,8 +53,8 @@ export function PaginationBar({
   const end = Math.min(page * pageSize, total);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm">
-      <div className="flex flex-wrap items-center gap-4 text-slate-600">
+    <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm shadow-xs">
+      <div className="flex flex-wrap items-center gap-4 text-slate-600 tabular-nums">
         <span>
           Showing <strong className="font-semibold text-slate-900">{start}–{end}</strong>{" "}
           of <strong className="font-semibold text-slate-900">{total}</strong>{" "}

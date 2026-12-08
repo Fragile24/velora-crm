@@ -63,7 +63,7 @@ export function DataTable<T extends { id: string }>({
     : "";
 
   return (
-    <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-white">
+    <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
       <div role="status" className="visually-hidden">
         {sortAnnouncement}
       </div>
@@ -158,7 +158,7 @@ export function DataTable<T extends { id: string }>({
                       colSpan={columns.length + (renderRowActions ? 2 : 1)}
                       className="py-3"
                     >
-                      <div className="h-5 w-full animate-pulse rounded bg-slate-100" />
+                      <div className="h-5 w-full animate-pulse rounded bg-[var(--surface-muted)]" />
                     </td>
                   </tr>
                 ))

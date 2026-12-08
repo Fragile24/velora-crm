@@ -11,8 +11,9 @@ import {
   SelectValue,
 } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
-import { CheckIcon, ChevronDownIcon, GlobeIcon, SparklesIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, GlobeIcon, PaletteIcon, SparklesIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { ThemeModeSelector } from "@/components/crm/theme-toggle";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import {
   COMMON_TIMEZONES,
@@ -175,6 +176,20 @@ export function LocalizationPanel({
               </Select>
             </Field>
           </div>
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-5">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <PaletteIcon className="h-4 w-4 text-blue-700" aria-hidden="true" />
+              Appearance Theme
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Follow your operating system automatically, or pin light or dark
+              mode for this workspace.
+            </p>
+          </div>
+          <ThemeModeSelector />
         </div>
       </section>
 

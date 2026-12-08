@@ -1,6 +1,14 @@
 "use client";
 
 import {
+  Drawer,
+  DrawerBackdrop,
+  DrawerClose,
+  DrawerContent,
+  DrawerTitle,
+  DrawerTrigger,
+} from "@ui-sdk/react/drawer";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -8,84 +16,52 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@ui-sdk/react/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import {
-  BriefcaseBusinessIcon,
-  Building2Icon,
-  CalendarDaysIcon,
   CheckIcon,
   ChevronDownIcon,
-  ContactIcon,
-  LayoutDashboardIcon,
-  ListTodoIcon,
-  MegaphoneIcon,
-  PhoneCallIcon,
+  MenuIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   PlusIcon,
-  ShieldCheckIcon,
   SparklesIcon,
-  UsersRoundIcon,
+  XIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Suspense, useState, type ReactNode } from "react";
+import { Suspense, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CreateOrganizationDialog } from "@/features/organization/components/create-organization-dialog";
 import { useI18n } from "@/lib/i18n/i18n-context";
-import type { TranslationKey } from "@/lib/i18n/messages";
 import { useTenant } from "@/lib/tenant-context";
+import { ActiveRouteTitle, SidebarNavList } from "./sidebar-nav";
+import { ThemeToggleButton } from "./theme-toggle";
 
-const NAV_ITEMS: readonly {
-  href: string;
-  labelKey: TranslationKey;
-  icon: typeof LayoutDashboardIcon;
-}[] = [
-  { href: "/", labelKey: "nav.overview", icon: LayoutDashboardIcon },
-  { href: "/leads", labelKey: "nav.leads", icon: UsersRoundIcon },
-  { href: "/contacts", labelKey: "nav.contacts", icon: ContactIcon },
-  { href: "/accounts", labelKey: "nav.accounts", icon: Building2Icon },
-  { href: "/deals", labelKey: "nav.deals", icon: BriefcaseBusinessIcon },
-  { href: "/tasks", labelKey: "nav.tasks", icon: ListTodoIcon },
-  { href: "/meetings", labelKey: "nav.meetings", icon: CalendarDaysIcon },
-  { href: "/calls", labelKey: "nav.calls", icon: PhoneCallIcon },
-  { href: "/campaigns", labelKey: "nav.campaigns", icon: MegaphoneIcon },
-  { href: "/organization", labelKey: "nav.organization", icon: ShieldCheckIcon },
-];
+const SIDEBAR_STORAGE_KEY = "velora:sidebar-collapsed";
+const sidebarListeners = new Set<() => void>();
+let inMemoryCollapsed: boolean | null = null;
 
-function CrmNavLinks() {
-  const pathname = usePathname();
-  const { t } = useI18n();
+function subscribeSidebar(listener: () => void): () => void {
+  sidebarListeners.add(listener);
+  return () => sidebarListeners.delete(listener);
+}
 
-  return (
-    <nav
-      aria-label="CRM Modules"
-      className="hidden min-w-0 flex-1 items-center gap-0.5 overflow-x-auto md:flex"
-    >
-      {NAV_ITEMS.map((item) => {
-        const Icon = item.icon;
-        const isActive =
-          item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+function getClientSidebarCollapsed(): boolean {
+  if (inMemoryCollapsed !== null) return inMemoryCollapsed;
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            aria-current={isActive ? "page" : undefined}
-            className={
-              isActive
-                ? "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-blue-50 px-2.5 py-1.5 text-sm font-semibold text-blue-700"
-                : "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-            }
-          >
-            <Icon className="h-4 w-4" aria-hidden="true" />
-            {t(item.labelKey)}
-          </Link>
-        );
-      })}
-    </nav>
-  );
+function getServerSidebarCollapsed(): boolean {
+  return false;
 }
 
 export function CrmShell({ children }: { children: ReactNode }) {
   const {
     tenantSlug,
+    activeTenant,
     tenants,
     members,
     activeUserId,
@@ -94,6 +70,25 @@ export function CrmShell({ children }: { children: ReactNode }) {
   } = useTenant();
   const { t } = useI18n();
   const [createOrgOpen, setCreateOrgOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const collapsed = useSyncExternalStore(
+    subscribeSidebar,
+    getClientSidebarCollapsed,
+    getServerSidebarCollapsed,
+  );
+
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    inMemoryCollapsed = next;
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+    for (const listener of sidebarListeners) {
+      listener();
+    }
+  };
 
   const workspaceItems = tenants.map((item) => ({
     value: item.slug,
@@ -107,109 +102,269 @@ export function CrmShell({ children }: { children: ReactNode }) {
       label: `${m.name} (${m.roleName ?? m.role})`,
     }));
 
+  const workspaceSwitcher =
+    workspaceItems.length > 0 ? (
+      <Select
+        items={workspaceItems}
+        value={tenantSlug}
+        onValueChange={(next) => {
+          if (typeof next === "string" && next) setTenantSlug(next);
+        }}
+      >
+        <SelectTrigger
+          aria-label="Active workspace"
+          className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-control)] bg-[var(--surface-control)] px-2.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-control-hover)]"
+        >
+          <span className="truncate">
+            <SelectValue />
+          </span>
+          <ChevronDownIcon
+            className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
+            aria-hidden="true"
+          />
+        </SelectTrigger>
+        <SelectContent
+          sideOffset={4}
+          className="min-w-48 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-1"
+        >
+          {workspaceItems.map((ws) => (
+            <SelectItem
+              key={ws.value}
+              value={ws.value}
+              className="flex cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-sm text-[var(--text-secondary)] data-highlighted:bg-[var(--surface-hover)] data-highlighted:text-[var(--text-primary)]"
+            >
+              {ws.label}
+              <SelectItemIndicator>
+                <CheckIcon
+                  className="h-4 w-4 text-[var(--accent-text)]"
+                  aria-hidden="true"
+                />
+              </SelectItemIndicator>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    ) : (
+      <div className="truncate rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-2 text-xs font-medium text-[var(--text-muted)]">
+        {t("header.workspace")}: {tenantSlug}
+      </div>
+    );
+
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
-      <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
-        <div className="flex min-w-0 flex-1 items-center gap-4">
+    <div className="flex min-h-dvh bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+      <aside
+        aria-label="Primary sidebar"
+        className={`crm-sidebar no-print sticky top-0 hidden h-dvh shrink-0 flex-col md:flex ${
+          collapsed ? "w-[68px]" : "w-60"
+        }`}
+      >
+        <div
+          className={`flex h-14 shrink-0 items-center border-b border-[var(--border-subtle)] px-3 ${
+            collapsed ? "justify-center" : "justify-between gap-2"
+          }`}
+        >
           <Link
-            href="/leads"
-            className="flex shrink-0 items-center gap-2 text-sm font-semibold tracking-tight text-slate-900"
+            href="/"
+            className="flex min-w-0 items-center gap-2.5 text-sm font-semibold tracking-tight text-[var(--text-primary)]"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-700 text-white">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs">
               <SparklesIcon className="h-4 w-4" aria-hidden="true" />
             </span>
-            <span>Velora CRM</span>
+            {!collapsed ? <span className="truncate">Velora CRM</span> : null}
           </Link>
 
-          <Suspense fallback={<div className="hidden h-8 w-64 md:block" />}>
-            <CrmNavLinks />
-          </Suspense>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          {activeMemberItems.length > 0 && activeUserId ? (
-            <Select
-              items={activeMemberItems}
-              value={activeUserId}
-              onValueChange={(next) => {
-                if (typeof next === "string" && next) setActiveUserId(next);
-              }}
-            >
-              <SelectTrigger
-                aria-label={t("header.actingAs")}
-                className="hidden h-8 max-w-48 items-center justify-between gap-2 rounded-md border border-slate-300 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 lg:inline-flex"
+          {!collapsed ? (
+            <Tooltip>
+              <TooltipTrigger
+                type="button"
+                onClick={toggleCollapsed}
+                aria-label="Collapse sidebar"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
               >
-                <span className="truncate">
-                  <SelectValue />
-                </span>
-                <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
-              </SelectTrigger>
-              <SelectContent className="min-w-56 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                {activeMemberItems.map((member) => (
-                  <SelectItem
-                    key={member.value}
-                    value={member.value}
-                    className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs text-slate-700 data-highlighted:bg-slate-100"
-                  >
-                    {member.label}
-                    <SelectItemIndicator>
-                      <CheckIcon className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
-                    </SelectItemIndicator>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                <PanelLeftCloseIcon className="h-4 w-4" aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent
+                side="right"
+                sideOffset={8}
+                className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)]"
+              >
+                Collapse sidebar
+              </TooltipContent>
+            </Tooltip>
           ) : null}
-
-          {workspaceItems.length > 0 ? (
-            <Select
-              items={workspaceItems}
-              value={tenantSlug}
-              onValueChange={(next) => {
-                if (typeof next === "string" && next) setTenantSlug(next);
-              }}
-            >
-              <SelectTrigger
-                aria-label="Active workspace"
-                className="inline-flex h-8 min-w-32 items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <SelectValue />
-                <ChevronDownIcon className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-              </SelectTrigger>
-              <SelectContent className="min-w-44 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                {workspaceItems.map((ws) => (
-                  <SelectItem
-                    key={ws.value}
-                    value={ws.value}
-                    className="flex cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
-                  >
-                    {ws.label}
-                    <SelectItemIndicator>
-                      <CheckIcon className="h-4 w-4 text-blue-700" aria-hidden="true" />
-                    </SelectItemIndicator>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <span className="rounded-md border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
-              {t("header.workspace")}: {tenantSlug}
-            </span>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setCreateOrgOpen(true)}
-            aria-label={t("header.newOrg")}
-            title={t("header.newOrg")}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-          >
-            <PlusIcon className="h-4 w-4" aria-hidden="true" />
-          </button>
         </div>
-      </header>
 
-      <main className="flex flex-1 flex-col">{children}</main>
+        {!collapsed ? (
+          <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] p-2.5">
+            <div className="min-w-0 flex-1">{workspaceSwitcher}</div>
+            <Tooltip>
+              <TooltipTrigger
+                type="button"
+                onClick={() => setCreateOrgOpen(true)}
+                aria-label={t("header.newOrg")}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-control)] bg-[var(--surface-control)] text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)] hover:text-[var(--text-primary)]"
+              >
+                <PlusIcon className="h-4 w-4" aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent
+                side="right"
+                sideOffset={8}
+                className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)]"
+              >
+                {t("header.newOrg")}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-1.5 border-b border-[var(--border-subtle)] py-2.5">
+            <Tooltip>
+              <TooltipTrigger
+                type="button"
+                onClick={toggleCollapsed}
+                aria-label="Expand sidebar"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+              >
+                <PanelLeftOpenIcon className="h-4 w-4" aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent
+                side="right"
+                sideOffset={8}
+                className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)]"
+              >
+                Expand sidebar
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        )}
+
+        <Suspense fallback={<div className="flex-1" />}>
+          <SidebarNavList collapsed={collapsed} />
+        </Suspense>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="crm-topbar no-print sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 px-4 sm:px-6 lg:px-7">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="md:hidden">
+              <Drawer
+                side="left"
+                open={mobileMenuOpen}
+                onOpenChange={setMobileMenuOpen}
+              >
+                <DrawerTrigger
+                  aria-label="Open navigation menu"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)]"
+                >
+                  <MenuIcon className="h-4 w-4" aria-hidden="true" />
+                </DrawerTrigger>
+                <DrawerBackdrop className="fixed inset-0 bg-slate-950/50" />
+                <DrawerContent className="flex h-dvh w-72 max-w-[82vw] flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)] text-[var(--text-primary)] shadow-2xl">
+                  <div className="flex h-14 items-center justify-between border-b border-[var(--border-subtle)] px-4">
+                    <DrawerTitle className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--accent-foreground)]">
+                        <SparklesIcon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      Velora CRM
+                    </DrawerTitle>
+                    <DrawerClose
+                      aria-label="Close navigation menu"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+                    >
+                      <XIcon className="h-4 w-4" aria-hidden="true" />
+                    </DrawerClose>
+                  </div>
+                  <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] p-3">
+                    <div className="min-w-0 flex-1">{workspaceSwitcher}</div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        setCreateOrgOpen(true);
+                      }}
+                      aria-label={t("header.newOrg")}
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-control)] bg-[var(--surface-control)] text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)]"
+                    >
+                      <PlusIcon className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <Suspense fallback={<div className="flex-1" />}>
+                    <SidebarNavList
+                      onNavigate={() => setMobileMenuOpen(false)}
+                    />
+                  </Suspense>
+                </DrawerContent>
+              </Drawer>
+            </div>
+
+            <div className="flex min-w-0 items-center gap-2 text-sm">
+              <span className="hidden truncate font-medium text-[var(--text-muted)] sm:inline">
+                {activeTenant?.name ?? tenantSlug}
+              </span>
+              <span
+                aria-hidden="true"
+                className="hidden text-[var(--border-strong)] sm:inline"
+              >
+                /
+              </span>
+              <span className="truncate font-semibold text-[var(--text-primary)]">
+                <Suspense fallback={<span>Velora CRM</span>}>
+                  <ActiveRouteTitle />
+                </Suspense>
+              </span>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            {activeMemberItems.length > 0 && activeUserId ? (
+              <Select
+                items={activeMemberItems}
+                value={activeUserId}
+                onValueChange={(next) => {
+                  if (typeof next === "string" && next) setActiveUserId(next);
+                }}
+              >
+                <SelectTrigger
+                  aria-label={t("header.actingAs")}
+                  className="inline-flex h-8 max-w-52 items-center justify-between gap-2 rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <span className="truncate">
+                    <SelectValue />
+                  </span>
+                  <ChevronDownIcon
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
+                    aria-hidden="true"
+                  />
+                </SelectTrigger>
+                <SelectContent
+                  align="end"
+                  sideOffset={4}
+                  className="min-w-56 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-1"
+                >
+                  {activeMemberItems.map((member) => (
+                    <SelectItem
+                      key={member.value}
+                      value={member.value}
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs text-[var(--text-secondary)] data-highlighted:bg-[var(--surface-hover)] data-highlighted:text-[var(--text-primary)]"
+                    >
+                      {member.label}
+                      <SelectItemIndicator>
+                        <CheckIcon
+                          className="h-3.5 w-3.5 text-[var(--accent-text)]"
+                          aria-hidden="true"
+                        />
+                      </SelectItemIndicator>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+
+            <ThemeToggleButton />
+          </div>
+        </header>
+
+        <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+      </div>
 
       <CreateOrganizationDialog
         open={createOrgOpen}

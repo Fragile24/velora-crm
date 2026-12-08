@@ -58,13 +58,13 @@ export function ApiStatus() {
   }, []);
 
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-neutral-200 p-6 dark:border-neutral-800">
+    <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-6">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h2 className="text-sm font-medium text-neutral-500 dark:text-neutral-400">
+          <h2 className="text-sm font-medium text-slate-600">
             Backend Connection
           </h2>
-          <p className="mt-1 text-base font-semibold">
+          <p className="mt-1 text-base font-semibold text-slate-900">
             {health
               ? `${health.service} (${health.status})`
               : error
@@ -72,19 +72,23 @@ export function ApiStatus() {
                 : "Checking API…"}
           </p>
         </div>
-        <Button onClick={checkHealth} pendingAnnouncement="Checking API health">
+        <Button
+          onClick={checkHealth}
+          pendingAnnouncement="Checking API health"
+          className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        >
           Refresh Status
         </Button>
       </div>
 
-      <div className="flex flex-wrap gap-3 text-sm text-neutral-600 dark:text-neutral-300">
-        <span className="rounded-md bg-neutral-100 px-2.5 py-1 dark:bg-neutral-900">
+      <div className="flex flex-wrap gap-3 text-sm text-slate-600">
+        <span className="rounded-md bg-slate-100 px-2.5 py-1">
           API: {API_URL}
         </span>
-        <span className="rounded-md bg-neutral-100 px-2.5 py-1 dark:bg-neutral-900">
+        <span className="rounded-md bg-slate-100 px-2.5 py-1">
           PostgreSQL: {health ? health.database : "unknown"}
         </span>
-        <span className="rounded-md bg-neutral-100 px-2.5 py-1 dark:bg-neutral-900">
+        <span className="rounded-md bg-slate-100 px-2.5 py-1">
           RLS:{" "}
           {health?.rlsEnforced === true
             ? "enforced"
@@ -95,7 +99,7 @@ export function ApiStatus() {
       </div>
 
       {error ? (
-        <p className="text-sm text-neutral-500 dark:text-neutral-400">
+        <p className="text-sm text-slate-500">
           {error} — run <code className="font-mono">bun run db:up</code> and{" "}
           <code className="font-mono">bun run dev</code> from the repo root.
         </p>
