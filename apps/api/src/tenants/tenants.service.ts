@@ -12,9 +12,33 @@ import { TenantsRepository } from './tenants.repository.js';
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+export interface TenantMemberResponseDto {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
 @Injectable()
 export class TenantsService {
   constructor(private readonly tenantsRepository: TenantsRepository) {}
+
+  async findAllActive(): Promise<TenantResponseDto[]> {
+    const tenants = await this.tenantsRepository.findAllActive();
+    return tenants.map(toTenantResponse);
+  }
+
+  async findMembers(): Promise<TenantMemberResponseDto[]> {
+    const members = await this.tenantsRepository.findMembersForActiveTenant();
+    return members.map((member) => ({
+      id: member.id,
+      userId: member.user.id,
+      name: member.user.name,
+      email: member.user.email,
+      role: member.role,
+    }));
+  }
 
   async create(input: CreateTenantDto): Promise<TenantResponseDto> {
     const name = input.name?.trim();

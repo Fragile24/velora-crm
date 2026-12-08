@@ -55,12 +55,13 @@ cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env.local
 ```
 
-### 3. Start PostgreSQL & apply migrations
+### 3. Start PostgreSQL, apply migrations & seed sample workspace
 
 ```bash
 bun run db:up
 bun run db:generate
 bun run db:migrate
+bun run db:seed
 ```
 
 ### 4. Run both apps in development
@@ -68,6 +69,8 @@ bun run db:migrate
 ```bash
 bun run dev
 ```
+
+Open `http://localhost:3000/leads` (seeded workspace: `velora` with 3 owners and 32 sample leads). See [docs/MODULE_PATTERN.md](./docs/MODULE_PATTERN.md) for the canonical CRM module blueprint.
 
 ### 5. Useful Commands
 

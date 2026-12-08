@@ -29,6 +29,7 @@
     "db:down": "docker compose down",
     "db:generate": "bun run --filter api prisma:generate",
     "db:migrate": "bun run --filter api prisma:migrate",
+    "db:seed": "bun run --filter api prisma:seed",
     "db:studio": "bun run --filter api prisma:studio"
   }
 }

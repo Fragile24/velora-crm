@@ -1,0 +1,277 @@
+"use client";
+
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuItemIcon,
+  MenuSeparator,
+  MenuTrigger,
+} from "@ui-sdk/react/menu";
+import {
+  EllipsisVerticalIcon,
+  EyeIcon,
+  MailXIcon,
+  PencilIcon,
+  Trash2Icon,
+} from "lucide-react";
+import Link from "next/link";
+import { useMemo } from "react";
+import {
+  DataTable,
+  type DataTableColumn,
+  type SortOrder,
+} from "@/components/crm/data-table";
+import {
+  formatCurrency,
+  getRatingLabel,
+  getSourceLabel,
+  getStatusLabel,
+  RATING_BADGE_CLASSES,
+  STATUS_BADGE_CLASSES,
+} from "../leads.constants";
+import type { LeadRecord } from "../leads.types";
+
+interface LeadsTableProps {
+  leads: LeadRecord[];
+  selectedIds: string[];
+  onSelectedIdsChange: (ids: string[]) => void;
+  sortBy: string;
+  sortOrder: SortOrder;
+  onSortChange: (sortKey: string) => void;
+  onRequestDelete: (lead: LeadRecord) => void;
+  loading?: boolean;
+  onResetFilters?: () => void;
+}
+
+export function LeadsTable({
+  leads,
+  selectedIds,
+  onSelectedIdsChange,
+  sortBy,
+  sortOrder,
+  onSortChange,
+  onRequestDelete,
+  loading,
+  onResetFilters,
+}: LeadsTableProps) {
+  const columns = useMemo<DataTableColumn<LeadRecord>[]>(
+    () => [
+      {
+        key: "lastName",
+        header: "Lead Name",
+        sortKey: "lastName",
+        renderCell: (lead) => (
+          <div className="min-w-44">
+            <Link
+              href={`/leads/${lead.id}`}
+              className="font-medium text-blue-700 hover:underline"
+            >
+              {lead.fullName}
+            </Link>
+            {lead.title ? (
+              <p className="truncate text-xs text-slate-500">{lead.title}</p>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: "company",
+        header: "Company",
+        sortKey: "company",
+        renderCell: (lead) => (
+          <div className="min-w-36">
+            <p className="font-medium text-slate-900">{lead.company}</p>
+            {lead.industry ? (
+              <p className="text-xs text-slate-500">{lead.industry}</p>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: "email",
+        header: "Email",
+        sortKey: "email",
+        renderCell: (lead) => (
+          <div className="flex items-center gap-1.5 text-slate-700">
+            <span className="max-w-48 truncate">{lead.email ?? "—"}</span>
+            {lead.emailOptOut ? (
+              <span
+                title="Email Opt Out enabled"
+                className="inline-flex items-center gap-0.5 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"
+              >
+                <MailXIcon className="h-3 w-3" aria-hidden="true" />
+                Opt-out
+              </span>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: "phone",
+        header: "Phone",
+        sortKey: "phone",
+        renderCell: (lead) => (
+          <span className="whitespace-nowrap text-slate-700">
+            {lead.phone ?? lead.mobile ?? "—"}
+          </span>
+        ),
+      },
+      {
+        key: "leadStatus",
+        header: "Lead Status",
+        sortKey: "leadStatus",
+        renderCell: (lead) => (
+          <span
+            className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_BADGE_CLASSES[lead.leadStatus]}`}
+          >
+            {getStatusLabel(lead.leadStatus)}
+          </span>
+        ),
+      },
+      {
+        key: "leadSource",
+        header: "Lead Source",
+        sortKey: "leadSource",
+        renderCell: (lead) => (
+          <span className="whitespace-nowrap text-slate-700">
+            {getSourceLabel(lead.leadSource)}
+          </span>
+        ),
+      },
+      {
+        key: "rating",
+        header: "Rating",
+        sortKey: "rating",
+        renderCell: (lead) =>
+          lead.rating ? (
+            <span
+              className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${RATING_BADGE_CLASSES[lead.rating]}`}
+            >
+              {getRatingLabel(lead.rating)}
+            </span>
+          ) : (
+            <span className="text-slate-400">—</span>
+          ),
+      },
+      {
+        key: "annualRevenue",
+        header: "Annual Revenue",
+        sortKey: "annualRevenue",
+        align: "right",
+        renderCell: (lead) => (
+          <span className="whitespace-nowrap font-mono text-xs text-slate-800">
+            {formatCurrency(lead.annualRevenue)}
+          </span>
+        ),
+      },
+      {
+        key: "owner",
+        header: "Lead Owner",
+        renderCell: (lead) => (
+          <span className="whitespace-nowrap text-slate-700">
+            {lead.owner?.name ?? "Unassigned"}
+          </span>
+        ),
+      },
+      {
+        key: "createdAt",
+        header: "Created",
+        sortKey: "createdAt",
+        renderCell: (lead) => (
+          <time
+            dateTime={lead.createdAt}
+            className="whitespace-nowrap text-xs text-slate-500"
+          >
+            {new Date(lead.createdAt).toLocaleDateString()}
+          </time>
+        ),
+      },
+    ],
+    [],
+  );
+
+  return (
+    <DataTable
+      caption="CRM Leads directory"
+      rows={leads}
+      columns={columns}
+      selectedIds={selectedIds}
+      onSelectedIdsChange={onSelectedIdsChange}
+      sortBy={sortBy}
+      sortOrder={sortOrder}
+      onSortChange={onSortChange}
+      getRowLabel={(lead) => `${lead.fullName} (${lead.company})`}
+      loading={loading}
+      renderRowActions={(lead) => (
+        <Menu>
+          <MenuTrigger
+            aria-label={`Actions for ${lead.fullName}`}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+          >
+            <EllipsisVerticalIcon className="h-4 w-4" aria-hidden="true" />
+          </MenuTrigger>
+          <MenuContent
+            align="end"
+            sideOffset={4}
+            className="min-w-40 rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
+          >
+            <MenuItem
+              render={<Link href={`/leads/${lead.id}`} />}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
+            >
+              <MenuItemIcon>
+                <EyeIcon className="h-4 w-4" aria-hidden="true" />
+              </MenuItemIcon>
+              View Lead
+            </MenuItem>
+            <MenuItem
+              render={<Link href={`/leads/${lead.id}/edit`} />}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
+            >
+              <MenuItemIcon>
+                <PencilIcon className="h-4 w-4" aria-hidden="true" />
+              </MenuItemIcon>
+              Modify Lead
+            </MenuItem>
+            <MenuSeparator className="my-1 h-px bg-slate-100" />
+            <MenuItem
+              destructive
+              onSelect={() => onRequestDelete(lead)}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 data-highlighted:bg-red-50"
+            >
+              <MenuItemIcon>
+                <Trash2Icon className="h-4 w-4" aria-hidden="true" />
+              </MenuItemIcon>
+              Delete Lead
+            </MenuItem>
+          </MenuContent>
+        </Menu>
+      )}
+      emptyState={
+        <div className="space-y-2 py-4">
+          <p className="text-sm font-medium text-slate-700">
+            No leads match your current filters.
+          </p>
+          <div className="flex items-center justify-center gap-3">
+            {onResetFilters ? (
+              <button
+                type="button"
+                onClick={onResetFilters}
+                className="text-sm font-medium text-blue-700 hover:underline"
+              >
+                Reset filters
+              </button>
+            ) : null}
+            <Link
+              href="/leads/new"
+              className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
+            >
+              Create Lead
+            </Link>
+          </div>
+        </div>
+      }
+    />
+  );
+}

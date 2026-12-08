@@ -10,6 +10,12 @@ export class TenantsController {
   constructor(private readonly tenantsService: TenantsService) {}
 
   @PublicTenant()
+  @Get()
+  findAllActive() {
+    return this.tenantsService.findAllActive();
+  }
+
+  @PublicTenant()
   @Post()
   create(@Body() body: CreateTenantDto) {
     return this.tenantsService.create(body);
@@ -18,5 +24,10 @@ export class TenantsController {
   @Get('current')
   getCurrent(@CurrentTenant() tenant: ActiveTenant) {
     return this.tenantsService.findById(tenant.tenantId);
+  }
+
+  @Get('members')
+  getMembers() {
+    return this.tenantsService.findMembers();
   }
 }

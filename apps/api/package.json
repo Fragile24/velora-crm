@@ -22,6 +22,7 @@
     "test:e2e": "bunx vitest run --config ./vitest.config.e2e.ts",
     "prisma:generate": "bunx prisma generate",
     "prisma:migrate": "bunx prisma migrate dev",
+    "prisma:seed": "bun prisma/seed.ts",
     "prisma:studio": "bunx prisma studio"
   },
   "dependencies": {

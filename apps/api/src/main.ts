@@ -18,6 +18,7 @@ async function bootstrap() {
       TENANT_ID_HEADER,
       TENANT_SLUG_HEADER,
     ],
+    exposedHeaders: ['Content-Disposition'],
   });
 
   const port = Number(process.env.PORT ?? 4000);

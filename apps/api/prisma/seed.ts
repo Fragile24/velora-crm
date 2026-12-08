@@ -1,0 +1,384 @@
+import 'dotenv/config';
+import { PrismaPg } from '@prisma/adapter-pg';
+import pg from 'pg';
+import {
+  LeadRating,
+  LeadSource,
+  LeadStatus,
+  PrismaClient,
+} from '../src/generated/prisma/client.js';
+
+const connectionString =
+  process.env.DIRECT_DATABASE_URL ??
+  process.env.DATABASE_URL ??
+  'postgresql://postgres:postgres@localhost:5432/velora_crm?schema=public';
+
+const pool = new pg.Pool({ connectionString });
+const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+
+const SAMPLE_LEADS = [
+  {
+    firstName: 'Elena',
+    lastName: 'Vance',
+    company: 'Northstar Robotics',
+    title: 'VP of Operations',
+    email: 'elena.vance@northstar-robotics.io',
+    secondaryEmail: 'e.vance@personal.io',
+    phone: '+1-415-555-0141',
+    mobile: '+1-415-555-0191',
+    fax: '+1-415-555-0100',
+    website: 'https://northstar-robotics.io',
+    leadSource: LeadSource.TRADE_SHOW,
+    leadStatus: LeadStatus.PRE_QUALIFIED,
+    industry: 'Manufacturing',
+    noOfEmployees: 420,
+    annualRevenue: '18500000.00',
+    rating: LeadRating.HOT,
+    emailOptOut: false,
+    skypeId: 'elena.northstar',
+    twitter: '@elenavance',
+    country: 'United States',
+    building: 'Suite 900, Pier 70',
+    street: '420 22nd Street',
+    city: 'San Francisco',
+    state: 'CA',
+    zipCode: '94107',
+    coordinates: '37.7582, -122.3853',
+    description:
+      'Met at Automate Expo. Evaluating multi-site CRM rollout for Q2 across 4 manufacturing hubs.',
+  },
+  {
+    firstName: 'Marcus',
+    lastName: 'Okafor',
+    company: 'Helios Cloud Systems',
+    title: 'Chief Revenue Officer',
+    email: 'm.okafor@helioscloud.com',
+    phone: '+1-212-555-0174',
+    mobile: '+1-917-555-0132',
+    website: 'https://helioscloud.com',
+    leadSource: LeadSource.WEBSITE,
+    leadStatus: LeadStatus.CONTACTED,
+    industry: 'SaaS',
+    noOfEmployees: 185,
+    annualRevenue: '12400000.00',
+    rating: LeadRating.HOT,
+    emailOptOut: false,
+    twitter: '@marcusokafor',
+    country: 'United States',
+    building: 'Floor 24',
+    street: '140 Broadway',
+    city: 'New York',
+    state: 'NY',
+    zipCode: '10005',
+    coordinates: '40.7088, -74.0101',
+    description:
+      'Inbound enterprise demo request. Needs row-level multi-tenant isolation for regional sales pods.',
+  },
+  {
+    firstName: 'Hannah',
+    lastName: 'Lindqvist',
+    company: 'Fjord Biotech AB',
+    title: 'Head of Commercial',
+    email: 'hannah@fjordbiotech.se',
+    phone: '+46-8-555-0182',
+    website: 'https://fjordbiotech.se',
+    leadSource: LeadSource.PARTNER,
+    leadStatus: LeadStatus.NEW,
+    industry: 'Healthcare',
+    noOfEmployees: 95,
+    annualRevenue: '6200000.00',
+    rating: LeadRating.WARM,
+    emailOptOut: false,
+    country: 'Sweden',
+    building: 'House 4B',
+    street: 'Sveavägen 98',
+    city: 'Stockholm',
+    state: 'Stockholm',
+    zipCode: '113 50',
+    coordinates: '59.3452, 18.0558',
+    description: 'Referred by Nordic implementation partner for clinical pipeline tracking.',
+  },
+  {
+    firstName: 'Kenji',
+    lastName: 'Takahashi',
+    company: 'Kuroda Logistics',
+    title: 'Director of IT',
+    email: 'k.takahashi@kuroda-logistics.jp',
+    phone: '+81-3-5550-0114',
+    mobile: '+81-90-5550-0194',
+    website: 'https://kuroda-logistics.jp',
+    leadSource: LeadSource.EXTERNAL_REFERRAL,
+    leadStatus: LeadStatus.ATTEMPTED_TO_CONTACT,
+    industry: 'Logistics',
+    noOfEmployees: 1200,
+    annualRevenue: '84000000.00',
+    rating: LeadRating.ACTIVE,
+    emailOptOut: true,
+    skypeId: 'kenji.kuroda',
+    country: 'Japan',
+    building: 'Marunouchi Park Bldg 15F',
+    street: '2-6-1 Marunouchi',
+    city: 'Tokyo',
+    state: 'Tokyo',
+    zipCode: '100-6915',
+    coordinates: '35.6795, 139.7615',
+    description: 'Prefers direct phone outreach; opted out of automated marketing campaigns.',
+  },
+  {
+    firstName: 'Priya',
+    lastName: 'Nair',
+    company: 'Solis FinTech',
+    title: 'Founder & CEO',
+    email: 'priya@solisfintech.co.uk',
+    phone: '+44-20-7946-0199',
+    website: 'https://solisfintech.co.uk',
+    leadSource: LeadSource.WEB_DOWNLOAD,
+    leadStatus: LeadStatus.PRE_QUALIFIED,
+    industry: 'Finance',
+    noOfEmployees: 64,
+    annualRevenue: '4900000.00',
+    rating: LeadRating.HOT,
+    emailOptOut: false,
+    twitter: '@priyanair_fin',
+    country: 'United Kingdom',
+    building: 'Level 8, Moor Place',
+    street: '1 Fore Street Avenue',
+    city: 'London',
+    state: 'Greater London',
+    zipCode: 'EC2Y 9DT',
+    coordinates: '51.5186, -0.0906',
+    description: 'Downloaded multi-tenant security whitepaper; scheduled technical review.',
+  },
+  {
+    firstName: 'Lucas',
+    lastName: 'Ferreira',
+    company: 'Verde Energia',
+    title: 'Sales Operations Lead',
+    email: 'lucas.ferreira@verdeenergia.com.br',
+    phone: '+55-11-5555-0148',
+    website: 'https://verdeenergia.com.br',
+    leadSource: LeadSource.COLD_CALL,
+    leadStatus: LeadStatus.CONTACT_IN_FUTURE,
+    industry: 'Energy',
+    noOfEmployees: 310,
+    annualRevenue: '27500000.00',
+    rating: LeadRating.WARM,
+    emailOptOut: false,
+    country: 'Brazil',
+    building: 'Torre Sul, Conj 1204',
+    street: 'Av. Brigadeiro Faria Lima 3477',
+    city: 'São Paulo',
+    state: 'SP',
+    zipCode: '04538-133',
+    coordinates: '-23.5868, -46.6821',
+    description: 'Current vendor renewal expires in October; follow up in Q3.',
+  },
+  {
+    firstName: 'Claire',
+    lastName: 'Beaumont',
+    company: 'Atelier Lumière',
+    title: 'Managing Director',
+    email: 'claire@atelierlumiere.fr',
+    phone: '+33-1-42-68-55-12',
+    website: 'https://atelierlumiere.fr',
+    leadSource: LeadSource.ADVERTISEMENT,
+    leadStatus: LeadStatus.NEW,
+    industry: 'Retail',
+    noOfEmployees: 48,
+    annualRevenue: '3100000.00',
+    rating: LeadRating.COLD,
+    emailOptOut: false,
+    country: 'France',
+    street: '24 Rue du Faubourg Saint-Honoré',
+    city: 'Paris',
+    state: 'Île-de-France',
+    zipCode: '75008',
+    coordinates: '48.8698, 2.3189',
+    description: 'Clicked LinkedIn campaign for boutique retail clienteling.',
+  },
+  {
+    firstName: 'David',
+    lastName: 'Kowalski',
+    company: 'Apex Freight Tech',
+    title: 'Head of Partnerships',
+    email: null,
+    phone: '+1-312-555-0166',
+    website: 'https://apexfreight.io',
+    leadSource: LeadSource.SEMINAR_PARTNER,
+    leadStatus: LeadStatus.NOT_CONTACTED,
+    industry: 'Logistics',
+    noOfEmployees: 240,
+    annualRevenue: '15800000.00',
+    rating: LeadRating.WARM,
+    emailOptOut: false,
+    country: 'United States',
+    street: '233 S Wacker Drive',
+    city: 'Chicago',
+    state: 'IL',
+    zipCode: '60606',
+    coordinates: '41.8789, -87.6359',
+    description: 'Phone-only lead captured at partner seminar; needs email enrichment.',
+  },
+];
+
+const EXTRA_COMPANIES = [
+  ['Aurelia Health', 'Healthcare', 'United States', 'Boston', 'MA', 320, '21000000.00'],
+  ['Cobalt Security', 'Technology', 'Canada', 'Toronto', 'ON', 140, '9800000.00'],
+  ['Kestrel Aviation', 'Manufacturing', 'Germany', 'Munich', 'BY', 780, '63000000.00'],
+  ['Meridian Retail Group', 'Retail', 'Australia', 'Sydney', 'NSW', 540, '41500000.00'],
+  ['Opal Education Labs', 'Education', 'United Kingdom', 'Manchester', 'ENG', 82, '3900000.00'],
+  ['Stratos Telecom', 'Telecommunications', 'Singapore', 'Singapore', 'SG', 610, '52000000.00'],
+  ['Quarry Real Estate', 'Real Estate', 'United States', 'Austin', 'TX', 115, '14200000.00'],
+  ['Boreal Consulting', 'Consulting', 'Canada', 'Vancouver', 'BC', 75, '7100000.00'],
+  ['Vanguard Analytics', 'SaaS', 'United States', 'Seattle', 'WA', 210, '19400000.00'],
+  ['Cinder Energy', 'Energy', 'Netherlands', 'Amsterdam', 'NH', 260, '24800000.00'],
+  ['Lumen MedTech', 'Healthcare', 'Switzerland', 'Zurich', 'ZH', 175, '16900000.00'],
+  ['Harbor Payments', 'Finance', 'Ireland', 'Dublin', 'D', 295, '33000000.00'],
+  ['Trellis Commerce', 'Retail', 'United States', 'Denver', 'CO', 92, '5600000.00'],
+  ['Redwood AI', 'Technology', 'United States', 'Palo Alto', 'CA', 58, '8400000.00'],
+  ['Saffron Hospitality', 'Hospitality', 'Spain', 'Barcelona', 'CT', 410, '29000000.00'],
+  ['Orchid BioLabs', 'Healthcare', 'South Korea', 'Seoul', 'SEO', 230, '18200000.00'],
+  ['Ironclad Supply', 'Logistics', 'United States', 'Atlanta', 'GA', 350, '31500000.00'],
+  ['Beacon Legal Tech', 'SaaS', 'United Kingdom', 'Bristol', 'ENG', 68, '4700000.00'],
+  ['Atlas Robotics', 'Manufacturing', 'Germany', 'Berlin', 'BE', 190, '15300000.00'],
+  ['Zephyr Mobility', 'Transportation', 'France', 'Lyon', 'ARA', 155, '11200000.00'],
+  ['Crestline Media', 'Media', 'United States', 'Los Angeles', 'CA', 130, '10600000.00'],
+  ['Summit Agritech', 'Agriculture', 'Australia', 'Melbourne', 'VIC', 88, '6400000.00'],
+  ['Cascade Cloud', 'SaaS', 'United States', 'Portland', 'OR', 112, '9100000.00'],
+  ['Pinnacle Capital', 'Finance', 'United States', 'Miami', 'FL', 205, '47000000.00'],
+] as const;
+
+const FIRST_NAMES = [
+  'Nadia', 'Owen', 'Camila', 'Liam', 'Sora', 'Mateo', 'Freya', 'Noah',
+  'Zara', 'Ethan', 'Amina', 'Julian', 'Chloe', 'Ravi', 'Tessa', 'Victor',
+  'Mila', 'Caleb', 'Yuki', 'Samir', 'Nora', 'Gabriel', 'Anika', 'Leo',
+];
+
+const LAST_NAMES = [
+  'Reyes', 'Bennett', 'Morales', 'Gallagher', 'Watanabe', 'Silva', 'Nyman', 'Brooks',
+  'Al-Mansoor', 'Kim', 'Diallo', 'Weber', 'Tremblay', 'Patel', 'Keller', 'Novak',
+  'Haddad', 'Foster', 'Sato', 'Choudhury', 'Olsen', 'Costa', 'Desai', 'Moretti',
+];
+
+const STATUS_CYCLE = [
+  LeadStatus.NEW,
+  LeadStatus.CONTACTED,
+  LeadStatus.PRE_QUALIFIED,
+  LeadStatus.ATTEMPTED_TO_CONTACT,
+  LeadStatus.CONTACT_IN_FUTURE,
+  LeadStatus.NOT_CONTACTED,
+  LeadStatus.NOT_QUALIFIED,
+  LeadStatus.LOST_LEAD,
+];
+
+const SOURCE_CYCLE = [
+  LeadSource.WEBSITE,
+  LeadSource.TRADE_SHOW,
+  LeadSource.PARTNER,
+  LeadSource.COLD_CALL,
+  LeadSource.EMPLOYEE_REFERRAL,
+  LeadSource.WEB_DOWNLOAD,
+  LeadSource.ADVERTISEMENT,
+  LeadSource.CHAT,
+];
+
+const RATING_CYCLE = [
+  LeadRating.HOT,
+  LeadRating.WARM,
+  LeadRating.COLD,
+  LeadRating.ACTIVE,
+  LeadRating.ACQUIRED,
+];
+
+async function main() {
+  const tenant = await prisma.tenant.upsert({
+    where: { slug: 'velora' },
+    update: { name: 'Velora HQ', status: 'ACTIVE' },
+    create: { name: 'Velora HQ', slug: 'velora', plan: 'PRO', status: 'ACTIVE' },
+  });
+
+  const ownerSpecs = [
+    { email: 'maya.lin@velora.io', name: 'Maya Lin', role: 'OWNER' as const },
+    { email: 'daniel.park@velora.io', name: 'Daniel Park', role: 'ADMIN' as const },
+    { email: 'sofia.alvarez@velora.io', name: 'Sofia Alvarez', role: 'MEMBER' as const },
+  ];
+
+  const owners: { id: string; name: string }[] = [];
+  for (const spec of ownerSpecs) {
+    const user = await prisma.user.upsert({
+      where: { email: spec.email },
+      update: { name: spec.name },
+      create: { email: spec.email, name: spec.name },
+    });
+    owners.push({ id: user.id, name: user.name });
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenant.id}, true)`;
+
+    for (let i = 0; i < owners.length; i++) {
+      await tx.tenantMember.upsert({
+        where: { tenantId_userId: { tenantId: tenant.id, userId: owners[i].id } },
+        update: { role: ownerSpecs[i].role },
+        create: {
+          tenantId: tenant.id,
+          userId: owners[i].id,
+          role: ownerSpecs[i].role,
+        },
+      });
+    }
+
+    const existingCount = await tx.lead.count({ where: { tenantId: tenant.id } });
+    if (existingCount > 0) {
+      console.log(`Tenant "velora" already has ${existingCount} leads — skipping lead seed.`);
+      return;
+    }
+
+    const rows = [
+      ...SAMPLE_LEADS.map((lead, idx) => ({
+        ...lead,
+        tenantId: tenant.id,
+        ownerId: owners[idx % owners.length].id,
+      })),
+      ...EXTRA_COMPANIES.map(([company, industry, country, city, state, employees, revenue], idx) => {
+        const firstName = FIRST_NAMES[idx % FIRST_NAMES.length];
+        const lastName = LAST_NAMES[idx % LAST_NAMES.length];
+        const slug = company.toLowerCase().replace(/[^a-z0-9]+/g, '');
+        return {
+          tenantId: tenant.id,
+          ownerId: owners[(idx + 1) % owners.length].id,
+          firstName,
+          lastName,
+          company,
+          title: idx % 3 === 0 ? 'VP of Sales' : idx % 3 === 1 ? 'Head of Growth' : 'Director of Operations',
+          email: `${firstName.toLowerCase()}.${lastName.toLowerCase()}@${slug}.com`,
+          phone: `+1-415-555-${String(2000 + idx).slice(-4)}`,
+          mobile: `+1-628-555-${String(3000 + idx).slice(-4)}`,
+          website: `https://${slug}.com`,
+          leadSource: SOURCE_CYCLE[idx % SOURCE_CYCLE.length],
+          leadStatus: STATUS_CYCLE[idx % STATUS_CYCLE.length],
+          industry,
+          noOfEmployees: employees,
+          annualRevenue: revenue,
+          rating: RATING_CYCLE[idx % RATING_CYCLE.length],
+          emailOptOut: idx % 11 === 0,
+          country,
+          city,
+          state,
+          zipCode: String(10010 + idx * 37),
+          description: `Prospective enterprise CRM account in ${industry} (${city}, ${country}).`,
+        };
+      }),
+    ];
+
+    await tx.lead.createMany({ data: rows });
+    console.log(`Seeded tenant "velora" (${tenant.id}) with ${owners.length} members and ${rows.length} leads.`);
+  });
+}
+
+try {
+  await main();
+} finally {
+  await prisma.$disconnect();
+  await pool.end();
+}

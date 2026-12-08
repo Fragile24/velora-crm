@@ -11,6 +11,7 @@ import { ContactsModule } from './contacts/contacts.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { DealsModule } from './deals/deals.module.js';
 import { HealthModule } from './health/health.module.js';
+import { LeadsModule } from './leads/leads.module.js';
 import { TenancyModule } from './tenancy/tenancy.module.js';
 import { TenantContextMiddleware } from './tenancy/tenant-context.middleware.js';
 import { TenantGuard } from './tenancy/tenant.guard.js';
@@ -29,6 +30,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     TenancyModule,
     HealthModule,
     TenantsModule,
+    LeadsModule,
     CompaniesModule,
     ContactsModule,
     DealsModule,

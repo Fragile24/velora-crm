@@ -1,14 +1,39 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { rethrowPrismaError } from '../database/prisma-errors.js';
+import { TenantDbService } from '../database/tenant-db.service.js';
 import type { CreateTenantDto } from './dto/create-tenant.dto.js';
 
 @Injectable()
 export class TenantsRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tenantDb: TenantDbService,
+  ) {}
+
+  findAllActive() {
+    return this.prisma.tenant.findMany({
+      where: { status: 'ACTIVE' },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
 
   findById(id: string) {
     return this.prisma.tenant.findUnique({ where: { id } });
+  }
+
+  findMembersForActiveTenant() {
+    return this.tenantDb.withTenant((tx, tenantId) =>
+      tx.tenantMember.findMany({
+        where: { tenantId },
+        include: {
+          user: {
+            select: { id: true, name: true, email: true },
+          },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+    );
   }
 
   async createWithOptionalOwner(input: CreateTenantDto) {

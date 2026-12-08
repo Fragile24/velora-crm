@@ -48,34 +48,80 @@ enum ActivityType {
   TASK
 }
 
+enum LeadSource {
+  ADVERTISEMENT
+  COLD_CALL
+  EMPLOYEE_REFERRAL
+  EXTERNAL_REFERRAL
+  ONLINE_STORE
+  PARTNER
+  PUBLIC_RELATIONS
+  SALES_EMAIL_ALIAS
+  SEMINAR_PARTNER
+  INTERNAL_SEMINAR
+  TRADE_SHOW
+  WEB_DOWNLOAD
+  WEB_RESEARCH
+  CHAT
+  WEBSITE
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  ATTEMPTED_TO_CONTACT
+  CONTACT_IN_FUTURE
+  CONTACTED
+  JUNK_LEAD
+  LOST_LEAD
+  NOT_CONTACTED
+  PRE_QUALIFIED
+  NOT_QUALIFIED
+}
+
+enum LeadRating {
+  ACQUIRED
+  ACTIVE
+  MARKET_FAILED
+  PROJECT_CANCELLED
+  SHUT_DOWN
+  HOT
+  WARM
+  COLD
+}
+
 model Tenant {
-  id         String         @id @default(cuid())
-  name       String
-  slug       String         @unique
-  plan       TenantPlan     @default(FREE)
-  status     TenantStatus   @default(ACTIVE)
-  members    TenantMember[]
-  companies  Company[]
-  contacts   Contact[]
-  deals      Deal[]
-  activities Activity[]
-  createdAt  DateTime       @default(now()) @map("created_at")
-  updatedAt  DateTime       @updatedAt @map("updated_at")
+  id            String         @id @default(cuid())
+  name          String
+  slug          String         @unique
+  plan          TenantPlan     @default(FREE)
+  status        TenantStatus   @default(ACTIVE)
+  members       TenantMember[]
+  leads         Lead[]
+  massEmailLogs MassEmailLog[]
+  companies     Company[]
+  contacts      Contact[]
+  deals         Deal[]
+  activities    Activity[]
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
 
   @@map("tenants")
 }
 
 model User {
-  id           String         @id @default(cuid())
-  email        String         @unique
-  name         String
-  passwordHash String?        @map("password_hash")
-  memberships  TenantMember[]
-  contacts     Contact[]      @relation("ContactOwner")
-  deals        Deal[]         @relation("DealOwner")
-  activities   Activity[]     @relation("ActivityAuthor")
-  createdAt    DateTime       @default(now()) @map("created_at")
-  updatedAt    DateTime       @updatedAt @map("updated_at")
+  id            String         @id @default(cuid())
+  email         String         @unique
+  name          String
+  passwordHash  String?        @map("password_hash")
+  memberships   TenantMember[]
+  ownedLeads    Lead[]         @relation("LeadOwner")
+  sentMassMails MassEmailLog[] @relation("MassEmailSender")
+  contacts      Contact[]      @relation("ContactOwner")
+  deals         Deal[]         @relation("DealOwner")
+  activities    Activity[]     @relation("ActivityAuthor")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
 
   @@map("users")
 }
@@ -94,6 +140,71 @@ model TenantMember {
   @@index([tenantId])
   @@index([userId])
   @@map("tenant_members")
+}
+
+model Lead {
+  id             String      @id @default(cuid())
+  tenantId       String      @map("tenant_id")
+  ownerId        String?     @map("owner_id")
+  firstName      String?     @map("first_name")
+  lastName       String      @map("last_name")
+  company        String
+  title          String?
+  email          String?
+  secondaryEmail String?     @map("secondary_email")
+  phone          String?
+  mobile         String?
+  fax            String?
+  website        String?
+  leadSource     LeadSource? @map("lead_source")
+  leadStatus     LeadStatus  @default(NEW) @map("lead_status")
+  industry       String?
+  noOfEmployees  Int?        @map("no_of_employees")
+  annualRevenue  Decimal?    @map("annual_revenue") @db.Decimal(15, 2)
+  rating         LeadRating?
+  emailOptOut    Boolean     @default(false) @map("email_opt_out")
+  skypeId        String?     @map("skype_id")
+  twitter        String?
+  country        String?
+  building       String?
+  street         String?
+  city           String?
+  state          String?
+  zipCode        String?     @map("zip_code")
+  coordinates    String?
+  description    String?     @db.Text
+  tenant         Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner          User?       @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, leadStatus])
+  @@index([tenantId, leadSource])
+  @@index([tenantId, rating])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, company])
+  @@index([tenantId, email])
+  @@map("leads")
+}
+
+model MassEmailLog {
+  id                  String   @id @default(cuid())
+  tenantId            String   @map("tenant_id")
+  entityType          String   @default("LEAD") @map("entity_type")
+  subject             String
+  body                String   @db.Text
+  recipientCount      Int      @map("recipient_count")
+  skippedOptOutCount  Int      @default(0) @map("skipped_opt_out_count")
+  skippedNoEmailCount Int      @default(0) @map("skipped_no_email_count")
+  recipientIds        String[] @map("recipient_ids")
+  sentById            String?  @map("sent_by_id")
+  tenant              Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sentBy              User?    @relation("MassEmailSender", fields: [sentById], references: [id], onDelete: SetNull)
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, createdAt])
+  @@map("mass_email_logs")
 }
 
 model Company {
