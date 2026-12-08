@@ -1,0 +1,253 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
+import type { AnalyticsWidget } from '../generated/prisma/client.js';
+import type { TenantDbService } from '../database/tenant-db.service.js';
+import type { ActiveActor } from '../tenancy/tenant-context.service.js';
+import { AnalyticsQueryEngineService } from './analytics-query-engine.service.js';
+import type {
+  AnalyticsRepository,
+  DashboardWithCount,
+  DashboardWithWidgets,
+} from './analytics.repository.js';
+import { AnalyticsService } from './analytics.service.js';
+
+function makeActor(overrides: Partial<ActiveActor> = {}): ActiveActor {
+  return {
+    userId: 'user-1',
+    memberId: 'member-1',
+    email: 'owner@velora.io',
+    name: 'Alex Rivera',
+    preferredLocale: 'en',
+    baseRole: 'MEMBER',
+    status: 'ACTIVE',
+    organizationRoleId: 'role-sales',
+    roleName: 'Sales Rep',
+    roleSlug: 'sales-rep',
+    isSystemRole: false,
+    permissions: ['analytics:read', 'analytics:manage'],
+    ...overrides,
+  };
+}
+
+function makeDashboard(
+  overrides: Partial<DashboardWithWidgets> = {},
+): DashboardWithWidgets {
+  return {
+    id: 'dash-1',
+    tenantId: 'tenant-1',
+    slug: 'org-overview',
+    name: 'Org Overview',
+    description: 'Executive summary',
+    isSystem: true,
+    isDefault: true,
+    visibility: 'ALL_USERS',
+    allowedRoleIds: [],
+    starredByUserIds: [],
+    defaultFilters: null,
+    createdById: 'user-owner',
+    createdAt: new Date('2026-12-01T00:00:00Z'),
+    updatedAt: new Date('2026-12-01T00:00:00Z'),
+    widgets: [],
+    ...overrides,
+  };
+}
+
+describe('AnalyticsService', () => {
+  it('filters dashboards according to visibility and role rules', async () => {
+    const rows: DashboardWithCount[] = [
+      { ...makeDashboard({ id: 'd-public', visibility: 'ALL_USERS', isSystem: false }), _count: { widgets: 3 } },
+      { ...makeDashboard({ id: 'd-private-mine', visibility: 'ONLY_ME', isSystem: false, createdById: 'user-1' }), _count: { widgets: 2 } },
+      { ...makeDashboard({ id: 'd-private-other', visibility: 'ONLY_ME', isSystem: false, createdById: 'user-2' }), _count: { widgets: 1 } },
+      { ...makeDashboard({ id: 'd-custom-match', visibility: 'CUSTOM', isSystem: false, createdById: 'user-2', allowedRoleIds: ['role-sales'] }), _count: { widgets: 4 } },
+      { ...makeDashboard({ id: 'd-custom-miss', visibility: 'CUSTOM', isSystem: false, createdById: 'user-2', allowedRoleIds: ['role-exec'] }), _count: { widgets: 2 } },
+    ];
+
+    const repo = {
+      ensureSystemDashboards: vi.fn().mockResolvedValue(undefined),
+      listDashboards: vi.fn().mockResolvedValue(rows),
+    } as unknown as AnalyticsRepository;
+    const engine = {} as AnalyticsQueryEngineService;
+
+    const service = new AnalyticsService(repo, engine);
+    const visible = await service.listDashboards(makeActor());
+
+    expect(visible.map((d) => d.id)).toEqual([
+      'd-public',
+      'd-private-mine',
+      'd-custom-match',
+    ]);
+  });
+
+  it('prevents deleting system dashboards and validates dashboard names', async () => {
+    const repo = {
+      findDashboardById: vi.fn().mockResolvedValue(makeDashboard({ isSystem: true })),
+      deleteDashboard: vi.fn(),
+    } as unknown as AnalyticsRepository;
+    const engine = {} as AnalyticsQueryEngineService;
+    const service = new AnalyticsService(repo, engine);
+
+    await expect(service.deleteDashboard('dash-1', makeActor())).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      service.createDashboard({ name: '   ' }, makeActor()),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('toggles dashboard star for the active user', async () => {
+    const initial = makeDashboard({ starredByUserIds: [] });
+    const updateDashboard = vi
+      .fn()
+      .mockResolvedValue({ ...initial, starredByUserIds: ['user-1'] });
+    const repo = {
+      findDashboardById: vi.fn().mockResolvedValue(initial),
+      updateDashboard,
+    } as unknown as AnalyticsRepository;
+    const engine = {} as AnalyticsQueryEngineService;
+    const service = new AnalyticsService(repo, engine);
+
+    const updated = await service.toggleStar('dash-1', makeActor());
+    expect(updated.starred).toBe(true);
+    expect(updateDashboard).toHaveBeenCalledWith('dash-1', {
+      starredByUserIds: ['user-1'],
+    });
+  });
+});
+
+describe('AnalyticsQueryEngineService', () => {
+  it('computes KPI, Chart, Target Meter, Funnel, Comparator, Cohort, and Quadrant widgets from tenant records', async () => {
+    const mockTx = {
+      deal: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'd1',
+            ownerId: 'u1',
+            stage: 'WON',
+            valueCents: 25000000,
+            currency: 'USD',
+            expectedCloseAt: new Date('2026-11-15T00:00:00Z'),
+            createdAt: new Date('2026-11-01T00:00:00Z'),
+            owner: { name: 'Alex Rivera' },
+          },
+          {
+            id: 'd2',
+            ownerId: 'u1',
+            stage: 'PROPOSAL',
+            valueCents: 15000000,
+            currency: 'USD',
+            expectedCloseAt: new Date('2026-12-15T00:00:00Z'),
+            createdAt: new Date('2026-12-01T00:00:00Z'),
+            owner: { name: 'Alex Rivera' },
+          },
+          {
+            id: 'd3',
+            ownerId: 'u2',
+            stage: 'QUALIFIED',
+            valueCents: 10000000,
+            currency: 'USD',
+            expectedCloseAt: new Date('2026-12-20T00:00:00Z'),
+            createdAt: new Date('2026-12-02T00:00:00Z'),
+            owner: { name: 'Maya Chen' },
+          },
+        ]),
+      },
+    };
+
+    const tenantDb = {
+      withTenant: vi
+        .fn()
+        .mockImplementation((fn: (tx: unknown, tenantId: string) => unknown) =>
+          fn(mockTx, 'tenant-1'),
+        ),
+    } as unknown as TenantDbService;
+
+    const engine = new AnalyticsQueryEngineService(tenantDb);
+
+    const makeWidget = (
+      id: string,
+      type: AnalyticsWidget['type'],
+      style: string,
+      config: Record<string, unknown>,
+    ): AnalyticsWidget => ({
+      id,
+      tenantId: 'tenant-1',
+      dashboardId: 'dash-1',
+      title: id,
+      subtitle: null,
+      type,
+      style,
+      module: 'DEALS',
+      config: config as AnalyticsWidget['config'],
+      colSpan: 6,
+      position: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const widgets: AnalyticsWidget[] = [
+      makeWidget('w-kpi', 'KPI', 'GROWTH', {
+        aggregation: 'SUM',
+        measureField: 'valueCents',
+        unit: 'currency',
+      }),
+      makeWidget('w-chart', 'CHART', 'BAR', {
+        aggregation: 'SUM',
+        measureField: 'valueCents',
+        groupBy: 'stage',
+        unit: 'currency',
+      }),
+      makeWidget('w-target', 'TARGET_METER', 'DIAL_GAUGE', {
+        aggregation: 'SUM',
+        measureField: 'valueCents',
+        filterField: 'stage',
+        filterValues: ['WON'],
+        targetValue: 500000,
+        unit: 'currency',
+      }),
+      makeWidget('w-funnel', 'FUNNEL', 'STANDARD', {
+        stageField: 'stage',
+        measureField: 'valueCents',
+        unit: 'currency',
+      }),
+      makeWidget('w-comp', 'COMPARATOR', 'PAIRED_BAR', {
+        groupBy: 'owner',
+        measureField: 'valueCents',
+        unit: 'currency',
+      }),
+      makeWidget('w-cohort', 'COHORT', 'HEATMAP', { groupBy: 'stage' }),
+      makeWidget('w-quad', 'QUADRANT', 'SCATTER', {
+        groupBy: 'owner',
+        measureField: 'valueCents',
+      }),
+    ];
+
+    const computed = await engine.computeWidgets(widgets, {
+      dateRange: 'ALL_TIME',
+    });
+
+    const kpi = computed.get('w-kpi');
+    expect(kpi?.kind === 'KPI' && kpi.value).toBe(500000);
+
+    const target = computed.get('w-target');
+    expect(target?.kind === 'TARGET_METER' && target.percentage).toBe(50);
+    expect(target?.kind === 'TARGET_METER' && target.status).toBe('AT_RISK');
+
+    const funnel = computed.get('w-funnel');
+    expect(funnel?.kind === 'FUNNEL' && funnel.stages.length).toBe(5);
+
+    const comp = computed.get('w-comp');
+    expect(comp?.kind === 'COMPARATOR' && comp.rows[0].label).toBe('Alex Rivera');
+    expect(comp?.kind === 'COMPARATOR' && comp.rows[0].primaryValue).toBe(250000);
+    expect(comp?.kind === 'COMPARATOR' && comp.rows[0].secondaryValue).toBe(150000);
+
+    const cohort = computed.get('w-cohort');
+    expect(cohort?.kind === 'COHORT' && cohort.rows.length).toBe(2);
+
+    const quad = computed.get('w-quad');
+    expect(quad?.kind === 'QUADRANT' && quad.points.length).toBe(2);
+    expect(quad?.kind === 'QUADRANT' && quad.points[0].quadrant).toBe('TOP_RIGHT');
+  });
+});

@@ -147,6 +147,10 @@ fieldset.rounded-lg > legend + * {
   clear: both;
 }
 
+[data-slot="field-set"] [data-slot="field"] {
+  gap: 0.5rem;
+}
+
 /* ============================================================================
    Unified Motion Signature — Crisp Spring-Out across all CRM controls
    ============================================================================ */
@@ -569,6 +573,55 @@ button:not(:disabled):active,
   border-block-end: 3px solid var(--accent);
 }
 
+/* Analytics widget cards: isolate complex grid reflows + adapt internally via container queries */
+.analytics-widget-card {
+  container-type: inline-size;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px auto 240px;
+}
+
+@supports not (content-visibility: auto) {
+  .analytics-widget-card {
+    contain: layout style paint;
+  }
+}
+
+.analytics-donut-layout {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  align-items: center;
+  gap: 1.25rem;
+}
+
+@container (max-width: 380px) {
+  .analytics-donut-layout {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+}
+
+/* Choice cards: never change border-width/padding on selection to prevent layout jump */
+.analytics-choice-card {
+  border: 2px solid transparent;
+  background-color: var(--surface-control);
+  transition:
+    background-color var(--dur-fast) var(--ease-snappy),
+    border-color var(--dur-fast) var(--ease-snappy);
+}
+
+.analytics-choice-card:hover {
+  background-color: var(--surface-control-hover);
+}
+
+.analytics-choice-card:has(> input:checked) {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.analytics-choice-card:has(> input:focus-visible) {
+  box-shadow: 0 0 0 3px var(--focus-ring-soft);
+}
+
 /* ============================================================================
    Theme-Adaptive Surface, Control & Semantic Mapping (Single Source via light-dark)
    ============================================================================ */
@@ -723,7 +776,7 @@ button:not(:disabled):active,
   }
 
   /* 2. Tier-2 cards, fieldsets, nested tiles & recessed insets — borderless color separation in dark */
-  :is(section, aside, fieldset, div).bg-white.border-slate-200 {
+  :is(section, aside, fieldset, article, div).bg-white.border-slate-200 {
     border-color: var(--border-card);
     box-shadow: var(--shadow-card);
   }

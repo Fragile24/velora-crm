@@ -2,6 +2,7 @@ import type { LocaleCode } from "./locales";
 
 export interface TranslationDictionary {
   "nav.overview": string;
+  "nav.analytics": string;
   "nav.leads": string;
   "nav.contacts": string;
   "nav.accounts": string;
@@ -86,7 +87,8 @@ export interface TranslationDictionary {
 export type TranslationKey = keyof TranslationDictionary;
 
 const EN: TranslationDictionary = {
-  "nav.overview": "Overview",
+  "nav.overview": "Home",
+  "nav.analytics": "Analytics",
   "nav.leads": "Leads",
   "nav.contacts": "Contacts",
   "nav.accounts": "Accounts",
@@ -181,7 +183,8 @@ const EN: TranslationDictionary = {
 };
 
 const VI: TranslationDictionary = {
-  "nav.overview": "Tổng quan",
+  "nav.overview": "Trang chủ",
+  "nav.analytics": "Phân tích",
   "nav.leads": "Khách hàng tiềm năng",
   "nav.contacts": "Liên hệ",
   "nav.accounts": "Tổ chức / Công ty",
@@ -277,7 +280,8 @@ const VI: TranslationDictionary = {
 
 const ES: TranslationDictionary = {
   ...EN,
-  "nav.overview": "Resumen",
+  "nav.overview": "Inicio",
+  "nav.analytics": "Analítica",
   "nav.leads": "Prospectos",
   "nav.contacts": "Contactos",
   "nav.accounts": "Cuentas",
@@ -326,7 +330,8 @@ const ES: TranslationDictionary = {
 
 const FR: TranslationDictionary = {
   ...EN,
-  "nav.overview": "Aperçu",
+  "nav.overview": "Accueil",
+  "nav.analytics": "Analytique",
   "nav.leads": "Prospects",
   "nav.contacts": "Contacts",
   "nav.accounts": "Comptes",
@@ -375,7 +380,8 @@ const FR: TranslationDictionary = {
 
 const DE: TranslationDictionary = {
   ...EN,
-  "nav.overview": "Übersicht",
+  "nav.overview": "Startseite",
+  "nav.analytics": "Analysen",
   "nav.leads": "Leads",
   "nav.contacts": "Kontakte",
   "nav.accounts": "Konten",
@@ -423,7 +429,8 @@ const DE: TranslationDictionary = {
 
 const JA: TranslationDictionary = {
   ...EN,
-  "nav.overview": "概要",
+  "nav.overview": "ホーム",
+  "nav.analytics": "アナリティクス",
   "nav.leads": "リード",
   "nav.contacts": "連絡先",
   "nav.accounts": "取引先",

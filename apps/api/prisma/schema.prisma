@@ -162,6 +162,31 @@ enum LeadRating {
   COLD
 }
 
+enum DashboardVisibility {
+  ALL_USERS
+  ONLY_ME
+  CUSTOM
+}
+
+enum AnalyticsWidgetType {
+  KPI
+  CHART
+  TARGET_METER
+  FUNNEL
+  COMPARATOR
+  COHORT
+  QUADRANT
+}
+
+enum AnalyticsModule {
+  LEADS
+  DEALS
+  CONTACTS
+  ACCOUNTS
+  ACTIVITIES
+  CAMPAIGNS
+}
+
 model Tenant {
   id                   String                   @id @default(cuid())
   name                 String
@@ -190,6 +215,8 @@ model Tenant {
   deals                Deal[]
   activities           Activity[]
   campaigns            Campaign[]
+  analyticsDashboards  AnalyticsDashboard[]
+  analyticsWidgets     AnalyticsWidget[]
   createdAt            DateTime                 @default(now()) @map("created_at")
   updatedAt            DateTime                 @updatedAt @map("updated_at")
 
@@ -213,6 +240,7 @@ model User {
   deals               Deal[]                   @relation("DealOwner")
   activities          Activity[]               @relation("ActivityOwner")
   campaigns           Campaign[]               @relation("CampaignOwner")
+  createdDashboards   AnalyticsDashboard[]     @relation("AnalyticsDashboardCreator")
   createdAt           DateTime                 @default(now()) @map("created_at")
   updatedAt           DateTime                 @updatedAt @map("updated_at")
 
@@ -545,4 +573,50 @@ model Campaign {
   @@index([tenantId, ownerId])
   @@index([tenantId, name])
   @@map("campaigns")
+}
+
+model AnalyticsDashboard {
+  id               String              @id @default(cuid())
+  tenantId         String              @map("tenant_id")
+  name             String
+  slug             String
+  description      String?             @db.Text
+  isSystem         Boolean             @default(false) @map("is_system")
+  isDefault        Boolean             @default(false) @map("is_default")
+  visibility       DashboardVisibility @default(ALL_USERS)
+  allowedRoleIds   String[]            @default([]) @map("allowed_role_ids")
+  starredByUserIds String[]            @default([]) @map("starred_by_user_ids")
+  defaultFilters   Json?               @map("default_filters")
+  createdById      String?             @map("created_by_id")
+  tenant           Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy        User?               @relation("AnalyticsDashboardCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  widgets          AnalyticsWidget[]
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, isSystem])
+  @@map("analytics_dashboards")
+}
+
+model AnalyticsWidget {
+  id          String              @id @default(cuid())
+  tenantId    String              @map("tenant_id")
+  dashboardId String              @map("dashboard_id")
+  title       String
+  subtitle    String?
+  type        AnalyticsWidgetType
+  style       String              @default("STANDARD")
+  module      AnalyticsModule
+  config      Json
+  colSpan     Int                 @default(6) @map("col_span")
+  position    Int                 @default(0)
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  dashboard   AnalyticsDashboard  @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  @@index([tenantId, dashboardId, position])
+  @@map("analytics_widgets")
 }

@@ -4,6 +4,17 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  CRM_FORM_ALERT_CLASS,
+  CRM_FORM_BAR_CLASS,
+  CRM_FORM_BAR_INNER_CLASS,
+  CRM_FORM_BODY_CLASS,
+  CRM_FORM_BTN_OUTLINE_CLASS,
+  CRM_FORM_BTN_PRIMARY_CLASS,
+  CRM_FORM_BTN_SECONDARY_CLASS,
+  CRM_FORM_SUBTITLE_CLASS,
+  CRM_FORM_TITLE_CLASS,
+} from "@/components/crm/form-styles";
 import { useTenant } from "@/lib/tenant-context";
 import {
   createActivity,
@@ -199,31 +210,28 @@ export function ActivityForm({
       aria-labelledby="activity-form-heading"
       className="flex flex-1 flex-col"
     >
-      <div className="sticky top-14 z-10 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div className={CRM_FORM_BAR_CLASS}>
+        <div className={CRM_FORM_BAR_INNER_CLASS}>
           <div>
-            <h1
-              id="activity-form-heading"
-              className="text-lg font-semibold tracking-tight text-slate-900"
-            >
+            <h1 id="activity-form-heading" className={CRM_FORM_TITLE_CLASS}>
               {mode === "edit"
                 ? `Edit ${config.singular}${
                     initialActivity ? ` — ${initialActivity.subject}` : ""
                   }`
                 : `Create ${config.singular}`}
             </h1>
-            <p className="text-xs text-slate-500">
+            <p className={CRM_FORM_SUBTITLE_CLASS}>
               Fields marked with <span className="text-red-600">*</span> are
               required.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Button
               type="button"
               disabled={submitting}
               onClick={handleCancel}
-              className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className={CRM_FORM_BTN_SECONDARY_CLASS}
             >
               Cancel
             </Button>
@@ -233,7 +241,7 @@ export function ActivityForm({
               disabled={submitting}
               focusableWhenDisabled
               onClick={() => triggerSubmit("save-and-new")}
-              className="inline-flex h-9 items-center rounded-md border border-blue-700 bg-white px-3.5 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+              className={CRM_FORM_BTN_OUTLINE_CLASS}
             >
               Save and New
             </Button>
@@ -245,7 +253,7 @@ export function ActivityForm({
               onClick={() => {
                 intentRef.current = "save";
               }}
-              className="inline-flex h-9 items-center rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+              className={CRM_FORM_BTN_PRIMARY_CLASS}
             >
               {submitting ? "Saving…" : "Save"}
             </Button>
@@ -253,12 +261,9 @@ export function ActivityForm({
         </div>
       </div>
 
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 sm:px-6">
+      <div className={CRM_FORM_BODY_CLASS}>
         {submitError ? (
-          <div
-            role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
-          >
+          <div role="alert" className={CRM_FORM_ALERT_CLASS}>
             {submitError}
           </div>
         ) : null}

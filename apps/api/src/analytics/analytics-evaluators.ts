@@ -1,0 +1,587 @@
+import type {
+  AnalyticsModule,
+  AnalyticsWidget,
+} from '../generated/prisma/client.js';
+import { formatEnumLabel, type WidgetConfig } from './analytics.constants.js';
+import type {
+  ChartWidgetData,
+  CohortWidgetData,
+  ComparatorWidgetData,
+  ComputedWidgetData,
+  FunnelWidgetData,
+  KpiWidgetData,
+  QuadrantWidgetData,
+  TargetMeterWidgetData,
+} from './dto/analytics.dto.js';
+
+export interface NormalizedRecord {
+  id: string;
+  ownerId: string | null;
+  ownerName: string;
+  createdAt: Date;
+  anchorDate: Date;
+  fields: Record<string, string | number | null>;
+}
+
+export const DEAL_FUNNEL_ORDER = [
+  'LEAD',
+  'QUALIFIED',
+  'PROPOSAL',
+  'NEGOTIATION',
+  'WON',
+];
+
+const LEAD_FUNNEL_ORDER = [
+  'NEW',
+  'NOT_CONTACTED',
+  'ATTEMPTED_TO_CONTACT',
+  'CONTACTED',
+  'PRE_QUALIFIED',
+];
+
+const ACTIVITY_FUNNEL_ORDER = [
+  'NOT_STARTED',
+  'IN_PROGRESS',
+  'WAITING',
+  'COMPLETED',
+];
+
+const CAMPAIGN_FUNNEL_ORDER = ['PLANNED', 'IN_PROGRESS', 'COMPLETED'];
+
+export function toNumber(raw: unknown): number {
+  if (raw === null || raw === undefined) return 0;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : 0;
+}
+
+export function toMonthKey(date: Date): string {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+}
+
+function aggregate(rows: NormalizedRecord[], config: WidgetConfig): number {
+  const op = config.aggregation ?? 'COUNT';
+  const field = config.measureField ?? 'id';
+  if (op === 'COUNT' || field === 'id') {
+    return rows.length;
+  }
+  const sum = rows.reduce((acc, row) => acc + toNumber(row.fields[field]), 0);
+  if (op === 'AVG') {
+    return rows.length > 0 ? Math.round((sum / rows.length) * 100) / 100 : 0;
+  }
+  return Math.round(sum * 100) / 100;
+}
+
+function formatGroupLabel(groupBy: string, key: string): string {
+  if (
+    groupBy === 'owner' ||
+    groupBy === 'industry' ||
+    groupBy === 'department' ||
+    groupBy === 'createdMonth' ||
+    groupBy === 'closeMonth' ||
+    groupBy === 'currency'
+  ) {
+    return key;
+  }
+  return formatEnumLabel(key);
+}
+
+export function applyWidgetFilter(
+  rows: NormalizedRecord[],
+  config: WidgetConfig,
+): NormalizedRecord[] {
+  if (
+    !config.filterField ||
+    !Array.isArray(config.filterValues) ||
+    config.filterValues.length === 0
+  ) {
+    return rows;
+  }
+  const allowed = new Set(config.filterValues);
+  return rows.filter((row) => {
+    const value = row.fields[config.filterField!];
+    return typeof value === 'string' && allowed.has(value);
+  });
+}
+
+export function evaluateWidgetData(
+  widget: AnalyticsWidget,
+  config: WidgetConfig,
+  currentRows: NormalizedRecord[],
+  previousRows: NormalizedRecord[],
+): ComputedWidgetData {
+  switch (widget.type) {
+    case 'KPI':
+      return computeKpi(widget.style, config, currentRows, previousRows);
+    case 'CHART':
+      return computeChart(widget.module, config, currentRows);
+    case 'TARGET_METER':
+      return computeTargetMeter(config, currentRows);
+    case 'FUNNEL':
+      return computeFunnel(widget.module, config, currentRows);
+    case 'COMPARATOR':
+      return computeComparator(widget.module, config, currentRows);
+    case 'COHORT':
+      return computeCohort(widget.module, config, currentRows);
+    case 'QUADRANT':
+      return computeQuadrant(widget.module, config, currentRows);
+  }
+}
+
+function computeKpi(
+  style: string,
+  config: WidgetConfig,
+  currentRows: NormalizedRecord[],
+  previousRows: NormalizedRecord[],
+): KpiWidgetData {
+  const value = aggregate(currentRows, config);
+  const previousValue = aggregate(previousRows, config);
+  const deltaPercent =
+    previousValue > 0
+      ? Math.round(((value - previousValue) / previousValue) * 1000) / 10
+      : null;
+
+  let rankings: KpiWidgetData['rankings'];
+  if (style === 'RANKING') {
+    const groupBy = config.groupBy ?? 'owner';
+    const buckets = new Map<string, NormalizedRecord[]>();
+    for (const row of currentRows) {
+      const key = String(row.fields[groupBy] ?? 'Unspecified');
+      const list = buckets.get(key) ?? [];
+      list.push(row);
+      buckets.set(key, list);
+    }
+    rankings = Array.from(buckets.entries())
+      .map(([key, bucket]) => ({
+        label: formatGroupLabel(groupBy, key),
+        value: aggregate(bucket, config),
+        count: bucket.length,
+      }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, config.limit ?? 5);
+  }
+
+  return {
+    kind: 'KPI',
+    value,
+    previousValue,
+    deltaPercent,
+    unit: config.unit ?? 'number',
+    recordCount: currentRows.length,
+    ...(rankings ? { rankings } : {}),
+  };
+}
+
+function computeChart(
+  module: AnalyticsModule,
+  config: WidgetConfig,
+  rows: NormalizedRecord[],
+): ChartWidgetData {
+  const groupBy =
+    config.groupBy ??
+    (module === 'DEALS'
+      ? 'stage'
+      : module === 'LEADS'
+        ? 'leadStatus'
+        : 'status');
+  const buckets = new Map<string, NormalizedRecord[]>();
+  for (const row of rows) {
+    const key = String(row.fields[groupBy] ?? 'Unspecified');
+    const list = buckets.get(key) ?? [];
+    list.push(row);
+    buckets.set(key, list);
+  }
+
+  const series = Array.from(buckets.entries()).map(([key, bucket]) => ({
+    key,
+    label: formatGroupLabel(groupBy, key),
+    value: aggregate(bucket, config),
+    count: bucket.length,
+  }));
+
+  if (groupBy === 'createdMonth' || groupBy === 'closeMonth') {
+    series.sort((a, b) => a.key.localeCompare(b.key));
+  } else if (groupBy === 'stage') {
+    const order = [...DEAL_FUNNEL_ORDER, 'LOST'];
+    series.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  } else {
+    series.sort((a, b) => b.value - a.value);
+  }
+
+  const limited = config.limit ? series.slice(0, config.limit) : series;
+  const total = limited.reduce((sum, item) => sum + item.value, 0);
+
+  return {
+    kind: 'CHART',
+    unit: config.unit ?? 'number',
+    total: Math.round(total * 100) / 100,
+    series: limited,
+  };
+}
+
+function computeTargetMeter(
+  config: WidgetConfig,
+  rows: NormalizedRecord[],
+): TargetMeterWidgetData {
+  const actual = aggregate(rows, config);
+  const target = Math.max(1, toNumber(config.targetValue) || 100);
+  const percentage = Math.round((actual / target) * 1000) / 10;
+  const remaining = Math.max(0, Math.round((target - actual) * 100) / 100);
+  const status: TargetMeterWidgetData['status'] =
+    percentage >= 80 ? 'ON_TRACK' : percentage >= 50 ? 'AT_RISK' : 'BEHIND';
+
+  return {
+    kind: 'TARGET_METER',
+    actual,
+    target,
+    percentage,
+    remaining,
+    status,
+    unit: config.unit ?? 'currency',
+  };
+}
+
+function computeFunnel(
+  module: AnalyticsModule,
+  config: WidgetConfig,
+  rows: NormalizedRecord[],
+): FunnelWidgetData {
+  const stageField =
+    config.stageField ??
+    (module === 'DEALS'
+      ? 'stage'
+      : module === 'LEADS'
+        ? 'leadStatus'
+        : 'status');
+  const measureField =
+    config.measureField ??
+    (module === 'DEALS'
+      ? 'valueCents'
+      : module === 'LEADS'
+        ? 'annualRevenue'
+        : 'id');
+  const orderedKeys =
+    module === 'DEALS'
+      ? DEAL_FUNNEL_ORDER
+      : module === 'LEADS'
+        ? LEAD_FUNNEL_ORDER
+        : module === 'ACTIVITIES'
+          ? ACTIVITY_FUNNEL_ORDER
+          : CAMPAIGN_FUNNEL_ORDER;
+
+  const buckets = new Map<string, { count: number; value: number }>();
+  for (const key of orderedKeys) {
+    buckets.set(key, { count: 0, value: 0 });
+  }
+  for (const row of rows) {
+    const key = String(row.fields[stageField] ?? '');
+    const entry = buckets.get(key);
+    if (!entry) continue;
+    entry.count += 1;
+    entry.value +=
+      measureField === 'id' ? 1 : toNumber(row.fields[measureField]);
+  }
+
+  const rawStages = orderedKeys.map((key) => ({
+    key,
+    label: formatEnumLabel(key),
+    count: buckets.get(key)?.count ?? 0,
+    value: Math.round((buckets.get(key)?.value ?? 0) * 100) / 100,
+  }));
+
+  const maxCount = Math.max(1, ...rawStages.map((s) => s.count));
+  const stages = rawStages.map((stage, idx) => {
+    const prev = idx > 0 ? rawStages[idx - 1].count : null;
+    return {
+      ...stage,
+      conversionFromPrevious:
+        prev && prev > 0 ? Math.round((stage.count / prev) * 1000) / 10 : null,
+      shareOfTop: Math.round((stage.count / maxCount) * 1000) / 10,
+    };
+  });
+
+  const firstTotal = rawStages.reduce((sum, stage) => sum + stage.count, 0);
+  const lastCount = rawStages[rawStages.length - 1]?.count ?? 0;
+  const overallConversionPercent =
+    firstTotal > 0 ? Math.round((lastCount / firstTotal) * 1000) / 10 : 0;
+
+  return {
+    kind: 'FUNNEL',
+    unit: config.unit ?? (measureField === 'id' ? 'number' : 'currency'),
+    overallConversionPercent,
+    stages,
+  };
+}
+
+function computeComparator(
+  module: AnalyticsModule,
+  config: WidgetConfig,
+  rows: NormalizedRecord[],
+): ComparatorWidgetData {
+  const groupBy = config.groupBy ?? 'owner';
+  const buckets = new Map<string, NormalizedRecord[]>();
+  for (const row of rows) {
+    const key = String(row.fields[groupBy] ?? 'Unspecified');
+    const list = buckets.get(key) ?? [];
+    list.push(row);
+    buckets.set(key, list);
+  }
+
+  let primaryLabel = 'Primary';
+  let secondaryLabel = 'Secondary';
+
+  const comparedRows = Array.from(buckets.entries()).map(([key, bucket]) => {
+    let primaryValue = 0;
+    let secondaryValue = 0;
+
+    if (module === 'DEALS') {
+      primaryLabel = 'Closed Won';
+      secondaryLabel = 'Open Pipeline';
+      for (const row of bucket) {
+        const val = toNumber(row.fields.valueCents);
+        if (row.fields.stage === 'WON') primaryValue += val;
+        else if (row.fields.stage !== 'LOST') secondaryValue += val;
+      }
+    } else if (module === 'CAMPAIGNS') {
+      primaryLabel = 'Expected Revenue';
+      secondaryLabel = 'Budget';
+      for (const row of bucket) {
+        primaryValue += toNumber(row.fields.expectedRevenue);
+        secondaryValue += toNumber(row.fields.budget);
+      }
+    } else if (module === 'ACTIVITIES') {
+      primaryLabel = 'Completed';
+      secondaryLabel = 'Open';
+      for (const row of bucket) {
+        if (row.fields.status === 'COMPLETED') primaryValue += 1;
+        else if (row.fields.status !== 'CANCELLED') secondaryValue += 1;
+      }
+    } else if (module === 'LEADS') {
+      primaryLabel = 'Qualified / Hot';
+      secondaryLabel = 'Total Leads';
+      secondaryValue = bucket.length;
+      for (const row of bucket) {
+        if (
+          row.fields.leadStatus === 'PRE_QUALIFIED' ||
+          row.fields.rating === 'HOT'
+        ) {
+          primaryValue += 1;
+        }
+      }
+    } else {
+      primaryLabel = config.measureField ?? 'Metric A';
+      secondaryLabel = config.secondaryMeasureField ?? 'Count';
+      primaryValue = aggregate(bucket, config);
+      secondaryValue = config.secondaryMeasureField
+        ? bucket.reduce(
+            (acc, row) => acc + toNumber(row.fields[config.secondaryMeasureField!]),
+            0,
+          )
+        : bucket.length;
+    }
+
+    const denom = primaryValue + secondaryValue;
+    const ratioPercent =
+      module === 'CAMPAIGNS'
+        ? secondaryValue > 0
+          ? Math.round(((primaryValue - secondaryValue) / secondaryValue) * 100)
+          : null
+        : denom > 0
+          ? Math.round((primaryValue / denom) * 100)
+          : null;
+
+    return {
+      key,
+      label: formatGroupLabel(groupBy, key),
+      primaryValue: Math.round(primaryValue * 100) / 100,
+      secondaryValue: Math.round(secondaryValue * 100) / 100,
+      count: bucket.length,
+      ratioPercent,
+    };
+  });
+
+  comparedRows.sort(
+    (a, b) =>
+      b.primaryValue + b.secondaryValue - (a.primaryValue + a.secondaryValue),
+  );
+
+  return {
+    kind: 'COMPARATOR',
+    unit:
+      config.unit ??
+      (module === 'DEALS' || module === 'CAMPAIGNS' ? 'currency' : 'number'),
+    primaryLabel,
+    secondaryLabel,
+    rows: comparedRows.slice(0, config.limit ?? 8),
+  };
+}
+
+function computeCohort(
+  module: AnalyticsModule,
+  config: WidgetConfig,
+  rows: NormalizedRecord[],
+): CohortWidgetData {
+  const colField =
+    config.groupBy ??
+    (module === 'DEALS'
+      ? 'stage'
+      : module === 'LEADS'
+        ? 'leadStatus'
+        : 'status');
+
+  const monthKeys = new Set(rows.map((row) => toMonthKey(row.anchorDate)));
+  const useMonthCohort = monthKeys.size >= 2;
+  const fallbackCohortField =
+    module === 'LEADS'
+      ? 'leadSource'
+      : module === 'DEALS' || module === 'ACTIVITIES'
+        ? 'owner'
+        : 'type';
+
+  const colSet = new Set<string>();
+  const cohortMap = new Map<string, Map<string, number>>();
+  const cohortTotals = new Map<string, number>();
+
+  for (const row of rows) {
+    const cohortKey = useMonthCohort
+      ? toMonthKey(row.anchorDate)
+      : formatGroupLabel(
+          fallbackCohortField,
+          String(row.fields[fallbackCohortField] ?? 'Unspecified'),
+        );
+    const colKey = String(row.fields[colField] ?? 'OTHER');
+    colSet.add(colKey);
+
+    const cellMap = cohortMap.get(cohortKey) ?? new Map<string, number>();
+    cellMap.set(colKey, (cellMap.get(colKey) ?? 0) + 1);
+    cohortMap.set(cohortKey, cellMap);
+    cohortTotals.set(cohortKey, (cohortTotals.get(cohortKey) ?? 0) + 1);
+  }
+
+  const preferredOrder =
+    module === 'DEALS'
+      ? [...DEAL_FUNNEL_ORDER, 'LOST']
+      : module === 'LEADS'
+        ? LEAD_FUNNEL_ORDER
+        : [];
+  const columnKeys = Array.from(colSet)
+    .sort((a, b) => {
+      const ai = preferredOrder.indexOf(a);
+      const bi = preferredOrder.indexOf(b);
+      if (ai !== -1 || bi !== -1) {
+        return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+      }
+      return a.localeCompare(b);
+    })
+    .slice(0, 6);
+
+  const cohortRows = Array.from(cohortMap.entries())
+    .map(([cohort, cellMap]) => {
+      const total = cohortTotals.get(cohort) ?? 0;
+      return {
+        cohort,
+        total,
+        cells: columnKeys.map((key) => {
+          const count = cellMap.get(key) ?? 0;
+          return {
+            key,
+            count,
+            percent: total > 0 ? Math.round((count / total) * 100) : 0,
+          };
+        }),
+      };
+    })
+    .sort((a, b) =>
+      useMonthCohort ? a.cohort.localeCompare(b.cohort) : b.total - a.total,
+    )
+    .slice(0, 7);
+
+  return {
+    kind: 'COHORT',
+    columns: columnKeys.map((key) => ({
+      key,
+      label: formatGroupLabel(colField, key),
+    })),
+    rows: cohortRows,
+  };
+}
+
+function computeQuadrant(
+  module: AnalyticsModule,
+  config: WidgetConfig,
+  rows: NormalizedRecord[],
+): QuadrantWidgetData {
+  const groupBy =
+    config.groupBy ?? (module === 'CAMPAIGNS' ? 'type' : 'owner');
+  const yField =
+    config.measureField ??
+    (module === 'DEALS'
+      ? 'valueCents'
+      : module === 'CAMPAIGNS'
+        ? 'expectedRevenue'
+        : module === 'LEADS' || module === 'ACCOUNTS'
+          ? 'annualRevenue'
+          : 'durationMinutes');
+  const xField = config.secondaryMeasureField;
+
+  const buckets = new Map<string, NormalizedRecord[]>();
+  for (const row of rows) {
+    const key = String(row.fields[groupBy] ?? 'Unspecified');
+    const list = buckets.get(key) ?? [];
+    list.push(row);
+    buckets.set(key, list);
+  }
+
+  const rawPoints = Array.from(buckets.entries()).map(([key, bucket]) => {
+    const x = xField
+      ? bucket.reduce((acc, row) => acc + toNumber(row.fields[xField]), 0)
+      : bucket.length;
+    const y = bucket.reduce((acc, row) => acc + toNumber(row.fields[yField]), 0);
+    return {
+      key,
+      label: formatGroupLabel(groupBy, key),
+      x: Math.round(x * 100) / 100,
+      y: Math.round(y * 100) / 100,
+    };
+  });
+
+  const avgX =
+    rawPoints.length > 0
+      ? rawPoints.reduce((acc, p) => acc + p.x, 0) / rawPoints.length
+      : 0;
+  const avgY =
+    rawPoints.length > 0
+      ? rawPoints.reduce((acc, p) => acc + p.y, 0) / rawPoints.length
+      : 0;
+
+  const benchmarkX =
+    typeof config.benchmarkX === 'number'
+      ? config.benchmarkX
+      : Math.round(avgX * 100) / 100;
+  const benchmarkY =
+    typeof config.benchmarkY === 'number'
+      ? config.benchmarkY
+      : Math.round(avgY * 100) / 100;
+
+  return {
+    kind: 'QUADRANT',
+    xLabel: config.xLabel ?? (xField ? formatEnumLabel(xField) : 'Record Count'),
+    yLabel: config.yLabel ?? formatEnumLabel(yField),
+    xUnit: xField ? 'currency' : 'number',
+    yUnit: config.unit === 'number' ? 'number' : 'currency',
+    benchmarkX,
+    benchmarkY,
+    points: rawPoints.map((point) => ({
+      ...point,
+      quadrant:
+        point.x >= benchmarkX && point.y >= benchmarkY
+          ? 'TOP_RIGHT'
+          : point.x < benchmarkX && point.y >= benchmarkY
+            ? 'TOP_LEFT'
+            : point.x >= benchmarkX
+              ? 'BOTTOM_RIGHT'
+              : 'BOTTOM_LEFT',
+    })),
+  };
+}

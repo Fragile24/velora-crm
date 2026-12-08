@@ -43,6 +43,9 @@ export const PERMISSIONS = {
   CAMPAIGNS_BULK: 'campaigns:bulk',
   CAMPAIGNS_EXPORT: 'campaigns:export',
 
+  ANALYTICS_READ: 'analytics:read',
+  ANALYTICS_MANAGE: 'analytics:manage',
+
   ORGANIZATION_READ: 'organization:read',
   ORGANIZATION_UPDATE: 'organization:update',
 
@@ -162,6 +165,15 @@ export const PERMISSION_CATALOG: readonly PermissionGroupDefinition[] = [
         label: 'Bulk Actions',
       },
       { key: PERMISSIONS.CAMPAIGNS_EXPORT, action: 'export', label: 'Export' },
+    ],
+  },
+  {
+    key: 'analytics',
+    category: 'crm',
+    label: 'Analytics & Dashboards',
+    permissions: [
+      { key: PERMISSIONS.ANALYTICS_READ, action: 'read', label: 'View Dashboards' },
+      { key: PERMISSIONS.ANALYTICS_MANAGE, action: 'manage', label: 'Create & Manage Dashboards' },
     ],
   },
   {

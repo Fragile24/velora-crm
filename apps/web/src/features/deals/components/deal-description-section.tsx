@@ -7,6 +7,12 @@ import {
   FieldSet,
 } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
+import {
+  CRM_FORM_LABEL_CLASS,
+  CRM_FORM_LEGEND_CLASS,
+  CRM_FORM_SECTION_CLASS,
+  CRM_FORM_TEXTAREA_CLASS,
+} from "@/components/crm/form-styles";
 import type { DealFormValues } from "../deals.types";
 
 interface DealDescriptionSectionProps {
@@ -22,22 +28,20 @@ export function DealDescriptionSection({
   onChange,
 }: DealDescriptionSectionProps) {
   return (
-    <FieldSet className="rounded-lg border border-slate-200 bg-white p-6">
-      <FieldLegend className="mb-4 text-sm font-semibold text-slate-900">
+    <FieldSet className={CRM_FORM_SECTION_CLASS}>
+      <FieldLegend className={CRM_FORM_LEGEND_CLASS}>
         Description Information
       </FieldLegend>
 
       <Field name="description">
-        <FieldLabel className="text-xs font-medium text-slate-700">
-          Description
-        </FieldLabel>
+        <FieldLabel className={CRM_FORM_LABEL_CLASS}>Description</FieldLabel>
         <Textarea
           autoResize
           rows={4}
           value={values.description}
           onValueChange={(value) => onChange("description", value)}
           placeholder="Add deal notes, scope, buying committee, or next steps…"
-          className="min-h-28 max-h-72 w-full rounded-md border border-slate-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:border-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+          className={CRM_FORM_TEXTAREA_CLASS}
         />
       </Field>
     </FieldSet>

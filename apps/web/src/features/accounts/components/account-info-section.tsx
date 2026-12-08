@@ -23,6 +23,17 @@ import {
 } from "@ui-sdk/react/select";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import type { RefObject } from "react";
+import {
+  CRM_FORM_ERROR_CLASS,
+  CRM_FORM_GRID_CLASS,
+  CRM_FORM_INPUT_CLASS,
+  CRM_FORM_LABEL_CLASS,
+  CRM_FORM_LEGEND_CLASS,
+  CRM_FORM_SECTION_CLASS,
+  CRM_FORM_SELECT_CONTENT_CLASS,
+  CRM_FORM_SELECT_ITEM_CLASS,
+  CRM_FORM_SELECT_TRIGGER_CLASS,
+} from "@/components/crm/form-styles";
 import type { TenantMember } from "@/lib/tenant-context";
 import {
   ACCOUNT_TYPE_OPTIONS,
@@ -39,20 +50,6 @@ interface AccountInfoSectionProps {
   ) => void;
   nameRef?: RefObject<HTMLInputElement | null>;
 }
-
-const INPUT_CLASS =
-  "h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:border-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600";
-
-const SELECT_TRIGGER_CLASS =
-  "flex h-9 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:border-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600";
-
-const SELECT_CONTENT_CLASS =
-  "max-h-64 min-w-56 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg";
-
-const SELECT_ITEM_CLASS =
-  "flex cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100";
-
-const LABEL_CLASS = "text-xs font-medium text-slate-700";
 
 export function AccountInfoSection({
   values,
@@ -77,251 +74,254 @@ export function AccountInfoSection({
   ];
 
   return (
-    <FieldSet className="rounded-lg border border-slate-200 bg-white p-6">
-      <FieldLegend className="mb-4 text-sm font-semibold text-slate-900">
+    <FieldSet className={CRM_FORM_SECTION_CLASS}>
+      <FieldLegend className={CRM_FORM_LEGEND_CLASS}>
         Account Information
       </FieldLegend>
 
-      <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
-        <div className="space-y-4">
-          <Field name="ownerId">
-            <FieldLabel className={LABEL_CLASS}>Account Owner</FieldLabel>
-            <Select
-              items={ownerOptions}
-              value={values.ownerId || "__none__"}
-              onValueChange={(next) =>
-                onChange("ownerId", next === "__none__" || !next ? "" : next)
+      <div className={CRM_FORM_GRID_CLASS}>
+        <Field name="name">
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            Account Name{" "}
+            <span className="text-red-600" aria-hidden="true">
+              *
+            </span>
+          </FieldLabel>
+          <Input
+            ref={nameRef}
+            required
+            value={values.name}
+            onValueChange={(value) => onChange("name", value)}
+            autoComplete="organization"
+            placeholder="Northstar Robotics"
+            className={CRM_FORM_INPUT_CLASS}
+          />
+          <FieldError match="valueMissing" className={CRM_FORM_ERROR_CLASS}>
+            Account Name is required.
+          </FieldError>
+        </Field>
+
+        <Field name="ownerId">
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Account Owner</FieldLabel>
+          <Select
+            items={ownerOptions}
+            value={values.ownerId || "__none__"}
+            onValueChange={(next) =>
+              onChange("ownerId", next === "__none__" || !next ? "" : next)
+            }
+          >
+            <SelectTrigger className={CRM_FORM_SELECT_TRIGGER_CLASS}>
+              <SelectValue />
+              <ChevronDownIcon
+                className="h-5 w-5 text-slate-500"
+                aria-hidden="true"
+              />
+            </SelectTrigger>
+            <SelectContent className={CRM_FORM_SELECT_CONTENT_CLASS}>
+              {ownerOptions.map((option) => (
+                <SelectItem
+                  key={option.value}
+                  value={option.value}
+                  className={CRM_FORM_SELECT_ITEM_CLASS}
+                >
+                  {option.label}
+                  <SelectItemIndicator>
+                    <CheckIcon
+                      className="h-4 w-4 text-blue-700"
+                      aria-hidden="true"
+                    />
+                  </SelectItemIndicator>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+
+        <Field name="type">
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Type</FieldLabel>
+          <Select
+            items={ACCOUNT_TYPE_OPTIONS}
+            value={values.type}
+            onValueChange={(next) => {
+              if (typeof next === "string" && next) {
+                onChange("type", next as AccountType);
               }
-            >
-              <SelectTrigger className={SELECT_TRIGGER_CLASS}>
-                <SelectValue />
-                <ChevronDownIcon
-                  className="h-4 w-4 text-slate-500"
-                  aria-hidden="true"
-                />
-              </SelectTrigger>
-              <SelectContent className={SELECT_CONTENT_CLASS}>
-                {ownerOptions.map((option) => (
-                  <SelectItem
-                    key={option.value}
-                    value={option.value}
-                    className={SELECT_ITEM_CLASS}
-                  >
-                    {option.label}
-                    <SelectItemIndicator>
-                      <CheckIcon
-                        className="h-4 w-4 text-blue-700"
-                        aria-hidden="true"
-                      />
-                    </SelectItemIndicator>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
+            }}
+          >
+            <SelectTrigger className={CRM_FORM_SELECT_TRIGGER_CLASS}>
+              <SelectValue />
+              <ChevronDownIcon
+                className="h-5 w-5 text-slate-500"
+                aria-hidden="true"
+              />
+            </SelectTrigger>
+            <SelectContent className={CRM_FORM_SELECT_CONTENT_CLASS}>
+              {ACCOUNT_TYPE_OPTIONS.map((option) => (
+                <SelectItem
+                  key={option.value}
+                  value={option.value}
+                  className={CRM_FORM_SELECT_ITEM_CLASS}
+                >
+                  {option.label}
+                  <SelectItemIndicator>
+                    <CheckIcon
+                      className="h-4 w-4 text-blue-700"
+                      aria-hidden="true"
+                    />
+                  </SelectItemIndicator>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
 
-          <Field name="name">
-            <FieldLabel className={LABEL_CLASS}>
-              Account Name{" "}
-              <span className="text-red-600" aria-hidden="true">
-                *
-              </span>
-            </FieldLabel>
-            <Input
-              ref={nameRef}
-              required
-              value={values.name}
-              onValueChange={(value) => onChange("name", value)}
-              autoComplete="organization"
-              placeholder="Northstar Robotics"
-              className={INPUT_CLASS}
-            />
-            <FieldError match="valueMissing" className="text-xs text-red-600">
-              Account Name is required.
-            </FieldError>
-          </Field>
+        <Field name="industry">
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Industry</FieldLabel>
+          <Select
+            items={industryOptions}
+            value={values.industry || "__none__"}
+            onValueChange={(next) =>
+              onChange("industry", next === "__none__" || !next ? "" : next)
+            }
+          >
+            <SelectTrigger className={CRM_FORM_SELECT_TRIGGER_CLASS}>
+              <SelectValue />
+              <ChevronDownIcon
+                className="h-5 w-5 text-slate-500"
+                aria-hidden="true"
+              />
+            </SelectTrigger>
+            <SelectContent className={CRM_FORM_SELECT_CONTENT_CLASS}>
+              {industryOptions.map((option) => (
+                <SelectItem
+                  key={option.value}
+                  value={option.value}
+                  className={CRM_FORM_SELECT_ITEM_CLASS}
+                >
+                  {option.label}
+                  <SelectItemIndicator>
+                    <CheckIcon
+                      className="h-4 w-4 text-blue-700"
+                      aria-hidden="true"
+                    />
+                  </SelectItemIndicator>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
 
-          <Field name="domain">
-            <FieldLabel className={LABEL_CLASS}>Domain</FieldLabel>
-            <Input
-              value={values.domain}
-              onValueChange={(value) => onChange("domain", value)}
-              autoComplete="url"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="northstar.io"
-              className={INPUT_CLASS}
-            />
-          </Field>
+        <Field name="domain">
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Domain</FieldLabel>
+          <Input
+            value={values.domain}
+            onValueChange={(value) => onChange("domain", value)}
+            autoComplete="url"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="northstar.io"
+            className={CRM_FORM_INPUT_CLASS}
+          />
+        </Field>
 
-          <Field name="type">
-            <FieldLabel className={LABEL_CLASS}>Type</FieldLabel>
-            <Select
-              items={ACCOUNT_TYPE_OPTIONS}
-              value={values.type}
-              onValueChange={(next) => {
-                if (typeof next === "string" && next) {
-                  onChange("type", next as AccountType);
-                }
-              }}
-            >
-              <SelectTrigger className={SELECT_TRIGGER_CLASS}>
-                <SelectValue />
-                <ChevronDownIcon
-                  className="h-4 w-4 text-slate-500"
-                  aria-hidden="true"
-                />
-              </SelectTrigger>
-              <SelectContent className={SELECT_CONTENT_CLASS}>
-                {ACCOUNT_TYPE_OPTIONS.map((option) => (
-                  <SelectItem
-                    key={option.value}
-                    value={option.value}
-                    className={SELECT_ITEM_CLASS}
-                  >
-                    {option.label}
-                    <SelectItemIndicator>
-                      <CheckIcon
-                        className="h-4 w-4 text-blue-700"
-                        aria-hidden="true"
-                      />
-                    </SelectItemIndicator>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
+        <Field name="website">
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Website</FieldLabel>
+          <Input
+            type="url"
+            value={values.website}
+            onValueChange={(value) => onChange("website", value)}
+            autoComplete="url"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="https://account.com"
+            className={CRM_FORM_INPUT_CLASS}
+          />
+          <FieldError match="typeMismatch" className={CRM_FORM_ERROR_CLASS}>
+            Enter a full URL starting with https:// or http://.
+          </FieldError>
+        </Field>
 
-          <Field name="industry">
-            <FieldLabel className={LABEL_CLASS}>Industry</FieldLabel>
-            <Select
-              items={industryOptions}
-              value={values.industry || "__none__"}
-              onValueChange={(next) =>
-                onChange("industry", next === "__none__" || !next ? "" : next)
-              }
-            >
-              <SelectTrigger className={SELECT_TRIGGER_CLASS}>
-                <SelectValue />
-                <ChevronDownIcon
-                  className="h-4 w-4 text-slate-500"
-                  aria-hidden="true"
-                />
-              </SelectTrigger>
-              <SelectContent className={SELECT_CONTENT_CLASS}>
-                {industryOptions.map((option) => (
-                  <SelectItem
-                    key={option.value}
-                    value={option.value}
-                    className={SELECT_ITEM_CLASS}
-                  >
-                    {option.label}
-                    <SelectItemIndicator>
-                      <CheckIcon
-                        className="h-4 w-4 text-blue-700"
-                        aria-hidden="true"
-                      />
-                    </SelectItemIndicator>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
+        <Field name="email">
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Email</FieldLabel>
+          <Input
+            type="email"
+            value={values.email}
+            onValueChange={(value) => onChange("email", value)}
+            autoComplete="email"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="hello@account.com"
+            className={CRM_FORM_INPUT_CLASS}
+          />
+          <FieldError match="typeMismatch" className={CRM_FORM_ERROR_CLASS}>
+            Enter a valid email address.
+          </FieldError>
+        </Field>
 
-          <Field name="noOfEmployees">
-            <FieldLabel className={LABEL_CLASS}>No. of Employees</FieldLabel>
-            <NumberInput
-              value={values.noOfEmployees}
-              onValueChange={(next) => onChange("noOfEmployees", next)}
-              min={0}
-              step={1}
-            >
-              <NumberInputGroup className="w-full">
-                <NumberInputControl placeholder="0" className={INPUT_CLASS} />
-              </NumberInputGroup>
-            </NumberInput>
-          </Field>
-        </div>
+        <Field name="phone">
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Phone</FieldLabel>
+          <Input
+            type="tel"
+            value={values.phone}
+            onValueChange={(value) => onChange("phone", value)}
+            autoComplete="tel"
+            placeholder="+1-415-555-0100"
+            className={CRM_FORM_INPUT_CLASS}
+          />
+        </Field>
 
-        <div className="space-y-4">
-          <Field name="email">
-            <FieldLabel className={LABEL_CLASS}>Email</FieldLabel>
-            <Input
-              type="email"
-              value={values.email}
-              onValueChange={(value) => onChange("email", value)}
-              autoComplete="email"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="hello@account.com"
-              className={INPUT_CLASS}
-            />
-            <FieldError match="typeMismatch" className="text-xs text-red-600">
-              Enter a valid email address.
-            </FieldError>
-          </Field>
+        <Field name="fax">
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Fax</FieldLabel>
+          <Input
+            type="tel"
+            value={values.fax}
+            onValueChange={(value) => onChange("fax", value)}
+            placeholder="+1-415-555-0101"
+            className={CRM_FORM_INPUT_CLASS}
+          />
+        </Field>
 
-          <Field name="phone">
-            <FieldLabel className={LABEL_CLASS}>Phone</FieldLabel>
-            <Input
-              type="tel"
-              value={values.phone}
-              onValueChange={(value) => onChange("phone", value)}
-              autoComplete="tel"
-              placeholder="+1-415-555-0100"
-              className={INPUT_CLASS}
-            />
-          </Field>
+        <Field name="annualRevenue">
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            Annual Revenue
+          </FieldLabel>
+          <NumberInput
+            value={values.annualRevenue}
+            onValueChange={(next) => onChange("annualRevenue", next)}
+            min={0}
+            step={0.01}
+            format={{ style: "currency", currency: "USD" }}
+          >
+            <NumberInputGroup className="w-full">
+              <NumberInputControl
+                placeholder="$0.00"
+                className={CRM_FORM_INPUT_CLASS}
+              />
+            </NumberInputGroup>
+          </NumberInput>
+        </Field>
 
-          <Field name="fax">
-            <FieldLabel className={LABEL_CLASS}>Fax</FieldLabel>
-            <Input
-              type="tel"
-              value={values.fax}
-              onValueChange={(value) => onChange("fax", value)}
-              placeholder="+1-415-555-0101"
-              className={INPUT_CLASS}
-            />
-          </Field>
-
-          <Field name="website">
-            <FieldLabel className={LABEL_CLASS}>Website</FieldLabel>
-            <Input
-              type="url"
-              value={values.website}
-              onValueChange={(value) => onChange("website", value)}
-              autoComplete="url"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="https://account.com"
-              className={INPUT_CLASS}
-            />
-            <FieldError match="typeMismatch" className="text-xs text-red-600">
-              Enter a full URL starting with https:// or http://.
-            </FieldError>
-          </Field>
-
-          <Field name="annualRevenue">
-            <FieldLabel className={LABEL_CLASS}>Annual Revenue</FieldLabel>
-            <NumberInput
-              value={values.annualRevenue}
-              onValueChange={(next) => onChange("annualRevenue", next)}
-              min={0}
-              step={0.01}
-              format={{ style: "currency", currency: "USD" }}
-            >
-              <NumberInputGroup className="w-full">
-                <NumberInputControl
-                  placeholder="$0.00"
-                  className={INPUT_CLASS}
-                />
-              </NumberInputGroup>
-            </NumberInput>
-          </Field>
-        </div>
+        <Field name="noOfEmployees">
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            No. of Employees
+          </FieldLabel>
+          <NumberInput
+            value={values.noOfEmployees}
+            onValueChange={(next) => onChange("noOfEmployees", next)}
+            min={0}
+            step={1}
+          >
+            <NumberInputGroup className="w-full">
+              <NumberInputControl
+                placeholder="0"
+                className={CRM_FORM_INPUT_CLASS}
+              />
+            </NumberInputGroup>
+          </NumberInput>
+        </Field>
       </div>
     </FieldSet>
   );

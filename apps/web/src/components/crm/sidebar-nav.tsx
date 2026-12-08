@@ -2,6 +2,7 @@
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import {
+  BarChart3Icon,
   BriefcaseBusinessIcon,
   Building2Icon,
   CalendarDaysIcon,
@@ -36,6 +37,7 @@ export const SIDEBAR_NAV_GROUPS: readonly NavGroupDef[] = [
     label: "Workspace",
     items: [
       { href: "/", labelKey: "nav.overview", icon: LayoutDashboardIcon },
+      { href: "/analytics", labelKey: "nav.analytics", icon: BarChart3Icon },
     ],
   },
   {
