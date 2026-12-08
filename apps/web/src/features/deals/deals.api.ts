@@ -166,7 +166,10 @@ export function listCompanyOptions(
   tenantSlug: string,
   signal?: AbortSignal,
 ): Promise<CompanyOption[]> {
-  return apiFetch<CompanyOption[]>("/api/companies", { tenantSlug, signal });
+  return apiFetch<{ items: CompanyOption[] }>(
+    "/api/companies?page=1&pageSize=100&sortBy=name&sortOrder=asc",
+    { tenantSlug, signal },
+  ).then((response) => response.items);
 }
 
 interface ContactOptionsResponse {

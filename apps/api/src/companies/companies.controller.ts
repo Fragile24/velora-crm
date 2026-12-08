@@ -3,21 +3,58 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
+  HttpCode,
   Param,
   Patch,
   Post,
+  Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { CompaniesService } from './companies.service.js';
-import type { CreateCompanyDto } from './dto/create-company.dto.js';
-import type { UpdateCompanyDto } from './dto/update-company.dto.js';
+import type {
+  ExportCompaniesDto,
+  MassDeleteCompaniesDto,
+  MassUpdateCompaniesDto,
+} from './dto/company-bulk.dto.js';
+import type {
+  CreateCompanyDto,
+  UpdateCompanyDto,
+} from './dto/create-company.dto.js';
 
 @Controller('companies')
 export class CompaniesController {
   constructor(private readonly companiesService: CompaniesService) {}
 
   @Get()
-  findAll() {
-    return this.companiesService.findAll();
+  findAll(@Query() query: Record<string, string | string[] | undefined>) {
+    return this.companiesService.findAll(query);
+  }
+
+  @Patch('mass-update')
+  massUpdate(@Body() body: MassUpdateCompaniesDto) {
+    return this.companiesService.massUpdate(body);
+  }
+
+  @Post('mass-delete')
+  @HttpCode(200)
+  massDelete(@Body() body: MassDeleteCompaniesDto) {
+    return this.companiesService.massDelete(body);
+  }
+
+  @Post('export')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async exportCompanies(
+    @Body() body: ExportCompaniesDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { content, contentType, filename } =
+      await this.companiesService.exportCompanies(body);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return content;
   }
 
   @Get(':id')

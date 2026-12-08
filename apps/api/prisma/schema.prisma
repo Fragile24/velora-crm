@@ -31,6 +31,15 @@ enum ContactStatus {
   INACTIVE
 }
 
+enum CompanyType {
+  PROSPECT
+  CUSTOMER
+  PARTNER
+  RESELLER
+  VENDOR
+  OTHER
+}
+
 enum DealStage {
   LEAD
   QUALIFIED
@@ -118,6 +127,7 @@ model User {
   ownedLeads    Lead[]         @relation("LeadOwner")
   sentMassMails MassEmailLog[] @relation("MassEmailSender")
   contacts      Contact[]      @relation("ContactOwner")
+  ownedCompanies Company[]     @relation("CompanyOwner")
   deals         Deal[]         @relation("DealOwner")
   activities    Activity[]     @relation("ActivityAuthor")
   createdAt     DateTime       @default(now()) @map("created_at")
@@ -208,20 +218,40 @@ model MassEmailLog {
 }
 
 model Company {
-  id        String    @id @default(cuid())
-  tenantId  String    @map("tenant_id")
-  name      String
-  domain    String?
-  industry  String?
-  website   String?
-  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  contacts  Contact[]
-  deals     Deal[]
-  createdAt DateTime  @default(now()) @map("created_at")
-  updatedAt DateTime  @updatedAt @map("updated_at")
+  id            String      @id @default(cuid())
+  tenantId      String      @map("tenant_id")
+  ownerId       String?     @map("owner_id")
+  name          String
+  domain        String?
+  type          CompanyType @default(PROSPECT)
+  industry      String?
+  email         String?
+  phone         String?
+  fax           String?
+  website       String?
+  noOfEmployees Int?        @map("no_of_employees")
+  annualRevenue Decimal?    @map("annual_revenue") @db.Decimal(15, 2)
+  country       String?
+  building      String?
+  street        String?
+  city          String?
+  state         String?
+  zipCode       String?     @map("zip_code")
+  coordinates   String?
+  description   String?     @db.Text
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner         User?       @relation("CompanyOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  contacts      Contact[]
+  deals         Deal[]
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
 
   @@unique([tenantId, domain])
   @@index([tenantId, createdAt])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, type])
+  @@index([tenantId, name])
+  @@index([tenantId, industry])
   @@map("companies")
 }
 

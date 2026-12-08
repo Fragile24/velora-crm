@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import {
+  CompanyType,
   ContactStatus,
   DealStage,
   LeadRating,
@@ -335,6 +336,45 @@ const DEAL_DESCRIPTION_CYCLE = [
   'Time-boxed pilot focused on pipeline reporting and automation.',
 ];
 
+const COMPANY_TYPE_CYCLE = [
+  CompanyType.CUSTOMER,
+  CompanyType.PROSPECT,
+  CompanyType.PARTNER,
+  CompanyType.RESELLER,
+];
+
+function companyDomain(row: SeedLeadRow): string {
+  return (
+    row.website?.replace(/^https?:\/\//, '').replace(/\/.*$/, '') ||
+    `${row.company.toLowerCase().replace(/[^a-z0-9]+/g, '')}.example.com`
+  );
+}
+
+function companySeedFields(row: SeedLeadRow, idx: number) {
+  const domain = companyDomain(row);
+  return {
+    domain,
+    ownerId: row.ownerId,
+    type: COMPANY_TYPE_CYCLE[idx % COMPANY_TYPE_CYCLE.length],
+    industry: row.industry,
+    email: `hello@${domain}`,
+    phone: row.phone,
+    website: row.website,
+    noOfEmployees: row.noOfEmployees,
+    annualRevenue: row.annualRevenue,
+    country: row.country,
+    building: row.building,
+    street: row.street,
+    city: row.city,
+    state: row.state,
+    zipCode: row.zipCode,
+    coordinates: row.coordinates,
+    description: `Enterprise account in ${row.industry ?? 'CRM'} (${
+      row.city ?? row.country ?? 'Global'
+    }).`,
+  };
+}
+
 interface SeedLeadRow {
   tenantId: string;
   ownerId: string;
@@ -449,25 +489,15 @@ async function main() {
     if (existingContactCount === 0) {
       const companyIds = new Map<string, string>();
 
-      for (const row of rows) {
+      for (const [idx, row] of rows.entries()) {
         if (companyIds.has(row.company)) continue;
-        const domain =
-          row.website?.replace(/^https?:\/\//, '').replace(/\/.*$/, '') ||
-          `${row.company.toLowerCase().replace(/[^a-z0-9]+/g, '')}.example.com`;
+        const fields = companySeedFields(row, idx);
         const company = await tx.company.upsert({
-          where: { tenantId_domain: { tenantId: tenant.id, domain } },
-          update: {
-            name: row.company,
-            industry: row.industry,
-            website: row.website,
+          where: {
+            tenantId_domain: { tenantId: tenant.id, domain: fields.domain },
           },
-          create: {
-            tenantId: tenant.id,
-            name: row.company,
-            domain,
-            industry: row.industry,
-            website: row.website,
-          },
+          update: { name: row.company, ...fields },
+          create: { tenantId: tenant.id, name: row.company, ...fields },
         });
         companyIds.set(row.company, company.id);
       }
@@ -546,6 +576,31 @@ async function main() {
       console.log(
         `Tenant "velora" already has ${existingDealCount} deals — skipping deal seed.`,
       );
+    }
+
+    const unownedCompanyCount = await tx.company.count({
+      where: { tenantId: tenant.id, ownerId: null },
+    });
+    if (unownedCompanyCount > 0) {
+      let enrichedCompanyCount = 0;
+      for (const [idx, row] of rows.entries()) {
+        const fields = companySeedFields(row, idx);
+        const company = await tx.company.findFirst({
+          where: { tenantId: tenant.id, domain: fields.domain },
+          select: { id: true, ownerId: true },
+        });
+        if (!company || company.ownerId) continue;
+        await tx.company.update({
+          where: { id: company.id },
+          data: { name: row.company, ...fields },
+        });
+        enrichedCompanyCount += 1;
+      }
+      if (enrichedCompanyCount > 0) {
+        console.log(
+          `Enriched ${enrichedCompanyCount} companies with owner and profile data.`,
+        );
+      }
     }
 
     const existingLeadCount = await tx.lead.count({
