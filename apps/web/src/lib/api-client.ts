@@ -3,6 +3,20 @@ export const API_BASE_URL =
 
 export const DEFAULT_TENANT_SLUG = "velora";
 
+let activeActorUserId: string | null = null;
+
+export function setActiveActorUserId(userId: string | null): void {
+  activeActorUserId = userId;
+}
+
+export function getActiveActorUserId(tenantSlug?: string): string | null {
+  if (activeActorUserId) return activeActorUserId;
+  if (typeof window !== "undefined" && tenantSlug) {
+    return window.localStorage.getItem(`velora:active-user:${tenantSlug}`);
+  }
+  return null;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -15,8 +29,10 @@ export class ApiError extends Error {
 
 export interface ApiFetchOptions extends Omit<RequestInit, "body"> {
   tenantSlug?: string;
+  userId?: string | null;
   body?: unknown;
   skipTenantHeader?: boolean;
+  skipUserHeader?: boolean;
 }
 
 function extractErrorMessage(payload: unknown, fallback: string): string {
@@ -35,8 +51,10 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const {
     tenantSlug = DEFAULT_TENANT_SLUG,
+    userId,
     body,
     skipTenantHeader,
+    skipUserHeader,
     headers: customHeaders,
     ...rest
   } = options;
@@ -47,6 +65,13 @@ export async function apiFetch<T>(
   }
   if (!skipTenantHeader && tenantSlug) {
     headers.set("x-tenant-slug", tenantSlug);
+  }
+  if (!skipTenantHeader && !skipUserHeader) {
+    const resolvedUserId =
+      userId !== undefined ? userId : getActiveActorUserId(tenantSlug);
+    if (resolvedUserId) {
+      headers.set("x-user-id", resolvedUserId);
+    }
   }
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -82,12 +107,18 @@ export async function apiDownload(
   tenantSlug = DEFAULT_TENANT_SLUG,
   fallbackFilename = "export.csv",
 ): Promise<{ filename: string }> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "x-tenant-slug": tenantSlug,
+  };
+  const resolvedUserId = getActiveActorUserId(tenantSlug);
+  if (resolvedUserId) {
+    headers["x-user-id"] = resolvedUserId;
+  }
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-tenant-slug": tenantSlug,
-    },
+    headers,
     body: JSON.stringify(body),
   });
 

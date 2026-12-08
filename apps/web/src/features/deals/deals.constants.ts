@@ -30,7 +30,7 @@ export const CURRENCY_OPTIONS: { value: string; label: string }[] = [
 export const EXPORT_COLUMNS = [
   { key: "ownerName", label: "Deal Owner" },
   { key: "title", label: "Deal Title" },
-  { key: "companyName", label: "Company" },
+  { key: "accountName", label: "Account" },
   { key: "contactName", label: "Contact" },
   { key: "stage", label: "Stage" },
   { key: "value", label: "Value" },
@@ -43,7 +43,7 @@ export const EXPORT_COLUMNS = [
 
 export const CORE_EXPORT_COLUMN_KEYS = [
   "title",
-  "companyName",
+  "accountName",
   "contactName",
   "stage",
   "value",
@@ -56,7 +56,7 @@ export const EMPTY_DEAL_FILTERS: DealFilters = {
   search: "",
   stage: [],
   ownerId: "",
-  companyId: "",
+  accountId: "",
   minValue: "",
   maxValue: "",
   expectedCloseFrom: "",
@@ -65,7 +65,7 @@ export const EMPTY_DEAL_FILTERS: DealFilters = {
 
 export const EMPTY_DEAL_FORM: DealFormValues = {
   ownerId: "",
-  companyId: "",
+  accountId: "",
   contactId: "",
   title: "",
   value: null,
@@ -78,7 +78,7 @@ export const EMPTY_DEAL_FORM: DealFormValues = {
 export function dealToFormValues(deal: DealRecord): DealFormValues {
   return {
     ownerId: deal.ownerId ?? "",
-    companyId: deal.companyId ?? "",
+    accountId: deal.accountId ?? "",
     contactId: deal.contactId ?? "",
     title: deal.title,
     value: deal.value,
@@ -132,7 +132,7 @@ export function countActiveFilters(filters: DealFilters): number {
   if (filters.search.trim()) count += 1;
   if (filters.stage.length > 0) count += 1;
   if (filters.ownerId) count += 1;
-  if (filters.companyId) count += 1;
+  if (filters.accountId) count += 1;
   if (filters.minValue.trim() || filters.maxValue.trim()) count += 1;
   if (filters.expectedCloseFrom.trim() || filters.expectedCloseTo.trim()) {
     count += 1;

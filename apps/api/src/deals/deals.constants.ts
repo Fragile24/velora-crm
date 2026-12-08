@@ -42,7 +42,7 @@ export const DEAL_EXPORT_COLUMN_KEYS = [
   'id',
   'ownerName',
   'title',
-  'companyName',
+  'accountName',
   'contactName',
   'stage',
   'value',

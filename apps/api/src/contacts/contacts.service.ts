@@ -269,7 +269,7 @@ export class ContactsService {
 
     return {
       ownerId: this.normalizeOptionalString(input.ownerId),
-      companyId: this.normalizeOptionalString(input.companyId),
+      accountId: this.normalizeOptionalString(input.accountId),
       firstName: firstName ?? undefined,
       lastName: lastName ?? undefined,
       email: email ?? undefined,

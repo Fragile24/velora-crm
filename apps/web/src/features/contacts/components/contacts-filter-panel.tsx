@@ -97,7 +97,7 @@ export function ContactsFilterPanel({
                 type="search"
                 value={filters.search}
                 onValueChange={(value) => update("search", value)}
-                placeholder="Name, company, email…"
+                placeholder="Name, account, email…"
                 autoCorrect="off"
                 autoCapitalize="none"
                 spellCheck={false}

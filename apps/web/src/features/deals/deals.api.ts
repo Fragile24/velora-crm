@@ -2,7 +2,7 @@ import type { SortOrder } from "@/components/crm/data-table";
 import { apiDownload, apiFetch } from "@/lib/api-client";
 import type {
   BulkDealTarget,
-  CompanyOption,
+  AccountOption,
   ContactOption,
   DealFilters,
   DealFormValues,
@@ -19,7 +19,7 @@ export function serializeDealFilters(
     ...(filters.search.trim() ? { search: filters.search.trim() } : {}),
     ...(filters.stage.length > 0 ? { stage: filters.stage } : {}),
     ...(filters.ownerId ? { ownerId: filters.ownerId } : {}),
-    ...(filters.companyId ? { companyId: filters.companyId } : {}),
+    ...(filters.accountId ? { accountId: filters.accountId } : {}),
     ...(filters.minValue.trim() ? { minValue: filters.minValue.trim() } : {}),
     ...(filters.maxValue.trim() ? { maxValue: filters.maxValue.trim() } : {}),
     ...(filters.expectedCloseFrom.trim()
@@ -44,7 +44,7 @@ export function buildDealSearchParams(
   if (f.search.trim()) params.set("search", f.search.trim());
   if (f.stage.length > 0) params.set("stage", f.stage.join(","));
   if (f.ownerId) params.set("ownerId", f.ownerId);
-  if (f.companyId) params.set("companyId", f.companyId);
+  if (f.accountId) params.set("accountId", f.accountId);
   if (f.minValue.trim()) params.set("minValue", f.minValue.trim());
   if (f.maxValue.trim()) params.set("maxValue", f.maxValue.trim());
   if (f.expectedCloseFrom.trim()) {
@@ -60,7 +60,7 @@ export function buildDealSearchParams(
 function mapFormToApiBody(values: DealFormValues) {
   return {
     ownerId: values.ownerId || null,
-    companyId: values.companyId || null,
+    accountId: values.accountId || null,
     contactId: values.contactId || null,
     title: values.title.trim(),
     valueCents: Math.round((values.value ?? 0) * 100),
@@ -162,12 +162,12 @@ export function exportDeals(
   );
 }
 
-export function listCompanyOptions(
+export function listAccountOptions(
   tenantSlug: string,
   signal?: AbortSignal,
-): Promise<CompanyOption[]> {
-  return apiFetch<{ items: CompanyOption[] }>(
-    "/api/companies?page=1&pageSize=100&sortBy=name&sortOrder=asc",
+): Promise<AccountOption[]> {
+  return apiFetch<{ items: AccountOption[] }>(
+    "/api/accounts?page=1&pageSize=100&sortBy=name&sortOrder=asc",
     { tenantSlug, signal },
   ).then((response) => response.items);
 }
@@ -176,8 +176,8 @@ interface ContactOptionsResponse {
   items: {
     id: string;
     fullName: string;
-    companyId: string | null;
-    companyName: string | null;
+    accountId: string | null;
+    accountName: string | null;
     email: string;
   }[];
 }

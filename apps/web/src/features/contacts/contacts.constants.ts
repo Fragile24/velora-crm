@@ -32,7 +32,7 @@ export const EXPORT_COLUMNS = [
   { key: "ownerName", label: "Contact Owner" },
   { key: "firstName", label: "First Name" },
   { key: "lastName", label: "Last Name" },
-  { key: "companyName", label: "Company" },
+  { key: "accountName", label: "Account" },
   { key: "title", label: "Title" },
   { key: "department", label: "Department" },
   { key: "email", label: "Email" },
@@ -59,7 +59,7 @@ export const EXPORT_COLUMNS = [
 export const CORE_EXPORT_COLUMN_KEYS = [
   "firstName",
   "lastName",
-  "companyName",
+  "accountName",
   "title",
   "department",
   "email",
@@ -83,7 +83,7 @@ export const EMPTY_CONTACT_FILTERS: ContactFilters = {
 
 export const EMPTY_CONTACT_FORM: ContactFormValues = {
   ownerId: "",
-  companyId: "",
+  accountId: "",
   firstName: "",
   lastName: "",
   email: "",
@@ -111,7 +111,7 @@ export const EMPTY_CONTACT_FORM: ContactFormValues = {
 export function contactToFormValues(contact: ContactRecord): ContactFormValues {
   return {
     ownerId: contact.ownerId ?? "",
-    companyId: contact.companyId ?? "",
+    accountId: contact.accountId ?? "",
     firstName: contact.firstName,
     lastName: contact.lastName,
     email: contact.email,

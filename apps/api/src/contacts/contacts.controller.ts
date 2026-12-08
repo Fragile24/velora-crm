@@ -12,6 +12,8 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { PERMISSIONS } from '../rbac/permissions.constants.js';
+import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
 import { ContactsService } from './contacts.service.js';
 import type {
   ExportContactsDto,
@@ -29,23 +31,27 @@ export class ContactsController {
   constructor(private readonly contactsService: ContactsService) {}
 
   @Get()
+  @RequirePermissions(PERMISSIONS.CONTACTS_READ)
   findAll(@Query() query: Record<string, string | string[] | undefined>) {
     return this.contactsService.findAll(query);
   }
 
   @Patch('mass-update')
+  @RequirePermissions(PERMISSIONS.CONTACTS_BULK)
   massUpdate(@Body() body: MassUpdateContactsDto) {
     return this.contactsService.massUpdate(body);
   }
 
   @Post('mass-delete')
   @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.CONTACTS_DELETE, PERMISSIONS.CONTACTS_BULK)
   massDelete(@Body() body: MassDeleteContactsDto) {
     return this.contactsService.massDelete(body);
   }
 
   @Post('mass-email')
   @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.CONTACTS_BULK)
   massEmail(@Body() body: MassEmailContactsDto) {
     return this.contactsService.massEmail(body);
   }
@@ -53,6 +59,7 @@ export class ContactsController {
   @Post('export')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
+  @RequirePermissions(PERMISSIONS.CONTACTS_EXPORT)
   async exportContacts(
     @Body() body: ExportContactsDto,
     @Res({ passthrough: true }) res: Response,
@@ -65,21 +72,25 @@ export class ContactsController {
   }
 
   @Get(':id')
+  @RequirePermissions(PERMISSIONS.CONTACTS_READ)
   findOne(@Param('id') id: string) {
     return this.contactsService.findOne(id);
   }
 
   @Post()
+  @RequirePermissions(PERMISSIONS.CONTACTS_CREATE)
   create(@Body() body: CreateContactDto) {
     return this.contactsService.create(body);
   }
 
   @Patch(':id')
+  @RequirePermissions(PERMISSIONS.CONTACTS_UPDATE)
   update(@Param('id') id: string, @Body() body: UpdateContactDto) {
     return this.contactsService.update(id, body);
   }
 
   @Delete(':id')
+  @RequirePermissions(PERMISSIONS.CONTACTS_DELETE)
   remove(@Param('id') id: string) {
     return this.contactsService.remove(id);
   }

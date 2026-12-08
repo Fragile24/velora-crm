@@ -25,16 +25,41 @@ enum MemberRole {
   VIEWER
 }
 
+enum MemberStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum AuditTargetType {
+  ORGANIZATION
+  MEMBER
+  INVITATION
+  ROLE
+}
+
 enum ContactStatus {
   LEAD
   ACTIVE
   INACTIVE
 }
 
-enum CompanyType {
-  PROSPECT
+enum AccountType {
+  ANALYST
+  COMPETITOR
   CUSTOMER
+  DISTRIBUTOR
+  INTEGRATOR
+  INVESTOR
   PARTNER
+  PRESS
+  PROSPECT
   RESELLER
   VENDOR
   OTHER
@@ -55,6 +80,44 @@ enum ActivityType {
   EMAIL
   MEETING
   TASK
+}
+
+enum ActivityPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum ActivityStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  WAITING
+  DEFERRED
+  CANCELLED
+}
+
+enum CallDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum CampaignType {
+  EMAIL
+  SOCIAL
+  WEBINAR
+  EVENT
+  DIRECT_MAIL
+  TELEMARKETING
+  OTHER
+}
+
+enum CampaignStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
 }
 
 enum LeadSource {
@@ -100,56 +163,148 @@ enum LeadRating {
 }
 
 model Tenant {
-  id            String         @id @default(cuid())
-  name          String
-  slug          String         @unique
-  plan          TenantPlan     @default(FREE)
-  status        TenantStatus   @default(ACTIVE)
-  members       TenantMember[]
-  leads         Lead[]
-  massEmailLogs MassEmailLog[]
-  companies     Company[]
-  contacts      Contact[]
-  deals         Deal[]
-  activities    Activity[]
-  createdAt     DateTime       @default(now()) @map("created_at")
-  updatedAt     DateTime       @updatedAt @map("updated_at")
+  id                   String                   @id @default(cuid())
+  name                 String
+  slug                 String                   @unique
+  plan                 TenantPlan               @default(FREE)
+  status               TenantStatus             @default(ACTIVE)
+  defaultLocale        String                   @default("en") @map("default_locale")
+  timezone             String                   @default("UTC")
+  defaultCurrency      String                   @default("USD") @map("default_currency")
+  dateFormat           String                   @default("YYYY-MM-DD") @map("date_format")
+  timeFormat           String                   @default("24h") @map("time_format")
+  weekStartsOn         Int                      @default(1) @map("week_starts_on")
+  fiscalYearStartMonth Int                      @default(1) @map("fiscal_year_start_month")
+  website              String?
+  phone                String?
+  industry             String?
+  description          String?                  @db.Text
+  members              TenantMember[]
+  roles                OrganizationRole[]
+  invitations          OrganizationInvitation[]
+  auditLogs            OrganizationAuditLog[]
+  leads                Lead[]
+  massEmailLogs        MassEmailLog[]
+  accounts             Account[]
+  contacts             Contact[]
+  deals                Deal[]
+  activities           Activity[]
+  campaigns            Campaign[]
+  createdAt            DateTime                 @default(now()) @map("created_at")
+  updatedAt            DateTime                 @updatedAt @map("updated_at")
 
   @@map("tenants")
 }
 
 model User {
-  id            String         @id @default(cuid())
-  email         String         @unique
-  name          String
-  passwordHash  String?        @map("password_hash")
-  memberships   TenantMember[]
-  ownedLeads    Lead[]         @relation("LeadOwner")
-  sentMassMails MassEmailLog[] @relation("MassEmailSender")
-  contacts      Contact[]      @relation("ContactOwner")
-  ownedCompanies Company[]     @relation("CompanyOwner")
-  deals         Deal[]         @relation("DealOwner")
-  activities    Activity[]     @relation("ActivityAuthor")
-  createdAt     DateTime       @default(now()) @map("created_at")
-  updatedAt     DateTime       @updatedAt @map("updated_at")
+  id                  String                   @id @default(cuid())
+  email               String                   @unique
+  name                String
+  passwordHash        String?                  @map("password_hash")
+  preferredLocale     String?                  @map("preferred_locale")
+  memberships         TenantMember[]
+  sentInvitations     OrganizationInvitation[] @relation("InvitationSender")
+  acceptedInvitations OrganizationInvitation[] @relation("InvitationAcceptor")
+  auditLogs           OrganizationAuditLog[]   @relation("AuditActor")
+  ownedLeads          Lead[]                   @relation("LeadOwner")
+  sentMassMails       MassEmailLog[]           @relation("MassEmailSender")
+  contacts            Contact[]                @relation("ContactOwner")
+  ownedAccounts       Account[]                @relation("AccountOwner")
+  deals               Deal[]                   @relation("DealOwner")
+  activities          Activity[]               @relation("ActivityOwner")
+  campaigns           Campaign[]               @relation("CampaignOwner")
+  createdAt           DateTime                 @default(now()) @map("created_at")
+  updatedAt           DateTime                 @updatedAt @map("updated_at")
 
   @@map("users")
 }
 
 model TenantMember {
-  id        String     @id @default(cuid())
-  tenantId  String     @map("tenant_id")
-  userId    String     @map("user_id")
-  role      MemberRole @default(MEMBER)
-  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime   @default(now()) @map("created_at")
-  updatedAt DateTime   @updatedAt @map("updated_at")
+  id                 String            @id @default(cuid())
+  tenantId           String            @map("tenant_id")
+  userId             String            @map("user_id")
+  role               MemberRole        @default(MEMBER)
+  status             MemberStatus      @default(ACTIVE)
+  organizationRoleId String?           @map("organization_role_id")
+  jobTitle           String?           @map("job_title")
+  department         String?
+  tenant             Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationRole   OrganizationRole? @relation(fields: [organizationRoleId], references: [id], onDelete: SetNull)
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
 
   @@unique([tenantId, userId])
   @@index([tenantId])
+  @@index([tenantId, status])
+  @@index([tenantId, organizationRoleId])
   @@index([userId])
   @@map("tenant_members")
+}
+
+model OrganizationRole {
+  id          String                   @id @default(cuid())
+  tenantId    String                   @map("tenant_id")
+  name        String
+  slug        String
+  description String?
+  isSystem    Boolean                  @default(false) @map("is_system")
+  baseRole    MemberRole               @default(MEMBER) @map("base_role")
+  permissions String[]
+  tenant      Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  members     TenantMember[]
+  invitations OrganizationInvitation[]
+  createdAt   DateTime                 @default(now()) @map("created_at")
+  updatedAt   DateTime                 @updatedAt @map("updated_at")
+
+  @@unique([tenantId, slug])
+  @@index([tenantId])
+  @@map("organization_roles")
+}
+
+model OrganizationInvitation {
+  id                 String            @id @default(cuid())
+  tenantId           String            @map("tenant_id")
+  email              String
+  role               MemberRole        @default(MEMBER)
+  organizationRoleId String?           @map("organization_role_id")
+  token              String            @unique
+  status             InvitationStatus  @default(PENDING)
+  message            String?           @db.Text
+  invitedById        String?           @map("invited_by_id")
+  acceptedById       String?           @map("accepted_by_id")
+  expiresAt          DateTime          @map("expires_at")
+  acceptedAt         DateTime?         @map("accepted_at")
+  revokedAt          DateTime?         @map("revoked_at")
+  tenant             Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organizationRole   OrganizationRole? @relation(fields: [organizationRoleId], references: [id], onDelete: SetNull)
+  invitedBy          User?             @relation("InvitationSender", fields: [invitedById], references: [id], onDelete: SetNull)
+  acceptedBy         User?             @relation("InvitationAcceptor", fields: [acceptedById], references: [id], onDelete: SetNull)
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+
+  @@index([tenantId, status])
+  @@index([tenantId, email])
+  @@index([tenantId, createdAt])
+  @@map("organization_invitations")
+}
+
+model OrganizationAuditLog {
+  id          String          @id @default(cuid())
+  tenantId    String          @map("tenant_id")
+  actorId     String?         @map("actor_id")
+  action      String
+  targetType  AuditTargetType @map("target_type")
+  targetId    String?         @map("target_id")
+  targetLabel String?         @map("target_label")
+  metadata    Json?
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actor       User?           @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt   DateTime        @default(now()) @map("created_at")
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, action])
+  @@map("organization_audit_logs")
 }
 
 model Lead {
@@ -217,13 +372,13 @@ model MassEmailLog {
   @@map("mass_email_logs")
 }
 
-model Company {
+model Account {
   id            String      @id @default(cuid())
   tenantId      String      @map("tenant_id")
   ownerId       String?     @map("owner_id")
   name          String
   domain        String?
-  type          CompanyType @default(PROSPECT)
+  type          AccountType @default(PROSPECT)
   industry      String?
   email         String?
   phone         String?
@@ -240,9 +395,10 @@ model Company {
   coordinates   String?
   description   String?     @db.Text
   tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  owner         User?       @relation("CompanyOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  owner         User?       @relation("AccountOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   contacts      Contact[]
   deals         Deal[]
+  activities    Activity[]
   createdAt     DateTime    @default(now()) @map("created_at")
   updatedAt     DateTime    @updatedAt @map("updated_at")
 
@@ -252,13 +408,13 @@ model Company {
   @@index([tenantId, type])
   @@index([tenantId, name])
   @@index([tenantId, industry])
-  @@map("companies")
+  @@map("accounts")
 }
 
 model Contact {
   id             String        @id @default(cuid())
   tenantId       String        @map("tenant_id")
-  companyId      String?       @map("company_id")
+  accountId      String?       @map("account_id")
   ownerId        String?       @map("owner_id")
   firstName      String        @map("first_name")
   lastName       String        @map("last_name")
@@ -283,7 +439,7 @@ model Contact {
   coordinates    String?
   description    String?       @db.Text
   tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  company        Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  account        Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
   owner          User?         @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   deals          Deal[]
   activities     Activity[]
@@ -292,7 +448,7 @@ model Contact {
 
   @@unique([tenantId, email])
   @@index([tenantId, createdAt])
-  @@index([tenantId, companyId])
+  @@index([tenantId, accountId])
   @@index([tenantId, ownerId])
   @@index([tenantId, status])
   @@index([tenantId, lastName])
@@ -302,7 +458,7 @@ model Contact {
 model Deal {
   id              String     @id @default(cuid())
   tenantId        String     @map("tenant_id")
-  companyId       String?    @map("company_id")
+  accountId       String?    @map("account_id")
   contactId       String?    @map("contact_id")
   ownerId         String?    @map("owner_id")
   title           String
@@ -312,7 +468,7 @@ model Deal {
   expectedCloseAt DateTime?  @map("expected_close_at")
   description     String?    @db.Text
   tenant          Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  company         Company?   @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  account         Account?   @relation(fields: [accountId], references: [id], onDelete: SetNull)
   contact         Contact?   @relation(fields: [contactId], references: [id], onDelete: SetNull)
   owner           User?      @relation("DealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   activities      Activity[]
@@ -321,7 +477,7 @@ model Deal {
 
   @@index([tenantId, stage])
   @@index([tenantId, createdAt])
-  @@index([tenantId, companyId])
+  @@index([tenantId, accountId])
   @@index([tenantId, contactId])
   @@index([tenantId, ownerId])
   @@index([tenantId, expectedCloseAt])
@@ -329,25 +485,64 @@ model Deal {
 }
 
 model Activity {
-  id          String       @id @default(cuid())
-  tenantId    String       @map("tenant_id")
-  contactId   String?      @map("contact_id")
-  dealId      String?      @map("deal_id")
-  authorId    String?      @map("author_id")
-  type        ActivityType @default(NOTE)
-  subject     String
-  body        String?
-  dueAt       DateTime?    @map("due_at")
-  completedAt DateTime?    @map("completed_at")
-  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  contact     Contact?     @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  deal        Deal?        @relation(fields: [dealId], references: [id], onDelete: Cascade)
-  author      User?        @relation("ActivityAuthor", fields: [authorId], references: [id], onDelete: SetNull)
-  createdAt   DateTime     @default(now()) @map("created_at")
-  updatedAt   DateTime     @updatedAt @map("updated_at")
+  id              String           @id @default(cuid())
+  tenantId        String           @map("tenant_id")
+  accountId       String?          @map("account_id")
+  contactId       String?          @map("contact_id")
+  dealId          String?          @map("deal_id")
+  ownerId         String?          @map("owner_id")
+  type            ActivityType     @default(NOTE)
+  subject         String
+  body            String?
+  priority        ActivityPriority @default(NORMAL)
+  status          ActivityStatus   @default(NOT_STARTED)
+  location        String?
+  dueAt           DateTime?        @map("due_at")
+  startAt         DateTime?        @map("start_at")
+  endAt           DateTime?        @map("end_at")
+  durationMinutes Int?             @map("duration_minutes")
+  callDirection   CallDirection?   @map("call_direction")
+  callResult      String?          @map("call_result")
+  completedAt     DateTime?        @map("completed_at")
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account         Account?         @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  contact         Contact?         @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  deal            Deal?            @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  owner           User?            @relation("ActivityOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
 
   @@index([tenantId, createdAt])
+  @@index([tenantId, type, dueAt])
+  @@index([tenantId, accountId])
   @@index([tenantId, contactId])
   @@index([tenantId, dealId])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, startAt])
   @@map("activities")
+}
+
+model Campaign {
+  id              String         @id @default(cuid())
+  tenantId        String         @map("tenant_id")
+  ownerId         String?        @map("owner_id")
+  name            String
+  type            CampaignType   @default(EMAIL)
+  status          CampaignStatus @default(PLANNED)
+  startDate       DateTime?      @map("start_date")
+  endDate         DateTime?      @map("end_date")
+  budget          Decimal?       @db.Decimal(15, 2)
+  expectedRevenue Decimal?       @map("expected_revenue") @db.Decimal(15, 2)
+  description     String?        @db.Text
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner           User?          @relation("CampaignOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, status])
+  @@index([tenantId, type])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, name])
+  @@map("campaigns")
 }

@@ -19,7 +19,7 @@ import type { DealSortField } from './deals.constants.js';
 
 const RELATIONS_INCLUDE = {
   owner: { select: { id: true, name: true, email: true } },
-  company: { select: { id: true, name: true } },
+  account: { select: { id: true, name: true } },
   contact: {
     select: {
       id: true,
@@ -70,8 +70,8 @@ export class DealsRepository {
         if (data.ownerId) {
           await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
         }
-        if (data.companyId) {
-          await this.ensureCompanyInTenant(tx, tenantId, data.companyId);
+        if (data.accountId) {
+          await this.ensureAccountInTenant(tx, tenantId, data.accountId);
         }
         if (data.contactId) {
           await this.ensureContactInTenant(tx, tenantId, data.contactId);
@@ -105,8 +105,8 @@ export class DealsRepository {
         if (data.ownerId) {
           await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
         }
-        if (data.companyId) {
-          await this.ensureCompanyInTenant(tx, tenantId, data.companyId);
+        if (data.accountId) {
+          await this.ensureAccountInTenant(tx, tenantId, data.accountId);
         }
         if (data.contactId) {
           await this.ensureContactInTenant(tx, tenantId, data.contactId);
@@ -188,17 +188,17 @@ export class DealsRepository {
     }
   }
 
-  private async ensureCompanyInTenant(
+  private async ensureAccountInTenant(
     tx: TenantTransactionClient,
     tenantId: string,
-    companyId: string,
+    accountId: string,
   ): Promise<void> {
-    const company = await tx.company.findFirst({
-      where: { id: companyId, tenantId },
+    const account = await tx.account.findFirst({
+      where: { id: accountId, tenantId },
       select: { id: true },
     });
-    if (!company) {
-      throw new NotFoundException('Company not found in this workspace');
+    if (!account) {
+      throw new NotFoundException('Account not found in this workspace');
     }
   }
 
@@ -238,7 +238,7 @@ export class DealsRepository {
         { title: { contains: q, mode: 'insensitive' } },
         { description: { contains: q, mode: 'insensitive' } },
         {
-          company: {
+          account: {
             is: { name: { contains: q, mode: 'insensitive' } },
           },
         },
@@ -266,8 +266,8 @@ export class DealsRepository {
     if (filters.ownerId) {
       where.ownerId = filters.ownerId;
     }
-    if (filters.companyId) {
-      where.companyId = filters.companyId;
+    if (filters.accountId) {
+      where.accountId = filters.accountId;
     }
     if (filters.minValue !== undefined || filters.maxValue !== undefined) {
       where.valueCents = {
@@ -306,7 +306,7 @@ export class DealsRepository {
   private mapWriteData(input: Partial<CreateDealDto>) {
     return {
       ...(input.ownerId !== undefined ? { ownerId: input.ownerId } : {}),
-      ...(input.companyId !== undefined ? { companyId: input.companyId } : {}),
+      ...(input.accountId !== undefined ? { accountId: input.accountId } : {}),
       ...(input.contactId !== undefined ? { contactId: input.contactId } : {}),
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.valueCents !== undefined

@@ -25,7 +25,7 @@ import {
   DEPARTMENT_OPTIONS,
 } from "../contacts.constants";
 import type {
-  CompanyOption,
+  AccountOption,
   ContactFormValues,
   ContactStatus,
 } from "../contacts.types";
@@ -33,7 +33,7 @@ import type {
 interface ContactInfoSectionProps {
   values: ContactFormValues;
   members: TenantMember[];
-  companyOptions: CompanyOption[];
+  accountOptions: AccountOption[];
   onChange: <K extends keyof ContactFormValues>(
     field: K,
     value: ContactFormValues[K],
@@ -58,7 +58,7 @@ const LABEL_CLASS = "text-xs font-medium text-slate-700";
 export function ContactInfoSection({
   values,
   members,
-  companyOptions,
+  accountOptions,
   onChange,
   firstNameRef,
 }: ContactInfoSectionProps) {
@@ -70,11 +70,11 @@ export function ContactInfoSection({
     })),
   ];
 
-  const companySelectOptions = [
+  const accountSelectOptions = [
     { value: "__none__", label: "— None —" },
-    ...companyOptions.map((company) => ({
-      value: company.id,
-      label: company.name,
+    ...accountOptions.map((account) => ({
+      value: account.id,
+      label: account.name,
     })),
   ];
 
@@ -245,13 +245,13 @@ export function ContactInfoSection({
         </div>
 
         <div className="space-y-4">
-          <Field name="companyId">
-            <FieldLabel className={LABEL_CLASS}>Company</FieldLabel>
+          <Field name="accountId">
+            <FieldLabel className={LABEL_CLASS}>Account</FieldLabel>
             <Select
-              items={companySelectOptions}
-              value={values.companyId || "__none__"}
+              items={accountSelectOptions}
+              value={values.accountId || "__none__"}
               onValueChange={(next) =>
-                onChange("companyId", next === "__none__" || !next ? "" : next)
+                onChange("accountId", next === "__none__" || !next ? "" : next)
               }
             >
               <SelectTrigger className={SELECT_TRIGGER_CLASS}>
@@ -262,7 +262,7 @@ export function ContactInfoSection({
                 />
               </SelectTrigger>
               <SelectContent className={SELECT_CONTENT_CLASS}>
-                {companySelectOptions.map((option) => (
+                {accountSelectOptions.map((option) => (
                   <SelectItem
                     key={option.value}
                     value={option.value}
@@ -317,7 +317,7 @@ export function ContactInfoSection({
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder="elena.vance@company.com"
+              placeholder="elena.vance@account.com"
               className={INPUT_CLASS}
             />
             <FieldError match="valueMissing" className="text-xs text-red-600">
@@ -338,7 +338,7 @@ export function ContactInfoSection({
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder="alternate@company.com"
+              placeholder="alternate@account.com"
               className={INPUT_CLASS}
             />
             <FieldError match="typeMismatch" className="text-xs text-red-600">
@@ -367,7 +367,7 @@ export function ContactInfoSection({
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder="https://company.com"
+              placeholder="https://account.com"
               className={INPUT_CLASS}
             />
             <FieldError match="typeMismatch" className="text-xs text-red-600">

@@ -25,10 +25,10 @@ const CONTACT_EXPORT_COLUMN_MAP: Record<
     label: 'Last Name',
     getValue: (c) => c.lastName,
   },
-  companyName: {
-    key: 'companyName',
-    label: 'Company',
-    getValue: (c) => c.companyName,
+  accountName: {
+    key: 'accountName',
+    label: 'Account',
+    getValue: (c) => c.accountName,
   },
   title: { key: 'title', label: 'Title', getValue: (c) => c.title },
   department: {

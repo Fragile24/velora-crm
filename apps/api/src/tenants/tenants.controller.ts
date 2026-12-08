@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
+import { SkipPermissions } from '../rbac/require-permissions.decorator.js';
 import { CurrentTenant } from '../tenancy/current-tenant.decorator.js';
 import { PublicTenant } from '../tenancy/public-tenant.decorator.js';
 import type { ActiveTenant } from '../tenancy/tenant-context.service.js';
@@ -22,11 +23,13 @@ export class TenantsController {
   }
 
   @Get('current')
+  @SkipPermissions()
   getCurrent(@CurrentTenant() tenant: ActiveTenant) {
     return this.tenantsService.findById(tenant.tenantId);
   }
 
   @Get('members')
+  @SkipPermissions()
   getMembers() {
     return this.tenantsService.findMembers();
   }

@@ -16,10 +16,10 @@ const DEAL_EXPORT_COLUMN_MAP: Record<
     getValue: (d) => d.owner?.name ?? '',
   },
   title: { key: 'title', label: 'Deal Title', getValue: (d) => d.title },
-  companyName: {
-    key: 'companyName',
-    label: 'Company',
-    getValue: (d) => d.companyName,
+  accountName: {
+    key: 'accountName',
+    label: 'Account',
+    getValue: (d) => d.accountName,
   },
   contactName: {
     key: 'contactName',

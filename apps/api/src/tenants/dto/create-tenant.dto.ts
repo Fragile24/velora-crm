@@ -6,4 +6,9 @@ export interface CreateTenantDto {
   plan?: TenantPlan;
   ownerEmail?: string;
   ownerName?: string;
+  defaultLocale?: string;
+  timezone?: string;
+  defaultCurrency?: string;
+  industry?: string;
+  website?: string;
 }

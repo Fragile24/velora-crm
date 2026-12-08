@@ -21,7 +21,7 @@ import type { BulkContactTarget, ContactRecord } from "../contacts.types";
 const MERGE_TAGS = [
   { tag: "{{firstName}}", label: "First Name" },
   { tag: "{{lastName}}", label: "Last Name" },
-  { tag: "{{company}}", label: "Company" },
+  { tag: "{{account}}", label: "Account" },
   { tag: "{{title}}", label: "Title" },
   { tag: "{{department}}", label: "Department" },
 ];
@@ -41,7 +41,7 @@ function interpolatePreview(text: string, sample?: ContactRecord): string {
   return text
     .replaceAll("{{firstName}}", sample.firstName || "there")
     .replaceAll("{{lastName}}", sample.lastName)
-    .replaceAll("{{company}}", sample.companyName ?? "your company")
+    .replaceAll("{{account}}", sample.accountName ?? "your account")
     .replaceAll("{{title}}", sample.title || "team")
     .replaceAll("{{department}}", sample.department ?? "your team");
 }
@@ -57,7 +57,7 @@ export function MassEmailDialog({
 }: MassEmailDialogProps) {
   const [subject, setSubject] = useState("Quick follow-up from Velora CRM");
   const [body, setBody] = useState(
-    "Hi {{firstName}},\n\nFollowing up with {{company}} to see if we can schedule a brief intro call this week.\n\nBest regards,\nVelora Team",
+    "Hi {{firstName}},\n\nFollowing up with {{account}} to see if we can schedule a brief intro call this week.\n\nBest regards,\nVelora Team",
   );
   const [error, setError] = useState<string | null>(null);
 
@@ -188,7 +188,7 @@ export function MassEmailDialog({
             <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Preview ({previewContact.fullName} —{" "}
-                {previewContact.companyName ?? "No company"})
+                {previewContact.accountName ?? "No account"})
               </p>
               <p className="mt-1 text-xs font-semibold text-slate-900">
                 {interpolatePreview(subject, previewContact)}

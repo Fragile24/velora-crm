@@ -1,0 +1,246 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import type { SortOrder } from '../common/pagination/pagination.util.js';
+import { rethrowPrismaError } from '../database/prisma-errors.js';
+import {
+  TenantDbService,
+  type TenantTransactionClient,
+} from '../database/tenant-db.service.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import type { CampaignSortField } from './campaigns.constants.js';
+import type {
+  CreateCampaignDto,
+  UpdateCampaignDto,
+} from './dto/create-campaign.dto.js';
+import type { ResolvedBulkTarget } from './dto/campaign-bulk.dto.js';
+import type {
+  CampaignFilterParams,
+  CampaignListQuery,
+} from './dto/campaign-query.dto.js';
+
+const OWNER_INCLUDE = {
+  owner: { select: { id: true, name: true, email: true } },
+} as const;
+
+@Injectable()
+export class CampaignsRepository {
+  constructor(private readonly tenantDb: TenantDbService) {}
+
+  findManyPaginated(query: CampaignListQuery) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const where = this.buildWhereClause(tenantId, query);
+      const orderBy = this.buildOrderBy(query.sortBy, query.sortOrder);
+
+      const [items, total] = await Promise.all([
+        tx.campaign.findMany({
+          where,
+          include: OWNER_INCLUDE,
+          orderBy,
+          skip: query.skip,
+          take: query.take,
+        }),
+        tx.campaign.count({ where }),
+      ]);
+
+      return { items, total };
+    });
+  }
+
+  findById(id: string) {
+    return this.tenantDb.withTenant((tx, tenantId) =>
+      tx.campaign.findFirst({
+        where: { id, tenantId },
+        include: OWNER_INCLUDE,
+      }),
+    );
+  }
+
+  async create(data: CreateCampaignDto) {
+    try {
+      return await this.tenantDb.withTenant(async (tx, tenantId) => {
+        if (data.ownerId) {
+          await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
+        }
+        return tx.campaign.create({
+          data: {
+            tenantId,
+            ...this.mapWriteData(data),
+            name: data.name,
+          },
+          include: OWNER_INCLUDE,
+        });
+      });
+    } catch (error) {
+      rethrowPrismaError(error);
+    }
+  }
+
+  async update(id: string, data: UpdateCampaignDto) {
+    try {
+      return await this.tenantDb.withTenant(async (tx, tenantId) => {
+        const existing = await tx.campaign.findFirst({
+          where: { id, tenantId },
+          select: { id: true },
+        });
+        if (!existing) {
+          throw new NotFoundException('Campaign not found');
+        }
+        if (data.ownerId) {
+          await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
+        }
+        return tx.campaign.update({
+          where: { id },
+          data: this.mapWriteData(data),
+          include: OWNER_INCLUDE,
+        });
+      });
+    } catch (error) {
+      rethrowPrismaError(error, { notFound: 'Campaign not found' });
+    }
+  }
+
+  remove(id: string) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const result = await tx.campaign.deleteMany({
+        where: { id, tenantId },
+      });
+      if (result.count === 0) {
+        throw new NotFoundException('Campaign not found');
+      }
+      return { id, deleted: true };
+    });
+  }
+
+  massUpdate(
+    target: ResolvedBulkTarget,
+    data: Prisma.CampaignUncheckedUpdateManyInput,
+    ownerIdToVerify?: string | null,
+  ) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      if (ownerIdToVerify) {
+        await this.ensureOwnerInTenant(tx, tenantId, ownerIdToVerify);
+      }
+      const where = this.buildBulkWhereClause(tenantId, target);
+      const result = await tx.campaign.updateMany({ where, data });
+      return { updatedCount: result.count };
+    });
+  }
+
+  massDelete(target: ResolvedBulkTarget) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const where = this.buildBulkWhereClause(tenantId, target);
+      const result = await tx.campaign.deleteMany({ where });
+      return { deletedCount: result.count };
+    });
+  }
+
+  findForExport(
+    target: ResolvedBulkTarget,
+    sortBy: CampaignSortField,
+    sortOrder: SortOrder,
+  ) {
+    return this.tenantDb.withTenant((tx, tenantId) => {
+      const where = this.buildBulkWhereClause(tenantId, target);
+      const orderBy = this.buildOrderBy(sortBy, sortOrder);
+      return tx.campaign.findMany({
+        where,
+        include: OWNER_INCLUDE,
+        orderBy,
+      });
+    });
+  }
+
+  private async ensureOwnerInTenant(
+    tx: TenantTransactionClient,
+    tenantId: string,
+    ownerId: string,
+  ): Promise<void> {
+    const member = await tx.tenantMember.findFirst({
+      where: { tenantId, userId: ownerId },
+      select: { id: true },
+    });
+    if (!member) {
+      throw new NotFoundException('Campaign owner not found in this workspace');
+    }
+  }
+
+  private buildBulkWhereClause(
+    tenantId: string,
+    target: ResolvedBulkTarget,
+  ): Prisma.CampaignWhereInput {
+    if (target.ids) {
+      return { tenantId, id: { in: target.ids } };
+    }
+    return this.buildWhereClause(tenantId, target.filters ?? {});
+  }
+
+  private buildWhereClause(
+    tenantId: string,
+    filters: CampaignFilterParams,
+  ): Prisma.CampaignWhereInput {
+    const where: Prisma.CampaignWhereInput = { tenantId };
+
+    if (filters.search) {
+      const q = filters.search;
+      where.OR = [
+        { name: { contains: q, mode: 'insensitive' } },
+        { description: { contains: q, mode: 'insensitive' } },
+        { owner: { is: { name: { contains: q, mode: 'insensitive' } } } },
+      ];
+    }
+
+    if (filters.type?.length) {
+      where.type = { in: filters.type };
+    }
+    if (filters.status?.length) {
+      where.status = { in: filters.status };
+    }
+    if (filters.ownerId) {
+      where.ownerId = filters.ownerId;
+    }
+    if (filters.startFrom !== undefined || filters.startTo !== undefined) {
+      where.startDate = {
+        ...(filters.startFrom !== undefined
+          ? { gte: filters.startFrom }
+          : {}),
+        ...(filters.startTo !== undefined ? { lte: filters.startTo } : {}),
+      };
+    }
+    if (filters.minBudget !== undefined || filters.maxBudget !== undefined) {
+      where.budget = {
+        ...(filters.minBudget !== undefined ? { gte: filters.minBudget } : {}),
+        ...(filters.maxBudget !== undefined ? { lte: filters.maxBudget } : {}),
+      };
+    }
+
+    return where;
+  }
+
+  private buildOrderBy(
+    sortBy: CampaignSortField,
+    sortOrder: SortOrder,
+  ): Prisma.CampaignOrderByWithRelationInput[] {
+    return [{ [sortBy]: sortOrder }, { id: 'asc' }];
+  }
+
+  private mapWriteData(input: Partial<CreateCampaignDto>) {
+    return {
+      ...(input.ownerId !== undefined ? { ownerId: input.ownerId } : {}),
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.type !== undefined ? { type: input.type } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+      ...(input.startDate !== undefined
+        ? { startDate: input.startDate ? new Date(input.startDate) : null }
+        : {}),
+      ...(input.endDate !== undefined
+        ? { endDate: input.endDate ? new Date(input.endDate) : null }
+        : {}),
+      ...(input.budget !== undefined ? { budget: input.budget } : {}),
+      ...(input.expectedRevenue !== undefined
+        ? { expectedRevenue: input.expectedRevenue }
+        : {}),
+      ...(input.description !== undefined
+        ? { description: input.description }
+        : {}),
+    };
+  }
+}

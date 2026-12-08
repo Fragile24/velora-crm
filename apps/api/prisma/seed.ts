@@ -1,8 +1,14 @@
 import 'dotenv/config';
+import { randomBytes } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import {
-  CompanyType,
+  AccountType,
+  ActivityPriority,
+  ActivityStatus,
+  CallDirection,
+  CampaignStatus,
+  CampaignType,
   ContactStatus,
   DealStage,
   LeadRating,
@@ -10,6 +16,11 @@ import {
   LeadStatus,
   PrismaClient,
 } from '../src/generated/prisma/client.js';
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  PERMISSIONS,
+  SYSTEM_ROLE_DEFINITIONS,
+} from '../src/rbac/permissions.constants.js';
 
 const connectionString =
   process.env.DIRECT_DATABASE_URL ??
@@ -336,26 +347,101 @@ const DEAL_DESCRIPTION_CYCLE = [
   'Time-boxed pilot focused on pipeline reporting and automation.',
 ];
 
-const COMPANY_TYPE_CYCLE = [
-  CompanyType.CUSTOMER,
-  CompanyType.PROSPECT,
-  CompanyType.PARTNER,
-  CompanyType.RESELLER,
+const ACCOUNT_TYPE_CYCLE = [
+  AccountType.CUSTOMER,
+  AccountType.PROSPECT,
+  AccountType.PARTNER,
+  AccountType.RESELLER,
 ];
 
-function companyDomain(row: SeedLeadRow): string {
+const ACTIVITY_STATUS_CYCLE = [
+  ActivityStatus.NOT_STARTED,
+  ActivityStatus.IN_PROGRESS,
+  ActivityStatus.COMPLETED,
+  ActivityStatus.WAITING,
+];
+
+const ACTIVITY_PRIORITY_CYCLE = [
+  ActivityPriority.NORMAL,
+  ActivityPriority.HIGH,
+  ActivityPriority.LOW,
+  ActivityPriority.URGENT,
+];
+
+const CAMPAIGN_TYPE_CYCLE = [
+  CampaignType.EMAIL,
+  CampaignType.WEBINAR,
+  CampaignType.EVENT,
+  CampaignType.SOCIAL,
+  CampaignType.DIRECT_MAIL,
+  CampaignType.TELEMARKETING,
+];
+
+const CAMPAIGN_STATUS_CYCLE = [
+  CampaignStatus.PLANNED,
+  CampaignStatus.IN_PROGRESS,
+  CampaignStatus.COMPLETED,
+  CampaignStatus.CANCELLED,
+];
+
+const CAMPAIGN_NAMES = [
+  'Q1 Manufacturing Summit',
+  'Spring Product Webinar',
+  'Enterprise Security Roundtable',
+  'Manufacturing Expo Follow-up',
+  'Partner Enablement Series',
+  'Customer Expansion Direct Mail',
+];
+
+const TASK_SUBJECTS = [
+  'Follow up on proposal',
+  'Send security whitepaper',
+  'Schedule operations review',
+  'Confirm procurement steps',
+  'Prepare renewal quote',
+  'Collect implementation requirements',
+  'Check in after demo',
+  'Review contract redlines',
+];
+
+const MEETING_SUBJECTS = [
+  'Discovery call with operations',
+  'Technical architecture review',
+  'Contract negotiation session',
+  'Quarterly business review',
+  'Implementation kickoff',
+  'Security and compliance walkthrough',
+];
+
+const CALL_SUBJECTS = [
+  'Outbound initial qualification',
+  'Follow-up on renewal terms',
+  'Procurement checkpoint',
+  'Technical questions follow-up',
+  'Executive sponsor introduction',
+  'Customer health check-in',
+];
+
+const CALL_RESULTS = [
+  'Connected',
+  'Left voicemail',
+  'No answer',
+  'Callback requested',
+];
+
+function accountDomain(row: SeedLeadRow): string {
   return (
     row.website?.replace(/^https?:\/\//, '').replace(/\/.*$/, '') ||
     `${row.company.toLowerCase().replace(/[^a-z0-9]+/g, '')}.example.com`
   );
 }
 
-function companySeedFields(row: SeedLeadRow, idx: number) {
-  const domain = companyDomain(row);
+function accountSeedFields(row: SeedLeadRow, idx: number) {
+  const domain = accountDomain(row);
   return {
     domain,
     ownerId: row.ownerId,
-    type: COMPANY_TYPE_CYCLE[idx % COMPANY_TYPE_CYCLE.length],
+    type: ACCOUNT_TYPE_CYCLE[idx % ACCOUNT_TYPE_CYCLE.length],
     industry: row.industry,
     email: `hello@${domain}`,
     phone: row.phone,
@@ -411,13 +497,58 @@ async function main() {
   const tenant = await prisma.tenant.upsert({
     where: { slug: 'velora' },
     update: { name: 'Velora HQ', status: 'ACTIVE' },
-    create: { name: 'Velora HQ', slug: 'velora', plan: 'PRO', status: 'ACTIVE' },
+    create: {
+      name: 'Velora HQ',
+      slug: 'velora',
+      plan: 'PRO',
+      status: 'ACTIVE',
+      defaultLocale: 'en',
+      timezone: 'America/New_York',
+      defaultCurrency: 'USD',
+      dateFormat: 'YYYY-MM-DD',
+      timeFormat: '24h',
+      weekStartsOn: 1,
+      fiscalYearStartMonth: 1,
+      industry: 'SaaS',
+      website: 'https://velora.io',
+      phone: '+1-415-555-0100',
+      description: 'Velora HQ multi-tenant revenue operations workspace.',
+    },
   });
 
   const ownerSpecs = [
-    { email: 'maya.lin@velora.io', name: 'Maya Lin', role: 'OWNER' as const },
-    { email: 'daniel.park@velora.io', name: 'Daniel Park', role: 'ADMIN' as const },
-    { email: 'sofia.alvarez@velora.io', name: 'Sofia Alvarez', role: 'MEMBER' as const },
+    {
+      email: 'maya.lin@velora.io',
+      name: 'Maya Lin',
+      role: 'OWNER' as const,
+      roleSlug: 'owner',
+      jobTitle: 'Chief Executive Officer',
+      department: 'Executive',
+    },
+    {
+      email: 'daniel.park@velora.io',
+      name: 'Daniel Park',
+      role: 'ADMIN' as const,
+      roleSlug: 'admin',
+      jobTitle: 'VP of Revenue Operations',
+      department: 'Operations',
+    },
+    {
+      email: 'sofia.alvarez@velora.io',
+      name: 'Sofia Alvarez',
+      role: 'MEMBER' as const,
+      roleSlug: 'member',
+      jobTitle: 'Senior Account Executive',
+      department: 'Sales',
+    },
+    {
+      email: 'liam.chen@velora.io',
+      name: 'Liam Chen',
+      role: 'VIEWER' as const,
+      roleSlug: 'viewer',
+      jobTitle: 'Revenue Analyst',
+      department: 'Finance',
+    },
   ];
 
   const owners: { id: string; name: string }[] = [];
@@ -433,15 +564,128 @@ async function main() {
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenant.id}, true)`;
 
+    const roleIdBySlug = new Map<string, string>();
+    for (const def of SYSTEM_ROLE_DEFINITIONS) {
+      const role = await tx.organizationRole.upsert({
+        where: { tenantId_slug: { tenantId: tenant.id, slug: def.slug } },
+        update: {
+          name: def.name,
+          description: def.description,
+          isSystem: true,
+          baseRole: def.baseRole,
+        },
+        create: {
+          tenantId: tenant.id,
+          slug: def.slug,
+          name: def.name,
+          description: def.description,
+          isSystem: true,
+          baseRole: def.baseRole,
+          permissions: [...def.permissions],
+        },
+      });
+      roleIdBySlug.set(role.slug, role.id);
+    }
+
+    const salesManagerRole = await tx.organizationRole.upsert({
+      where: { tenantId_slug: { tenantId: tenant.id, slug: 'sales-manager' } },
+      update: {},
+      create: {
+        tenantId: tenant.id,
+        slug: 'sales-manager',
+        name: 'Sales Manager',
+        description:
+          'Leads sales pipeline execution and invites new sales reps without full organization admin privileges.',
+        isSystem: false,
+        baseRole: 'MEMBER',
+        permissions: [
+          ...DEFAULT_ROLE_PERMISSIONS.MEMBER,
+          PERMISSIONS.INVITATIONS_READ,
+          PERMISSIONS.INVITATIONS_CREATE,
+        ],
+      },
+    });
+    roleIdBySlug.set(salesManagerRole.slug, salesManagerRole.id);
+
     for (let i = 0; i < owners.length; i++) {
+      const spec = ownerSpecs[i];
       await tx.tenantMember.upsert({
         where: { tenantId_userId: { tenantId: tenant.id, userId: owners[i].id } },
-        update: { role: ownerSpecs[i].role },
+        update: {
+          role: spec.role,
+          organizationRoleId: roleIdBySlug.get(spec.roleSlug) ?? null,
+          jobTitle: spec.jobTitle,
+          department: spec.department,
+        },
         create: {
           tenantId: tenant.id,
           userId: owners[i].id,
-          role: ownerSpecs[i].role,
+          role: spec.role,
+          status: 'ACTIVE',
+          organizationRoleId: roleIdBySlug.get(spec.roleSlug) ?? null,
+          jobTitle: spec.jobTitle,
+          department: spec.department,
         },
+      });
+    }
+
+    const existingInviteCount = await tx.organizationInvitation.count({
+      where: { tenantId: tenant.id },
+    });
+    if (existingInviteCount === 0) {
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      await tx.organizationInvitation.createMany({
+        data: [
+          {
+            tenantId: tenant.id,
+            email: 'alex.rivera@northstar.io',
+            role: 'MEMBER',
+            organizationRoleId: roleIdBySlug.get('sales-manager') ?? null,
+            token: randomBytes(32).toString('hex'),
+            status: 'PENDING',
+            message: 'Welcome to the Velora HQ sales team! Join to manage EMEA accounts.',
+            invitedById: owners[0].id,
+            expiresAt,
+          },
+          {
+            tenantId: tenant.id,
+            email: 'minh.nguyen@velora.io',
+            role: 'VIEWER',
+            organizationRoleId: roleIdBySlug.get('viewer') ?? null,
+            token: randomBytes(32).toString('hex'),
+            status: 'PENDING',
+            message: 'Read-only access for Q4 revenue audit.',
+            invitedById: owners[1].id,
+            expiresAt,
+          },
+        ],
+      });
+    }
+
+    const existingAuditCount = await tx.organizationAuditLog.count({
+      where: { tenantId: tenant.id },
+    });
+    if (existingAuditCount === 0) {
+      await tx.organizationAuditLog.createMany({
+        data: [
+          {
+            tenantId: tenant.id,
+            actorId: owners[0].id,
+            action: 'ROLE_CREATED',
+            targetType: 'ROLE',
+            targetId: salesManagerRole.id,
+            targetLabel: salesManagerRole.name,
+            metadata: { permissionsCount: salesManagerRole.permissions.length },
+          },
+          {
+            tenantId: tenant.id,
+            actorId: owners[0].id,
+            action: 'INVITATION_CREATED',
+            targetType: 'INVITATION',
+            targetLabel: 'alex.rivera@northstar.io',
+            metadata: { role: 'Sales Manager' },
+          },
+        ],
       });
     }
 
@@ -487,26 +731,26 @@ async function main() {
     });
 
     if (existingContactCount === 0) {
-      const companyIds = new Map<string, string>();
+      const accountIds = new Map<string, string>();
 
       for (const [idx, row] of rows.entries()) {
-        if (companyIds.has(row.company)) continue;
-        const fields = companySeedFields(row, idx);
-        const company = await tx.company.upsert({
+        if (accountIds.has(row.company)) continue;
+        const fields = accountSeedFields(row, idx);
+        const account = await tx.account.upsert({
           where: {
             tenantId_domain: { tenantId: tenant.id, domain: fields.domain },
           },
           update: { name: row.company, ...fields },
           create: { tenantId: tenant.id, name: row.company, ...fields },
         });
-        companyIds.set(row.company, company.id);
+        accountIds.set(row.company, account.id);
       }
 
       await tx.contact.createMany({
         data: rows.map((row, idx) => ({
           tenantId: tenant.id,
           ownerId: row.ownerId,
-          companyId: companyIds.get(row.company) ?? null,
+          accountId: accountIds.get(row.company) ?? null,
           firstName: row.firstName ?? 'Unknown',
           lastName: row.lastName,
           email: row.email ?? `contact.${idx}@example.com`,
@@ -532,7 +776,7 @@ async function main() {
         })),
       });
       console.log(
-        `Seeded tenant "velora" with ${rows.length} contacts and their companies.`,
+        `Seeded tenant "velora" with ${rows.length} contacts and their accounts.`,
       );
     } else {
       console.log(
@@ -547,7 +791,7 @@ async function main() {
     if (existingDealCount === 0) {
       const dealContacts = await tx.contact.findMany({
         where: { tenantId: tenant.id },
-        include: { company: { select: { name: true } } },
+        include: { account: { select: { name: true } } },
         orderBy: { createdAt: 'asc' },
         take: 24,
       });
@@ -556,9 +800,9 @@ async function main() {
         data: dealContacts.map((contact, idx) => ({
           tenantId: tenant.id,
           ownerId: contact.ownerId,
-          companyId: contact.companyId,
+          accountId: contact.accountId,
           contactId: contact.id,
-          title: `${contact.company?.name ?? contact.lastName} — ${
+          title: `${contact.account?.name ?? contact.lastName} — ${
             DEAL_TITLE_CYCLE[idx % DEAL_TITLE_CYCLE.length]
           }`,
           valueCents: 2_500_000 + idx * 1_250_000,
@@ -578,27 +822,165 @@ async function main() {
       );
     }
 
-    const unownedCompanyCount = await tx.company.count({
+    const activityContacts = await tx.contact.findMany({
+      where: { tenantId: tenant.id },
+      orderBy: { createdAt: 'asc' },
+      take: 12,
+    });
+    const activityDeals = await tx.deal.findMany({
+      where: { tenantId: tenant.id },
+      orderBy: { createdAt: 'asc' },
+      take: 24,
+    });
+
+    const existingActivityCount = await tx.activity.count({
+      where: { tenantId: tenant.id, type: { in: ['TASK', 'MEETING', 'CALL'] } },
+    });
+
+    if (existingActivityCount === 0) {
+      const contactAt = (idx: number) =>
+        activityContacts[idx % Math.max(activityContacts.length, 1)] ?? null;
+      const dealAt = (idx: number) =>
+        activityDeals[idx % Math.max(activityDeals.length, 1)] ?? null;
+
+      const taskRows = TASK_SUBJECTS.map((subject, idx) => {
+        const contact = contactAt(idx);
+        const deal = dealAt(idx);
+        const status =
+          ACTIVITY_STATUS_CYCLE[idx % ACTIVITY_STATUS_CYCLE.length];
+        const dueAt = new Date(Date.UTC(2027, idx % 6, 10 + idx));
+        return {
+          tenantId: tenant.id,
+          type: 'TASK' as const,
+          ownerId: contact?.ownerId ?? owners[idx % owners.length].id,
+          accountId: contact?.accountId ?? deal?.accountId ?? null,
+          contactId: contact?.id ?? null,
+          dealId: deal?.id ?? null,
+          subject,
+          body: 'Follow up with the account team and update the deal record.',
+          priority:
+            ACTIVITY_PRIORITY_CYCLE[idx % ACTIVITY_PRIORITY_CYCLE.length],
+          status,
+          dueAt,
+          completedAt: status === ActivityStatus.COMPLETED ? dueAt : null,
+        };
+      });
+
+      const meetingRows = MEETING_SUBJECTS.map((subject, idx) => {
+        const contact = contactAt(idx + 2);
+        const deal = dealAt(idx + 2);
+        const status =
+          ACTIVITY_STATUS_CYCLE[(idx + 1) % ACTIVITY_STATUS_CYCLE.length];
+        const startAt = new Date(Date.UTC(2027, idx % 6, 14, 15, 0, 0));
+        const endAt = new Date(startAt.getTime() + 45 * 60 * 1000);
+        return {
+          tenantId: tenant.id,
+          type: 'MEETING' as const,
+          ownerId: contact?.ownerId ?? owners[(idx + 1) % owners.length].id,
+          accountId: contact?.accountId ?? deal?.accountId ?? null,
+          contactId: contact?.id ?? null,
+          dealId: deal?.id ?? null,
+          subject,
+          body: 'Review current requirements and agree on next steps.',
+          priority:
+            ACTIVITY_PRIORITY_CYCLE[(idx + 1) % ACTIVITY_PRIORITY_CYCLE.length],
+          status,
+          location: idx % 2 === 0 ? 'Google Meet' : 'Customer office',
+          startAt,
+          endAt,
+          completedAt: status === ActivityStatus.COMPLETED ? endAt : null,
+        };
+      });
+
+      const callRows = CALL_SUBJECTS.map((subject, idx) => {
+        const contact = contactAt(idx + 4);
+        const deal = dealAt(idx + 4);
+        const status =
+          ACTIVITY_STATUS_CYCLE[(idx + 2) % ACTIVITY_STATUS_CYCLE.length];
+        const startAt = new Date(Date.UTC(2027, idx % 6, 9, 10 + idx, 0, 0));
+        return {
+          tenantId: tenant.id,
+          type: 'CALL' as const,
+          ownerId: contact?.ownerId ?? owners[(idx + 2) % owners.length].id,
+          accountId: contact?.accountId ?? deal?.accountId ?? null,
+          contactId: contact?.id ?? null,
+          dealId: deal?.id ?? null,
+          subject,
+          body: 'Logged by the account owner after the call.',
+          priority:
+            ACTIVITY_PRIORITY_CYCLE[(idx + 2) % ACTIVITY_PRIORITY_CYCLE.length],
+          status,
+          startAt,
+          durationMinutes: 10 + idx * 5,
+          callDirection:
+            idx % 3 === 0 ? CallDirection.INBOUND : CallDirection.OUTBOUND,
+          callResult: CALL_RESULTS[idx % CALL_RESULTS.length],
+          completedAt: status === ActivityStatus.COMPLETED ? startAt : null,
+        };
+      });
+
+      await tx.activity.createMany({
+        data: [...taskRows, ...meetingRows, ...callRows],
+      });
+      console.log(
+        `Seeded tenant "velora" with ${taskRows.length} tasks, ${meetingRows.length} meetings, and ${callRows.length} calls.`,
+      );
+    } else {
+      console.log(
+        `Tenant "velora" already has ${existingActivityCount} tasks/meetings/calls — skipping activity seed.`,
+      );
+    }
+
+    const existingCampaignCount = await tx.campaign.count({
+      where: { tenantId: tenant.id },
+    });
+
+    if (existingCampaignCount === 0) {
+      await tx.campaign.createMany({
+        data: CAMPAIGN_NAMES.map((name, idx) => ({
+          tenantId: tenant.id,
+          ownerId: owners[idx % owners.length].id,
+          name,
+          type: CAMPAIGN_TYPE_CYCLE[idx % CAMPAIGN_TYPE_CYCLE.length],
+          status: CAMPAIGN_STATUS_CYCLE[idx % CAMPAIGN_STATUS_CYCLE.length],
+          startDate: new Date(Date.UTC(2027, idx % 12, 1)),
+          endDate: new Date(Date.UTC(2027, idx % 12, 28)),
+          budget: 15000 + idx * 7500,
+          expectedRevenue: 120000 + idx * 45000,
+          description:
+            'Demand generation campaign aligned to the regional sales plan.',
+        })),
+      });
+      console.log(
+        `Seeded tenant "velora" with ${CAMPAIGN_NAMES.length} campaigns.`,
+      );
+    } else {
+      console.log(
+        `Tenant "velora" already has ${existingCampaignCount} campaigns — skipping campaign seed.`,
+      );
+    }
+
+    const unownedAccountCount = await tx.account.count({
       where: { tenantId: tenant.id, ownerId: null },
     });
-    if (unownedCompanyCount > 0) {
-      let enrichedCompanyCount = 0;
+    if (unownedAccountCount > 0) {
+      let enrichedAccountCount = 0;
       for (const [idx, row] of rows.entries()) {
-        const fields = companySeedFields(row, idx);
-        const company = await tx.company.findFirst({
+        const fields = accountSeedFields(row, idx);
+        const account = await tx.account.findFirst({
           where: { tenantId: tenant.id, domain: fields.domain },
           select: { id: true, ownerId: true },
         });
-        if (!company || company.ownerId) continue;
-        await tx.company.update({
-          where: { id: company.id },
+        if (!account || account.ownerId) continue;
+        await tx.account.update({
+          where: { id: account.id },
           data: { name: row.company, ...fields },
         });
-        enrichedCompanyCount += 1;
+        enrichedAccountCount += 1;
       }
-      if (enrichedCompanyCount > 0) {
+      if (enrichedAccountCount > 0) {
         console.log(
-          `Enriched ${enrichedCompanyCount} companies with owner and profile data.`,
+          `Enriched ${enrichedAccountCount} accounts with owner and profile data.`,
         );
       }
     }

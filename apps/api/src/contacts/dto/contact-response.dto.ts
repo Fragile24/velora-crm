@@ -1,5 +1,5 @@
 import type {
-  Company,
+  Account,
   Contact,
   ContactStatus,
   User,
@@ -11,7 +11,7 @@ export interface ContactOwnerDto {
   email: string;
 }
 
-export interface ContactCompanyDto {
+export interface ContactAccountDto {
   id: string;
   name: string;
 }
@@ -21,9 +21,9 @@ export interface ContactResponseDto {
   tenantId: string;
   ownerId: string | null;
   owner: ContactOwnerDto | null;
-  companyId: string | null;
-  company: ContactCompanyDto | null;
-  companyName: string | null;
+  accountId: string | null;
+  account: ContactAccountDto | null;
+  accountName: string | null;
   firstName: string;
   lastName: string;
   fullName: string;
@@ -53,7 +53,7 @@ export interface ContactResponseDto {
 
 export type ContactWithRelations = Contact & {
   owner?: Pick<User, 'id' | 'name' | 'email'> | null;
-  company?: Pick<Company, 'id' | 'name'> | null;
+  account?: Pick<Account, 'id' | 'name'> | null;
 };
 
 export interface MassEmailResponseDto {
@@ -82,11 +82,11 @@ export function toContactResponse(
           email: contact.owner.email,
         }
       : null,
-    companyId: contact.companyId,
-    company: contact.company
-      ? { id: contact.company.id, name: contact.company.name }
+    accountId: contact.accountId,
+    account: contact.account
+      ? { id: contact.account.id, name: contact.account.name }
       : null,
-    companyName: contact.company?.name ?? null,
+    accountName: contact.account?.name ?? null,
     firstName: contact.firstName,
     lastName: contact.lastName,
     fullName,

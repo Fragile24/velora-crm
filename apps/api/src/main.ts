@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { USER_ID_HEADER } from './rbac/permissions.guard.js';
 import { TENANT_ID_HEADER, TENANT_SLUG_HEADER } from './tenancy/tenant.guard.js';
 
 async function bootstrap() {
@@ -17,6 +18,7 @@ async function bootstrap() {
       'Authorization',
       TENANT_ID_HEADER,
       TENANT_SLUG_HEADER,
+      USER_ID_HEADER,
     ],
     exposedHeaders: ['Content-Disposition'],
   });

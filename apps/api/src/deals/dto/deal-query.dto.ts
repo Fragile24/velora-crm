@@ -14,7 +14,7 @@ export interface DealFilterParams {
   search?: string;
   stage?: DealStage[];
   ownerId?: string;
-  companyId?: string;
+  accountId?: string;
   minValue?: number;
   maxValue?: number;
   expectedCloseFrom?: Date;
@@ -74,7 +74,7 @@ export function parseDealFilterParams(
     search: trimString(raw.search),
     stage: stageValues.length > 0 ? stageValues : undefined,
     ownerId: trimString(raw.ownerId),
-    companyId: trimString(raw.companyId),
+    accountId: trimString(raw.accountId),
     minValue: parseOptionalNumber(
       raw.minValue as string | number | undefined,
     ),

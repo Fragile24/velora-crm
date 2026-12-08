@@ -74,12 +74,12 @@ export function ContactsTable({
         ),
       },
       {
-        key: "company",
-        header: "Company",
+        key: "account",
+        header: "Account",
         renderCell: (contact) => (
           <div className="min-w-36">
             <p className="font-medium text-slate-900">
-              {contact.companyName ?? "—"}
+              {contact.accountName ?? "—"}
             </p>
             {contact.department ? (
               <p className="text-xs text-slate-500">{contact.department}</p>
@@ -175,7 +175,7 @@ export function ContactsTable({
       sortOrder={sortOrder}
       onSortChange={onSortChange}
       getRowLabel={(contact) =>
-        `${contact.fullName} (${contact.companyName ?? "No company"})`
+        `${contact.fullName} (${contact.accountName ?? "No account"})`
       }
       loading={loading}
       renderRowActions={(contact) => (

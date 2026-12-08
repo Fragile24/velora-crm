@@ -8,8 +8,8 @@ function makeContactRow(overrides: Record<string, unknown> = {}) {
     tenantId: 'tenant_1',
     ownerId: 'user_1',
     owner: { id: 'user_1', name: 'Maya Lin', email: 'maya@velora.io' },
-    companyId: 'company_1',
-    company: { id: 'company_1', name: 'Northstar Robotics' },
+    accountId: 'account_1',
+    account: { id: 'account_1', name: 'Northstar Robotics' },
     firstName: 'Elena',
     lastName: 'Vance',
     email: 'elena@northstar.io',
@@ -138,9 +138,9 @@ describe('ContactsService', () => {
       pageCount: 5,
     });
     expect(result.items[0].fullName).toBe('Elena Vance');
-    expect(result.items[0].companyName).toBe('Northstar Robotics');
-    expect(result.items[0].company).toEqual({
-      id: 'company_1',
+    expect(result.items[0].accountName).toBe('Northstar Robotics');
+    expect(result.items[0].account).toEqual({
+      id: 'account_1',
       name: 'Northstar Robotics',
     });
   });
@@ -207,12 +207,12 @@ describe('ContactsService', () => {
     const csvExport = await service.exportContacts({
       ids: ['contact_1'],
       format: 'csv',
-      columns: ['firstName', 'lastName', 'companyName', 'emailOptOut'],
+      columns: ['firstName', 'lastName', 'accountName', 'emailOptOut'],
     });
 
     expect(csvExport.contentType).toContain('text/csv');
     expect(csvExport.content).toContain(
-      'First Name,Last Name,Company,Email Opt Out',
+      'First Name,Last Name,Account,Email Opt Out',
     );
     expect(csvExport.content).toContain(
       'Elena,Vance,Northstar Robotics,No',
@@ -221,11 +221,11 @@ describe('ContactsService', () => {
     const jsonExport = await service.exportContacts({
       ids: ['contact_1'],
       format: 'json',
-      columns: ['companyName', 'status'],
+      columns: ['accountName', 'status'],
     });
     expect(jsonExport.contentType).toContain('application/json');
     expect(JSON.parse(jsonExport.content)).toEqual([
-      { companyName: 'Northstar Robotics', status: 'ACTIVE' },
+      { accountName: 'Northstar Robotics', status: 'ACTIVE' },
     ]);
   });
 });

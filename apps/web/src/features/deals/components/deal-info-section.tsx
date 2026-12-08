@@ -29,7 +29,7 @@ import {
   DEAL_STAGE_OPTIONS,
 } from "../deals.constants";
 import type {
-  CompanyOption,
+  AccountOption,
   ContactOption,
   DealFormValues,
   DealStage,
@@ -38,7 +38,7 @@ import type {
 interface DealInfoSectionProps {
   values: DealFormValues;
   members: TenantMember[];
-  companyOptions: CompanyOption[];
+  accountOptions: AccountOption[];
   contactOptions: ContactOption[];
   onChange: <K extends keyof DealFormValues>(
     field: K,
@@ -64,7 +64,7 @@ const LABEL_CLASS = "text-xs font-medium text-slate-700";
 export function DealInfoSection({
   values,
   members,
-  companyOptions,
+  accountOptions,
   contactOptions,
   onChange,
   titleRef,
@@ -77,11 +77,11 @@ export function DealInfoSection({
     })),
   ];
 
-  const companySelectOptions = [
+  const accountSelectOptions = [
     { value: "__none__", label: "— None —" },
-    ...companyOptions.map((company) => ({
-      value: company.id,
-      label: company.name,
+    ...accountOptions.map((account) => ({
+      value: account.id,
+      label: account.name,
     })),
   ];
 
@@ -97,8 +97,8 @@ export function DealInfoSection({
     const contactId = next === "__none__" || !next ? "" : next;
     onChange("contactId", contactId);
     const contact = contactOptions.find((item) => item.id === contactId);
-    if (contact?.companyId) {
-      onChange("companyId", contact.companyId);
+    if (contact?.accountId) {
+      onChange("accountId", contact.accountId);
     }
   };
 
@@ -166,13 +166,13 @@ export function DealInfoSection({
             </FieldError>
           </Field>
 
-          <Field name="companyId">
-            <FieldLabel className={LABEL_CLASS}>Company</FieldLabel>
+          <Field name="accountId">
+            <FieldLabel className={LABEL_CLASS}>Account</FieldLabel>
             <Select
-              items={companySelectOptions}
-              value={values.companyId || "__none__"}
+              items={accountSelectOptions}
+              value={values.accountId || "__none__"}
               onValueChange={(next) =>
-                onChange("companyId", next === "__none__" || !next ? "" : next)
+                onChange("accountId", next === "__none__" || !next ? "" : next)
               }
             >
               <SelectTrigger className={SELECT_TRIGGER_CLASS}>
@@ -183,7 +183,7 @@ export function DealInfoSection({
                 />
               </SelectTrigger>
               <SelectContent className={SELECT_CONTENT_CLASS}>
-                {companySelectOptions.map((option) => (
+                {accountSelectOptions.map((option) => (
                   <SelectItem
                     key={option.value}
                     value={option.value}

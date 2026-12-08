@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { rethrowPrismaError } from '../database/prisma-errors.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
+import { SYSTEM_ROLE_DEFINITIONS } from '../rbac/permissions.constants.js';
 import type { CreateTenantDto } from './dto/create-tenant.dto.js';
 
 @Injectable()
@@ -28,7 +29,10 @@ export class TenantsRepository {
         where: { tenantId },
         include: {
           user: {
-            select: { id: true, name: true, email: true },
+            select: { id: true, name: true, email: true, preferredLocale: true },
+          },
+          organizationRole: {
+            select: { id: true, name: true, slug: true, isSystem: true },
           },
         },
         orderBy: { createdAt: 'asc' },
@@ -44,11 +48,35 @@ export class TenantsRepository {
             name: input.name,
             slug: input.slug,
             plan: input.plan,
+            defaultLocale: input.defaultLocale ?? 'en',
+            timezone: input.timezone ?? 'UTC',
+            defaultCurrency: input.defaultCurrency ?? 'USD',
+            industry: input.industry ?? null,
+            website: input.website ?? null,
           },
         });
 
+        await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenant.id}, true)`;
+
+        let ownerRoleId: string | null = null;
+        for (const def of SYSTEM_ROLE_DEFINITIONS) {
+          const createdRole = await tx.organizationRole.create({
+            data: {
+              tenantId: tenant.id,
+              slug: def.slug,
+              name: def.name,
+              description: def.description,
+              isSystem: true,
+              baseRole: def.baseRole,
+              permissions: [...def.permissions],
+            },
+          });
+          if (def.baseRole === 'OWNER') {
+            ownerRoleId = createdRole.id;
+          }
+        }
+
         if (input.ownerEmail) {
-          await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenant.id}, true)`;
           const user = await tx.user.upsert({
             where: { email: input.ownerEmail },
             update: {},
@@ -63,6 +91,8 @@ export class TenantsRepository {
               tenantId: tenant.id,
               userId: user.id,
               role: 'OWNER',
+              status: 'ACTIVE',
+              organizationRoleId: ownerRoleId,
             },
           });
         }

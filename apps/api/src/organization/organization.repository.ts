@@ -1,0 +1,638 @@
+import { Injectable } from '@nestjs/common';
+import type {
+  AuditTargetType,
+  InvitationStatus,
+  MemberRole,
+  MemberStatus,
+  Prisma,
+} from '../generated/prisma/client.js';
+import { PrismaService } from '../database/prisma.service.js';
+import { rethrowPrismaError } from '../database/prisma-errors.js';
+import {
+  TenantDbService,
+  type TenantTransactionClient,
+} from '../database/tenant-db.service.js';
+import { SYSTEM_ROLE_DEFINITIONS } from '../rbac/permissions.constants.js';
+
+export interface AuditLogInput {
+  actorId?: string | null;
+  action: string;
+  targetType: AuditTargetType;
+  targetId?: string | null;
+  targetLabel?: string | null;
+  metadata?: Prisma.InputJsonValue;
+}
+
+const MEMBER_INCLUDE = {
+  user: {
+    select: { id: true, name: true, email: true, preferredLocale: true },
+  },
+  organizationRole: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      isSystem: true,
+      baseRole: true,
+      permissions: true,
+    },
+  },
+} as const;
+
+const INVITATION_INCLUDE = {
+  organizationRole: {
+    select: { id: true, name: true, slug: true, baseRole: true },
+  },
+  invitedBy: {
+    select: { id: true, name: true, email: true },
+  },
+  acceptedBy: {
+    select: { id: true, name: true, email: true },
+  },
+} as const;
+
+@Injectable()
+export class OrganizationRepository {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tenantDb: TenantDbService,
+  ) {}
+
+  async getOrganizationWithStats(tenantId: string) {
+    const [tenant, stats] = await Promise.all([
+      this.prisma.tenant.findUnique({ where: { id: tenantId } }),
+      this.tenantDb.withTenant(async (tx, activeTenantId) => {
+        const now = new Date();
+        const [activeMembers, suspendedMembers, pendingInvitations, customRoles] =
+          await Promise.all([
+            tx.tenantMember.count({
+              where: { tenantId: activeTenantId, status: 'ACTIVE' },
+            }),
+            tx.tenantMember.count({
+              where: { tenantId: activeTenantId, status: 'SUSPENDED' },
+            }),
+            tx.organizationInvitation.count({
+              where: {
+                tenantId: activeTenantId,
+                status: 'PENDING',
+                expiresAt: { gt: now },
+              },
+            }),
+            tx.organizationRole.count({
+              where: { tenantId: activeTenantId, isSystem: false },
+            }),
+          ]);
+        return {
+          activeMembers,
+          suspendedMembers,
+          pendingInvitations,
+          customRoles,
+        };
+      }),
+    ]);
+
+    return { tenant, stats };
+  }
+
+  async updateTenantSettings(
+    tenantId: string,
+    data: Prisma.TenantUpdateInput,
+    audit?: AuditLogInput,
+  ) {
+    return this.tenantDb.withExplicitTenant(tenantId, async (tx) => {
+      const updated = await tx.tenant.update({
+        where: { id: tenantId },
+        data,
+      });
+      if (audit) {
+        await this.writeAuditLog(tx, tenantId, audit);
+      }
+      return updated;
+    });
+  }
+
+  updateUserPreferredLocale(userId: string, preferredLocale: string | null) {
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { preferredLocale },
+      select: { id: true, preferredLocale: true },
+    });
+  }
+
+  async ensureSystemRoles() {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const existing = await tx.organizationRole.findMany({
+        where: { tenantId },
+        select: { slug: true },
+      });
+      const existingSlugs = new Set(existing.map((r) => r.slug));
+
+      for (const def of SYSTEM_ROLE_DEFINITIONS) {
+        if (!existingSlugs.has(def.slug)) {
+          await tx.organizationRole.create({
+            data: {
+              tenantId,
+              slug: def.slug,
+              name: def.name,
+              description: def.description,
+              isSystem: true,
+              baseRole: def.baseRole,
+              permissions: [...def.permissions],
+            },
+          });
+        }
+      }
+    });
+  }
+
+  async listRoles() {
+    await this.ensureSystemRoles();
+    return this.tenantDb.withTenant((tx, tenantId) =>
+      tx.organizationRole.findMany({
+        where: { tenantId },
+        include: {
+          _count: { select: { members: true } },
+        },
+        orderBy: [{ isSystem: 'desc' }, { createdAt: 'asc' }],
+      }),
+    );
+  }
+
+  findRoleById(roleId: string) {
+    return this.tenantDb.withTenant((tx, tenantId) =>
+      tx.organizationRole.findFirst({
+        where: { id: roleId, tenantId },
+        include: { _count: { select: { members: true } } },
+      }),
+    );
+  }
+
+  findRoleBySlug(slug: string) {
+    return this.tenantDb.withTenant((tx, tenantId) =>
+      tx.organizationRole.findUnique({
+        where: { tenantId_slug: { tenantId, slug } },
+      }),
+    );
+  }
+
+  async createRole(
+    input: {
+      name: string;
+      slug: string;
+      description: string | null;
+      baseRole: MemberRole;
+      permissions: string[];
+    },
+    audit: AuditLogInput,
+  ) {
+    try {
+      return await this.tenantDb.withTenant(async (tx, tenantId) => {
+        const created = await tx.organizationRole.create({
+          data: {
+            tenantId,
+            name: input.name,
+            slug: input.slug,
+            description: input.description,
+            isSystem: false,
+            baseRole: input.baseRole,
+            permissions: input.permissions,
+          },
+          include: { _count: { select: { members: true } } },
+        });
+        await this.writeAuditLog(tx, tenantId, {
+          ...audit,
+          targetId: created.id,
+          targetLabel: created.name,
+        });
+        return created;
+      });
+    } catch (error) {
+      rethrowPrismaError(error, {
+        conflict: `A role named "${input.name}" already exists`,
+      });
+    }
+  }
+
+  async updateRole(
+    roleId: string,
+    data: Prisma.OrganizationRoleUpdateInput,
+    audit: AuditLogInput,
+  ) {
+    try {
+      return await this.tenantDb.withTenant(async (tx, tenantId) => {
+        const updated = await tx.organizationRole.update({
+          where: { id: roleId },
+          data,
+          include: { _count: { select: { members: true } } },
+        });
+        await this.writeAuditLog(tx, tenantId, {
+          ...audit,
+          targetId: updated.id,
+          targetLabel: updated.name,
+        });
+        return updated;
+      });
+    } catch (error) {
+      rethrowPrismaError(error, {
+        conflict: 'A role with that name already exists',
+        notFound: 'Role not found',
+      });
+    }
+  }
+
+  async deleteRole(roleId: string, audit: AuditLogInput) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const deleted = await tx.organizationRole.delete({
+        where: { id: roleId },
+      });
+      await this.writeAuditLog(tx, tenantId, {
+        ...audit,
+        targetId: deleted.id,
+        targetLabel: deleted.name,
+      });
+      return deleted;
+    });
+  }
+
+  listMembers(filters?: {
+    search?: string;
+    status?: MemberStatus;
+    role?: MemberRole;
+  }) {
+    return this.tenantDb.withTenant((tx, tenantId) => {
+      const where: Prisma.TenantMemberWhereInput = { tenantId };
+      if (filters?.status) where.status = filters.status;
+      if (filters?.role) where.role = filters.role;
+      if (filters?.search) {
+        where.OR = [
+          { user: { name: { contains: filters.search, mode: 'insensitive' } } },
+          { user: { email: { contains: filters.search, mode: 'insensitive' } } },
+          { jobTitle: { contains: filters.search, mode: 'insensitive' } },
+          { department: { contains: filters.search, mode: 'insensitive' } },
+        ];
+      }
+      return tx.tenantMember.findMany({
+        where,
+        include: MEMBER_INCLUDE,
+        orderBy: { createdAt: 'asc' },
+      });
+    });
+  }
+
+  findMemberById(memberId: string) {
+    return this.tenantDb.withTenant((tx, tenantId) =>
+      tx.tenantMember.findFirst({
+        where: { id: memberId, tenantId },
+        include: MEMBER_INCLUDE,
+      }),
+    );
+  }
+
+  findMemberByEmail(email: string) {
+    return this.tenantDb.withTenant((tx, tenantId) =>
+      tx.tenantMember.findFirst({
+        where: {
+          tenantId,
+          user: { email: { equals: email, mode: 'insensitive' } },
+        },
+        include: MEMBER_INCLUDE,
+      }),
+    );
+  }
+
+  countActiveOwners() {
+    return this.tenantDb.withTenant((tx, tenantId) =>
+      tx.tenantMember.count({
+        where: { tenantId, role: 'OWNER', status: 'ACTIVE' },
+      }),
+    );
+  }
+
+  updateMember(
+    memberId: string,
+    data: Prisma.TenantMemberUncheckedUpdateInput,
+    audit: AuditLogInput,
+  ) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const updated = await tx.tenantMember.update({
+        where: { id: memberId },
+        data,
+        include: MEMBER_INCLUDE,
+      });
+      await this.writeAuditLog(tx, tenantId, {
+        ...audit,
+        targetId: updated.id,
+        targetLabel: updated.user.email,
+      });
+      return updated;
+    });
+  }
+
+  removeMember(memberId: string, audit: AuditLogInput) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const removed = await tx.tenantMember.delete({
+        where: { id: memberId },
+        include: { user: { select: { email: true, name: true } } },
+      });
+      await this.writeAuditLog(tx, tenantId, {
+        ...audit,
+        targetId: removed.id,
+        targetLabel: removed.user.email,
+      });
+      return removed;
+    });
+  }
+
+  transferOwnership(
+    currentOwnerMemberId: string,
+    targetMemberId: string,
+    ownerRoleId: string | null,
+    adminRoleId: string | null,
+    audit: AuditLogInput,
+  ) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      await tx.tenantMember.update({
+        where: { id: currentOwnerMemberId },
+        data: { role: 'ADMIN', organizationRoleId: adminRoleId },
+      });
+      const newOwner = await tx.tenantMember.update({
+        where: { id: targetMemberId },
+        data: { role: 'OWNER', organizationRoleId: ownerRoleId },
+        include: MEMBER_INCLUDE,
+      });
+      await this.writeAuditLog(tx, tenantId, {
+        ...audit,
+        targetId: newOwner.id,
+        targetLabel: newOwner.user.email,
+      });
+      return newOwner;
+    });
+  }
+
+  listInvitations(filters?: { status?: InvitationStatus; search?: string }) {
+    return this.tenantDb.withTenant((tx, tenantId) => {
+      const where: Prisma.OrganizationInvitationWhereInput = { tenantId };
+      if (filters?.status) where.status = filters.status;
+      if (filters?.search) {
+        where.email = { contains: filters.search, mode: 'insensitive' };
+      }
+      return tx.organizationInvitation.findMany({
+        where,
+        include: INVITATION_INCLUDE,
+        orderBy: { createdAt: 'desc' },
+      });
+    });
+  }
+
+  findInvitationById(invitationId: string) {
+    return this.tenantDb.withTenant((tx, tenantId) =>
+      tx.organizationInvitation.findFirst({
+        where: { id: invitationId, tenantId },
+        include: INVITATION_INCLUDE,
+      }),
+    );
+  }
+
+  findActivePendingInvitationByEmail(email: string) {
+    return this.tenantDb.withTenant((tx, tenantId) =>
+      tx.organizationInvitation.findFirst({
+        where: {
+          tenantId,
+          email: { equals: email, mode: 'insensitive' },
+          status: 'PENDING',
+          expiresAt: { gt: new Date() },
+        },
+        include: INVITATION_INCLUDE,
+      }),
+    );
+  }
+
+  createInvitation(
+    input: {
+      email: string;
+      role: MemberRole;
+      organizationRoleId: string | null;
+      token: string;
+      message: string | null;
+      invitedById: string | null;
+      expiresAt: Date;
+    },
+    audit: AuditLogInput,
+  ) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const created = await tx.organizationInvitation.create({
+        data: {
+          tenantId,
+          email: input.email,
+          role: input.role,
+          organizationRoleId: input.organizationRoleId,
+          token: input.token,
+          status: 'PENDING',
+          message: input.message,
+          invitedById: input.invitedById,
+          expiresAt: input.expiresAt,
+        },
+        include: INVITATION_INCLUDE,
+      });
+      await this.writeAuditLog(tx, tenantId, {
+        ...audit,
+        targetId: created.id,
+        targetLabel: created.email,
+      });
+      return created;
+    });
+  }
+
+  updateInvitation(
+    invitationId: string,
+    data: Prisma.OrganizationInvitationUncheckedUpdateInput,
+    audit: AuditLogInput,
+  ) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const updated = await tx.organizationInvitation.update({
+        where: { id: invitationId },
+        data,
+        include: INVITATION_INCLUDE,
+      });
+      await this.writeAuditLog(tx, tenantId, {
+        ...audit,
+        targetId: updated.id,
+        targetLabel: updated.email,
+      });
+      return updated;
+    });
+  }
+
+  // RLS policy requires app.current_invite_token first, then binds app.current_tenant_id for the role join.
+  findPublicInvitationByToken(token: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.current_invite_token', ${token}, true)`;
+      const rawInvite = await tx.organizationInvitation.findUnique({
+        where: { token },
+        select: { id: true, tenantId: true, email: true },
+      });
+      if (!rawInvite) return null;
+
+      await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${rawInvite.tenantId}, true)`;
+      const [invitation, existingUser] = await Promise.all([
+        tx.organizationInvitation.findUnique({
+          where: { id: rawInvite.id },
+          include: {
+            tenant: {
+              select: { id: true, name: true, slug: true, defaultLocale: true },
+            },
+            organizationRole: {
+              select: { id: true, name: true, slug: true },
+            },
+            invitedBy: {
+              select: { name: true, email: true },
+            },
+          },
+        }),
+        tx.user.findUnique({
+          where: { email: rawInvite.email },
+          select: { name: true },
+        }),
+      ]);
+
+      return invitation ? { invitation, existingUser } : null;
+    });
+  }
+
+  acceptInvitationByToken(
+    token: string,
+    input: { name?: string; preferredLocale?: string | null },
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.current_invite_token', ${token}, true)`;
+      const rawInvite = await tx.organizationInvitation.findUnique({
+        where: { token },
+        select: { id: true, tenantId: true },
+      });
+      if (!rawInvite) return null;
+
+      await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${rawInvite.tenantId}, true)`;
+      const invitation = await tx.organizationInvitation.findUnique({
+        where: { id: rawInvite.id },
+        include: {
+          tenant: { select: { id: true, name: true, slug: true, status: true } },
+          organizationRole: {
+            select: { id: true, name: true, slug: true, baseRole: true },
+          },
+        },
+      });
+
+      if (!invitation) return null;
+
+      if (
+        invitation.status !== 'PENDING' ||
+        invitation.expiresAt.getTime() <= Date.now()
+      ) {
+        return { invitation, accepted: false as const };
+      }
+
+      const fallbackName = invitation.email.split('@')[0] || 'Member';
+      const normalizedName = input.name?.trim();
+      const user = await tx.user.upsert({
+        where: { email: invitation.email },
+        update: {
+          ...(normalizedName ? { name: normalizedName } : {}),
+          ...(input.preferredLocale !== undefined
+            ? { preferredLocale: input.preferredLocale }
+            : {}),
+        },
+        create: {
+          email: invitation.email,
+          name: normalizedName || fallbackName,
+          preferredLocale: input.preferredLocale ?? null,
+        },
+      });
+
+      const resolvedRole = invitation.organizationRole?.baseRole ?? invitation.role;
+      const member = await tx.tenantMember.upsert({
+        where: {
+          tenantId_userId: { tenantId: invitation.tenantId, userId: user.id },
+        },
+        update: {
+          role: resolvedRole,
+          organizationRoleId: invitation.organizationRoleId,
+          status: 'ACTIVE',
+        },
+        create: {
+          tenantId: invitation.tenantId,
+          userId: user.id,
+          role: resolvedRole,
+          organizationRoleId: invitation.organizationRoleId,
+          status: 'ACTIVE',
+        },
+      });
+
+      const updatedInvite = await tx.organizationInvitation.update({
+        where: { id: invitation.id },
+        data: {
+          status: 'ACCEPTED',
+          acceptedAt: new Date(),
+          acceptedById: user.id,
+        },
+      });
+
+      await this.writeAuditLog(tx, invitation.tenantId, {
+        actorId: user.id,
+        action: 'INVITATION_ACCEPTED',
+        targetType: 'INVITATION',
+        targetId: updatedInvite.id,
+        targetLabel: invitation.email,
+        metadata: {
+          role: invitation.organizationRole?.name ?? resolvedRole,
+        },
+      });
+
+      return {
+        invitation,
+        accepted: true as const,
+        member,
+        user,
+      };
+    });
+  }
+
+  listAuditLogs(options?: { action?: string; limit?: number }) {
+    const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const where: Prisma.OrganizationAuditLogWhereInput = { tenantId };
+      if (options?.action) {
+        where.action = options.action;
+      }
+      const [items, total] = await Promise.all([
+        tx.organizationAuditLog.findMany({
+          where,
+          include: {
+            actor: { select: { id: true, name: true, email: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: limit,
+        }),
+        tx.organizationAuditLog.count({ where }),
+      ]);
+      return { items, total };
+    });
+  }
+
+  private async writeAuditLog(
+    tx: TenantTransactionClient,
+    tenantId: string,
+    audit: AuditLogInput,
+  ) {
+    await tx.organizationAuditLog.create({
+      data: {
+        tenantId,
+        actorId: audit.actorId ?? null,
+        action: audit.action,
+        targetType: audit.targetType,
+        targetId: audit.targetId ?? null,
+        targetLabel: audit.targetLabel ?? null,
+        metadata: audit.metadata,
+      },
+    });
+  }
+}

@@ -4,10 +4,11 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import type { ActiveTenant } from './tenant-context.service.js';
+import type { ActiveActor, ActiveTenant } from './tenant-context.service.js';
 
 export interface TenantAwareRequest extends Request {
   tenant?: ActiveTenant;
+  actor?: ActiveActor;
 }
 
 export const CurrentTenant = createParamDecorator(

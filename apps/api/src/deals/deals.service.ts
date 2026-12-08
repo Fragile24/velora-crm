@@ -242,7 +242,7 @@ export class DealsService {
 
     return {
       ownerId: this.normalizeOptionalString(input.ownerId),
-      companyId: this.normalizeOptionalString(input.companyId),
+      accountId: this.normalizeOptionalString(input.accountId),
       contactId: this.normalizeOptionalString(input.contactId),
       title: title ?? undefined,
       valueCents: this.normalizeValueCents(input.valueCents),

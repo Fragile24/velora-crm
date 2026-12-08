@@ -1,0 +1,278 @@
+"use client";
+
+import { Button } from "@ui-sdk/react/button";
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
+import { Input } from "@ui-sdk/react/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from "@ui-sdk/react/select";
+import { toast } from "@ui-sdk/react/toast";
+import {
+  AlertCircleIcon,
+  CheckCircle2Icon,
+  CheckIcon,
+  ChevronDownIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
+import { SUPPORTED_LOCALES } from "@/lib/i18n/locales";
+import { useTenant } from "@/lib/tenant-context";
+import {
+  acceptPublicInvitation,
+  fetchPublicInvitation,
+} from "../organization.api";
+import type { PublicInvitationPreview } from "../organization.types";
+
+const LOCALE_OPTIONS = [
+  { value: "__org__", label: "Follow organization default" },
+  ...SUPPORTED_LOCALES.map((item) => ({
+    value: item.code,
+    label: `${item.nativeName} (${item.name})`,
+  })),
+];
+
+export function InviteAcceptanceView({ token }: { token: string }) {
+  const router = useRouter();
+  const { setTenantSlug, refreshWorkspace } = useTenant();
+  const { t, formatDateTime } = useI18n();
+
+  const [invite, setInvite] = useState<PublicInvitationPreview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [preferredLocale, setPreferredLocale] = useState("__org__");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchPublicInvitation(token)
+      .then((data) => {
+        if (!active) return;
+        setInvite(data);
+        if (data.existingUserName) {
+          setName(data.existingUserName);
+        } else {
+          const derived = data.email
+            .split("@")[0]
+            .replace(/[._-]+/g, " ")
+            .replace(/\b\w/g, (c) => c.toUpperCase());
+          setName(derived);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(
+          err instanceof Error ? err.message : "Invalid invitation link",
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
+  const handleAccept = async (event: FormEvent) => {
+    event.preventDefault();
+    setSubmitError(null);
+    setSubmitting(true);
+    try {
+      const result = await acceptPublicInvitation(token, {
+        name: name.trim(),
+        preferredLocale:
+          preferredLocale === "__org__" ? null : preferredLocale,
+      });
+      setTenantSlug(result.tenantSlug, result.userId);
+      await refreshWorkspace();
+      toast.success(`Welcome to ${result.tenantName}!`);
+      router.push("/organization?tab=members");
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "Could not accept invitation",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+        <div className="flex items-center gap-2.5 text-sm font-semibold text-slate-900">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-700 text-white">
+            <SparklesIcon className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <span>Velora CRM</span>
+        </div>
+
+        {loading ? (
+          <p className="mt-6 text-sm text-slate-600">{t("common.loading")}</p>
+        ) : loadError || !invite ? (
+          <div className="mt-6 space-y-4">
+            <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3.5 text-sm text-red-700">
+              <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{loadError ?? "Invitation not found."}</span>
+            </div>
+            <Link
+              href="/"
+              className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              {t("invite.backToWorkspace")}
+            </Link>
+          </div>
+        ) : invite.effectiveStatus !== "PENDING" ? (
+          <div className="mt-6 space-y-4">
+            <div className="flex items-center gap-2 text-base font-semibold text-slate-900">
+              {invite.effectiveStatus === "ACCEPTED" ? (
+                <CheckCircle2Icon className="h-5 w-5 text-emerald-600" aria-hidden="true" />
+              ) : (
+                <AlertCircleIcon className="h-5 w-5 text-amber-600" aria-hidden="true" />
+              )}
+              <span>
+                {invite.effectiveStatus === "ACCEPTED"
+                  ? t("invite.acceptedTitle")
+                  : invite.effectiveStatus === "REVOKED"
+                    ? t("invite.revokedTitle")
+                    : t("invite.expiredTitle")}
+              </span>
+            </div>
+            <p className="text-sm text-slate-600">
+              This invitation for <strong>{invite.email}</strong> to join{" "}
+              <strong>{invite.organization.name}</strong> is no longer pending.
+            </p>
+            <Link
+              href="/"
+              className="inline-flex h-9 items-center rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800"
+            >
+              {t("invite.backToWorkspace")}
+            </Link>
+          </div>
+        ) : (
+          <div className="mt-6">
+            <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">
+              {t("invite.title")}
+            </p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+              {invite.organization.name}
+            </h1>
+            <p className="mt-1 text-sm text-slate-600">{t("invite.subtitle")}</p>
+
+            <dl className="mt-4 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-slate-500">Invited Email</dt>
+                <dd className="font-medium text-slate-900">{invite.email}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-slate-500">Assigned Role</dt>
+                <dd className="inline-flex items-center gap-1 rounded bg-blue-100 px-2 py-0.5 font-semibold text-blue-800">
+                  <ShieldCheckIcon className="h-3 w-3" aria-hidden="true" />
+                  {invite.roleName}
+                </dd>
+              </div>
+              {invite.invitedBy ? (
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">Invited By</dt>
+                  <dd className="font-medium text-slate-800">
+                    {invite.invitedBy.name}
+                  </dd>
+                </div>
+              ) : null}
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-slate-500">Expires</dt>
+                <dd className="text-slate-700">
+                  {formatDateTime(invite.expiresAt)}
+                </dd>
+              </div>
+            </dl>
+
+            {invite.message ? (
+              <blockquote className="mt-4 rounded-lg border-l-2 border-blue-600 bg-blue-50/50 px-3.5 py-2.5 text-xs text-slate-700">
+                “{invite.message}”
+              </blockquote>
+            ) : null}
+
+            <form onSubmit={handleAccept} className="mt-5 space-y-4">
+              <Field>
+                <FieldLabel className="text-xs font-medium text-slate-700">
+                  Full Name *
+                </FieldLabel>
+                <Input
+                  name="fullName"
+                  value={name}
+                  onValueChange={setName}
+                  autoComplete="name"
+                  required
+                  className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                />
+                <FieldDescription className="text-xs text-slate-500">
+                  Displayed to teammates in the organization directory and
+                  record assignments.
+                </FieldDescription>
+              </Field>
+
+              <Field>
+                <FieldLabel className="text-xs font-medium text-slate-700">
+                  Preferred Language
+                </FieldLabel>
+                <Select
+                  items={LOCALE_OPTIONS}
+                  value={preferredLocale}
+                  onValueChange={(next) => {
+                    if (typeof next === "string" && next) {
+                      setPreferredLocale(next);
+                    }
+                  }}
+                >
+                  <SelectTrigger className="flex h-9 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900">
+                    <SelectValue />
+                    <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                    {LOCALE_OPTIONS.map((item) => (
+                      <SelectItem
+                        key={item.value}
+                        value={item.value}
+                        className="flex cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
+                      >
+                        {item.label}
+                        <SelectItemIndicator>
+                          <CheckIcon className="h-4 w-4 text-blue-700" aria-hidden="true" />
+                        </SelectItemIndicator>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              {submitError ? (
+                <p role="alert" className="text-sm text-red-600">
+                  {submitError}
+                </p>
+              ) : null}
+
+              <Button
+                type="submit"
+                disabled={submitting}
+                className="flex h-10 w-full items-center justify-center rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60"
+              >
+                {submitting ? t("invite.joining") : t("invite.acceptCta")}
+              </Button>
+            </form>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

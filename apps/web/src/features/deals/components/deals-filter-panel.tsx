@@ -21,7 +21,7 @@ import {
 import type { TenantMember } from "@/lib/tenant-context";
 import { DEAL_STAGE_OPTIONS } from "../deals.constants";
 import type {
-  CompanyOption,
+  AccountOption,
   DealFilters,
   DealStage,
 } from "../deals.types";
@@ -29,7 +29,7 @@ import type {
 interface DealsFilterPanelProps {
   filters: DealFilters;
   members: TenantMember[];
-  companyOptions: CompanyOption[];
+  accountOptions: AccountOption[];
   onChange: (next: DealFilters) => void;
   onReset: () => void;
 }
@@ -37,7 +37,7 @@ interface DealsFilterPanelProps {
 export function DealsFilterPanel({
   filters,
   members,
-  companyOptions,
+  accountOptions,
   onChange,
   onReset,
 }: DealsFilterPanelProps) {
@@ -49,11 +49,11 @@ export function DealsFilterPanel({
     })),
   ];
 
-  const companySelectOptions = [
-    { value: "__any__", label: "All Companies" },
-    ...companyOptions.map((company) => ({
-      value: company.id,
-      label: company.name,
+  const accountSelectOptions = [
+    { value: "__any__", label: "All Accounts" },
+    ...accountOptions.map((account) => ({
+      value: account.id,
+      label: account.name,
     })),
   ];
 
@@ -92,7 +92,7 @@ export function DealsFilterPanel({
                 type="search"
                 value={filters.search}
                 onValueChange={(value) => update("search", value)}
-                placeholder="Deal, company, contact…"
+                placeholder="Deal, account, contact…"
                 autoCorrect="off"
                 autoCapitalize="none"
                 spellCheck={false}
@@ -185,13 +185,13 @@ export function DealsFilterPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Company
+              Account
             </FieldLabel>
             <Select
-              items={companySelectOptions}
-              value={filters.companyId || "__any__"}
+              items={accountSelectOptions}
+              value={filters.accountId || "__any__"}
               onValueChange={(next) =>
-                update("companyId", next === "__any__" || !next ? "" : next)
+                update("accountId", next === "__any__" || !next ? "" : next)
               }
             >
               <SelectTrigger className="flex h-8 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-800">
@@ -202,7 +202,7 @@ export function DealsFilterPanel({
                 />
               </SelectTrigger>
               <SelectContent className="max-h-60 min-w-56 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                {companySelectOptions.map((option) => (
+                {accountSelectOptions.map((option) => (
                   <SelectItem
                     key={option.value}
                     value={option.value}

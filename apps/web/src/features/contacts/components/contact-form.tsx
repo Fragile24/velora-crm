@@ -5,13 +5,13 @@ import { toast } from "@ui-sdk/react/toast";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTenant } from "@/lib/tenant-context";
-import { createContact, listCompanyOptions, updateContact } from "../contacts.api";
+import { createContact, listAccountOptions, updateContact } from "../contacts.api";
 import {
   EMPTY_CONTACT_FORM,
   contactToFormValues,
 } from "../contacts.constants";
 import type {
-  CompanyOption,
+  AccountOption,
   ContactFormValues,
   ContactRecord,
 } from "../contacts.types";
@@ -37,17 +37,17 @@ export function ContactForm({ mode, initialContact }: ContactFormProps) {
       ? contactToFormValues(initialContact)
       : { ...EMPTY_CONTACT_FORM, ownerId: defaultOwnerId },
   );
-  const [companyOptions, setCompanyOptions] = useState<CompanyOption[]>(() =>
-    initialContact?.company ? [initialContact.company] : [],
+  const [accountOptions, setAccountOptions] = useState<AccountOption[]>(() =>
+    initialContact?.account ? [initialContact.account] : [],
   );
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    listCompanyOptions(tenantSlug, controller.signal)
+    listAccountOptions(tenantSlug, controller.signal)
       .then((options) => {
-        setCompanyOptions((current) => {
+        setAccountOptions((current) => {
           const merged = new Map(
             options.map((option) => [option.id, option] as const),
           );
@@ -58,7 +58,7 @@ export function ContactForm({ mode, initialContact }: ContactFormProps) {
         });
       })
       .catch(() => {
-        // Keep the form usable when the company directory is offline.
+        // Keep the form usable when the account directory is offline.
       });
     return () => controller.abort();
   }, [tenantSlug]);
@@ -200,7 +200,7 @@ export function ContactForm({ mode, initialContact }: ContactFormProps) {
         <ContactInfoSection
           values={values}
           members={members}
-          companyOptions={companyOptions}
+          accountOptions={accountOptions}
           onChange={handleFieldChange}
           firstNameRef={firstNameRef}
         />

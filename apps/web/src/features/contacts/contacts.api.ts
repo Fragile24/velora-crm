@@ -2,7 +2,7 @@ import type { SortOrder } from "@/components/crm/data-table";
 import { apiDownload, apiFetch } from "@/lib/api-client";
 import type {
   BulkContactTarget,
-  CompanyOption,
+  AccountOption,
   ContactFilters,
   ContactFormValues,
   ContactQueryState,
@@ -52,7 +52,7 @@ export function buildContactSearchParams(
 function mapFormToApiBody(values: ContactFormValues) {
   return {
     ownerId: values.ownerId || null,
-    companyId: values.companyId || null,
+    accountId: values.accountId || null,
     firstName: values.firstName.trim(),
     lastName: values.lastName.trim(),
     email: values.email.trim(),
@@ -183,12 +183,12 @@ export function exportContacts(
   );
 }
 
-export function listCompanyOptions(
+export function listAccountOptions(
   tenantSlug: string,
   signal?: AbortSignal,
-): Promise<CompanyOption[]> {
-  return apiFetch<{ items: CompanyOption[] }>(
-    "/api/companies?page=1&pageSize=100&sortBy=name&sortOrder=asc",
+): Promise<AccountOption[]> {
+  return apiFetch<{ items: AccountOption[] }>(
+    "/api/accounts?page=1&pageSize=100&sortBy=name&sortOrder=asc",
     { tenantSlug, signal },
   ).then((response) => response.items);
 }

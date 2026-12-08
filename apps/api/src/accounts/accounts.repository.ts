@@ -1,0 +1,271 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import type { SortOrder } from '../common/pagination/pagination.util.js';
+import { rethrowPrismaError } from '../database/prisma-errors.js';
+import {
+  TenantDbService,
+  type TenantTransactionClient,
+} from '../database/tenant-db.service.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import type {
+  CreateAccountDto,
+  UpdateAccountDto,
+} from './dto/create-account.dto.js';
+import type { ResolvedBulkTarget } from './dto/account-bulk.dto.js';
+import type {
+  AccountFilterParams,
+  AccountListQuery,
+} from './dto/account-query.dto.js';
+import type { AccountSortField } from './accounts.constants.js';
+
+const RELATIONS_INCLUDE = {
+  owner: { select: { id: true, name: true, email: true } },
+  _count: { select: { contacts: true, deals: true } },
+} as const;
+
+@Injectable()
+export class AccountsRepository {
+  constructor(private readonly tenantDb: TenantDbService) {}
+
+  findManyPaginated(query: AccountListQuery) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const where = this.buildWhereClause(tenantId, query);
+      const orderBy = this.buildOrderBy(query.sortBy, query.sortOrder);
+
+      const [items, total] = await Promise.all([
+        tx.account.findMany({
+          where,
+          include: RELATIONS_INCLUDE,
+          orderBy,
+          skip: query.skip,
+          take: query.take,
+        }),
+        tx.account.count({ where }),
+      ]);
+
+      return { items, total };
+    });
+  }
+
+  findById(id: string) {
+    return this.tenantDb.withTenant((tx, tenantId) =>
+      tx.account.findFirst({
+        where: { id, tenantId },
+        include: RELATIONS_INCLUDE,
+      }),
+    );
+  }
+
+  async create(data: CreateAccountDto) {
+    try {
+      return await this.tenantDb.withTenant(async (tx, tenantId) => {
+        if (data.ownerId) {
+          await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
+        }
+
+        return tx.account.create({
+          data: {
+            tenantId,
+            ...this.mapWriteData(data),
+            name: data.name,
+          },
+          include: RELATIONS_INCLUDE,
+        });
+      });
+    } catch (error) {
+      rethrowPrismaError(error, {
+        conflict: 'A account with that domain already exists in this workspace',
+      });
+    }
+  }
+
+  async update(id: string, data: UpdateAccountDto) {
+    try {
+      return await this.tenantDb.withTenant(async (tx, tenantId) => {
+        const existing = await tx.account.findFirst({
+          where: { id, tenantId },
+          select: { id: true },
+        });
+        if (!existing) {
+          throw new NotFoundException('Account not found');
+        }
+
+        if (data.ownerId) {
+          await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
+        }
+
+        return tx.account.update({
+          where: { id },
+          data: this.mapWriteData(data),
+          include: RELATIONS_INCLUDE,
+        });
+      });
+    } catch (error) {
+      rethrowPrismaError(error, {
+        conflict: 'A account with that domain already exists in this workspace',
+        notFound: 'Account not found',
+      });
+    }
+  }
+
+  remove(id: string) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const result = await tx.account.deleteMany({
+        where: { id, tenantId },
+      });
+      if (result.count === 0) {
+        throw new NotFoundException('Account not found');
+      }
+      return { id, deleted: true };
+    });
+  }
+
+  massUpdate(
+    target: ResolvedBulkTarget,
+    data: Prisma.AccountUncheckedUpdateManyInput,
+    ownerIdToVerify?: string | null,
+  ) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      if (ownerIdToVerify) {
+        await this.ensureOwnerInTenant(tx, tenantId, ownerIdToVerify);
+      }
+      const where = this.buildBulkWhereClause(tenantId, target);
+      const result = await tx.account.updateMany({ where, data });
+      return { updatedCount: result.count };
+    });
+  }
+
+  massDelete(target: ResolvedBulkTarget) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const where = this.buildBulkWhereClause(tenantId, target);
+      const result = await tx.account.deleteMany({ where });
+      return { deletedCount: result.count };
+    });
+  }
+
+  findForExport(
+    target: ResolvedBulkTarget,
+    sortBy: AccountSortField,
+    sortOrder: SortOrder,
+  ) {
+    return this.tenantDb.withTenant((tx, tenantId) => {
+      const where = this.buildBulkWhereClause(tenantId, target);
+      const orderBy = this.buildOrderBy(sortBy, sortOrder);
+      return tx.account.findMany({
+        where,
+        include: RELATIONS_INCLUDE,
+        orderBy,
+      });
+    });
+  }
+
+  private async ensureOwnerInTenant(
+    tx: TenantTransactionClient,
+    tenantId: string,
+    ownerId: string,
+  ): Promise<void> {
+    const member = await tx.tenantMember.findFirst({
+      where: { tenantId, userId: ownerId },
+      select: { id: true },
+    });
+    if (!member) {
+      throw new NotFoundException('Account owner not found in this workspace');
+    }
+  }
+
+  private buildBulkWhereClause(
+    tenantId: string,
+    target: ResolvedBulkTarget,
+  ): Prisma.AccountWhereInput {
+    if (target.ids) {
+      return { tenantId, id: { in: target.ids } };
+    }
+    return this.buildWhereClause(tenantId, target.filters ?? {});
+  }
+
+  private buildWhereClause(
+    tenantId: string,
+    filters: AccountFilterParams,
+  ): Prisma.AccountWhereInput {
+    const where: Prisma.AccountWhereInput = { tenantId };
+
+    if (filters.search) {
+      const q = filters.search;
+      where.OR = [
+        { name: { contains: q, mode: 'insensitive' } },
+        { domain: { contains: q, mode: 'insensitive' } },
+        { industry: { contains: q, mode: 'insensitive' } },
+        { email: { contains: q, mode: 'insensitive' } },
+        { phone: { contains: q, mode: 'insensitive' } },
+        { city: { contains: q, mode: 'insensitive' } },
+        { description: { contains: q, mode: 'insensitive' } },
+      ];
+    }
+
+    if (filters.type?.length) {
+      where.type = { in: filters.type };
+    }
+    if (filters.ownerId) {
+      where.ownerId = filters.ownerId;
+    }
+    if (filters.industry) {
+      where.industry = { contains: filters.industry, mode: 'insensitive' };
+    }
+    if (filters.country) {
+      where.country = { contains: filters.country, mode: 'insensitive' };
+    }
+    if (filters.city) {
+      where.city = { contains: filters.city, mode: 'insensitive' };
+    }
+    if (filters.minRevenue !== undefined || filters.maxRevenue !== undefined) {
+      where.annualRevenue = {
+        ...(filters.minRevenue !== undefined
+          ? { gte: filters.minRevenue }
+          : {}),
+        ...(filters.maxRevenue !== undefined
+          ? { lte: filters.maxRevenue }
+          : {}),
+      };
+    }
+
+    return where;
+  }
+
+  private buildOrderBy(
+    sortBy: AccountSortField,
+    sortOrder: SortOrder,
+  ): Prisma.AccountOrderByWithRelationInput[] {
+    return [{ [sortBy]: sortOrder }, { id: 'asc' }];
+  }
+
+  private mapWriteData(input: Partial<CreateAccountDto>) {
+    return {
+      ...(input.ownerId !== undefined ? { ownerId: input.ownerId } : {}),
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.domain !== undefined ? { domain: input.domain } : {}),
+      ...(input.type !== undefined ? { type: input.type } : {}),
+      ...(input.industry !== undefined ? { industry: input.industry } : {}),
+      ...(input.email !== undefined ? { email: input.email } : {}),
+      ...(input.phone !== undefined ? { phone: input.phone } : {}),
+      ...(input.fax !== undefined ? { fax: input.fax } : {}),
+      ...(input.website !== undefined ? { website: input.website } : {}),
+      ...(input.noOfEmployees !== undefined
+        ? { noOfEmployees: input.noOfEmployees }
+        : {}),
+      ...(input.annualRevenue !== undefined
+        ? { annualRevenue: input.annualRevenue }
+        : {}),
+      ...(input.country !== undefined ? { country: input.country } : {}),
+      ...(input.building !== undefined ? { building: input.building } : {}),
+      ...(input.street !== undefined ? { street: input.street } : {}),
+      ...(input.city !== undefined ? { city: input.city } : {}),
+      ...(input.state !== undefined ? { state: input.state } : {}),
+      ...(input.zipCode !== undefined ? { zipCode: input.zipCode } : {}),
+      ...(input.coordinates !== undefined
+        ? { coordinates: input.coordinates }
+        : {}),
+      ...(input.description !== undefined
+        ? { description: input.description }
+        : {}),
+    };
+  }
+}

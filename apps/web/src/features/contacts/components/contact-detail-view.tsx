@@ -115,7 +115,7 @@ export function ContactDetailView({ contactId }: { contactId: string }) {
             </span>
           </div>
           <p className="text-sm text-slate-600">
-            {[contact.title, contact.companyName].filter(Boolean).join(" · ")}
+            {[contact.title, contact.accountName].filter(Boolean).join(" · ")}
           </p>
         </div>
 
@@ -169,7 +169,7 @@ export function ContactDetailView({ contactId }: { contactId: string }) {
             />
           </dl>
           <dl>
-            <DetailItem label="Company" value={contact.companyName} />
+            <DetailItem label="Account" value={contact.accountName} />
             <DetailItem label="Phone" value={contact.phone} />
             <DetailItem label="Mobile" value={contact.mobile} />
             <DetailItem label="Fax" value={contact.fax} />

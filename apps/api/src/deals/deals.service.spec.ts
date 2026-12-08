@@ -8,8 +8,8 @@ function makeDealRow(overrides: Record<string, unknown> = {}) {
     tenantId: 'tenant_1',
     ownerId: 'user_1',
     owner: { id: 'user_1', name: 'Maya Lin', email: 'maya@velora.io' },
-    companyId: 'company_1',
-    company: { id: 'company_1', name: 'Northstar Robotics' },
+    accountId: 'account_1',
+    account: { id: 'account_1', name: 'Northstar Robotics' },
     contactId: 'contact_1',
     contact: {
       id: 'contact_1',
@@ -102,7 +102,7 @@ describe('DealsService', () => {
     });
     expect(result.items[0].value).toBe(18500);
     expect(result.items[0].valueCents).toBe(1850000);
-    expect(result.items[0].companyName).toBe('Northstar Robotics');
+    expect(result.items[0].accountName).toBe('Northstar Robotics');
     expect(result.items[0].contactName).toBe('Elena Vance');
     expect(result.items[0].contact?.email).toBe('elena@northstar.io');
   });
@@ -167,12 +167,12 @@ describe('DealsService', () => {
     const csvExport = await service.exportDeals({
       ids: ['deal_1'],
       format: 'csv',
-      columns: ['title', 'companyName', 'stage', 'value', 'currency'],
+      columns: ['title', 'accountName', 'stage', 'value', 'currency'],
     });
 
     expect(csvExport.contentType).toContain('text/csv');
     expect(csvExport.content).toContain(
-      'Deal Title,Company,Stage,Value,Currency',
+      'Deal Title,Account,Stage,Value,Currency',
     );
     expect(csvExport.content).toContain(
       'Northstar multi-site rollout,Northstar Robotics,NEGOTIATION,18500,USD',

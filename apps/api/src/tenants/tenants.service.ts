@@ -3,6 +3,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import {
+  isValidTimezone,
+  SUPPORTED_CURRENCY_SET,
+  SUPPORTED_LOCALE_SET,
+} from '../organization/organization.constants.js';
 import type { CreateTenantDto } from './dto/create-tenant.dto.js';
 import {
   type TenantResponseDto,
@@ -18,6 +23,15 @@ export interface TenantMemberResponseDto {
   name: string;
   email: string;
   role: string;
+  status: string;
+  organizationRoleId: string | null;
+  roleName: string;
+  roleSlug: string;
+  isSystemRole: boolean;
+  jobTitle: string | null;
+  department: string | null;
+  preferredLocale: string | null;
+  joinedAt: Date;
 }
 
 @Injectable()
@@ -37,6 +51,17 @@ export class TenantsService {
       name: member.user.name,
       email: member.user.email,
       role: member.role,
+      status: member.status,
+      organizationRoleId: member.organizationRole?.id ?? member.organizationRoleId,
+      roleName:
+        member.organizationRole?.name ??
+        member.role.charAt(0) + member.role.slice(1).toLowerCase(),
+      roleSlug: member.organizationRole?.slug ?? member.role.toLowerCase(),
+      isSystemRole: member.organizationRole?.isSystem ?? true,
+      jobTitle: member.jobTitle,
+      department: member.department,
+      preferredLocale: member.user.preferredLocale,
+      joinedAt: member.createdAt,
     }));
   }
 
@@ -53,10 +78,34 @@ export class TenantsService {
       );
     }
 
+    const defaultLocale = input.defaultLocale?.trim().toLowerCase() || 'en';
+    if (!SUPPORTED_LOCALE_SET.has(defaultLocale)) {
+      throw new BadRequestException(
+        `Unsupported language locale "${defaultLocale}"`,
+      );
+    }
+
+    const timezone = input.timezone?.trim() || 'UTC';
+    if (!isValidTimezone(timezone)) {
+      throw new BadRequestException(`Invalid IANA timezone "${timezone}"`);
+    }
+
+    const defaultCurrency = input.defaultCurrency?.trim().toUpperCase() || 'USD';
+    if (!SUPPORTED_CURRENCY_SET.has(defaultCurrency)) {
+      throw new BadRequestException(
+        `Unsupported currency "${defaultCurrency}"`,
+      );
+    }
+
     const tenant = await this.tenantsRepository.createWithOptionalOwner({
       ...input,
       name,
       slug,
+      defaultLocale,
+      timezone,
+      defaultCurrency,
+      industry: input.industry?.trim() || undefined,
+      website: input.website?.trim() || undefined,
       ownerEmail: input.ownerEmail?.trim().toLowerCase(),
       ownerName: input.ownerName?.trim(),
     });

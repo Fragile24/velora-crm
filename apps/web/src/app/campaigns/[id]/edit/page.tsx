@@ -1,0 +1,18 @@
+import { Suspense } from "react";
+import { CrmShell } from "@/components/crm/crm-shell";
+import { EditCampaignClient } from "@/features/campaigns/components/edit-campaign-client";
+
+async function Content({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return <EditCampaignClient campaignId={id} />;
+}
+
+export default function EditCampaignPage({ params }: { params: Promise<{ id: string }> }) {
+  return (
+    <CrmShell>
+      <Suspense fallback={<div className="mx-auto w-full max-w-5xl px-4 py-8 text-sm text-slate-500 sm:px-6">Loading campaign…</div>}>
+        <Content params={params} />
+      </Suspense>
+    </CrmShell>
+  );
+}

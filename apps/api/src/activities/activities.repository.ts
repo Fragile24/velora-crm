@@ -1,54 +1,77 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import type { SortOrder } from '../common/pagination/pagination.util.js';
 import { rethrowPrismaError } from '../database/prisma-errors.js';
-import { TenantDbService } from '../database/tenant-db.service.js';
-import type { CreateActivityDto } from './dto/create-activity.dto.js';
-import type { UpdateActivityDto } from './dto/update-activity.dto.js';
+import {
+  TenantDbService,
+  type TenantTransactionClient,
+} from '../database/tenant-db.service.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import type { ActivityModuleType, ActivitySortField } from './activities.constants.js';
+import type {
+  CreateActivityDto,
+  UpdateActivityDto,
+} from './dto/create-activity.dto.js';
+import type { ResolvedBulkTarget } from './dto/activity-bulk.dto.js';
+import type {
+  ActivityFilterParams,
+  ActivityListQuery,
+} from './dto/activity-query.dto.js';
+
+const RELATIONS_INCLUDE = {
+  owner: { select: { id: true, name: true, email: true } },
+  account: { select: { id: true, name: true } },
+  contact: {
+    select: { id: true, firstName: true, lastName: true, email: true },
+  },
+  deal: { select: { id: true, title: true } },
+} as const;
 
 @Injectable()
 export class ActivitiesRepository {
   constructor(private readonly tenantDb: TenantDbService) {}
 
-  findAll() {
+  findManyPaginated(moduleType: ActivityModuleType, query: ActivityListQuery) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const where = this.buildWhereClause(tenantId, moduleType, query);
+      const orderBy = this.buildOrderBy(query.sortBy, query.sortOrder);
+
+      const [items, total] = await Promise.all([
+        tx.activity.findMany({
+          where,
+          include: RELATIONS_INCLUDE,
+          orderBy,
+          skip: query.skip,
+          take: query.take,
+        }),
+        tx.activity.count({ where }),
+      ]);
+
+      return { items, total };
+    });
+  }
+
+  findById(moduleType: ActivityModuleType, id: string) {
     return this.tenantDb.withTenant((tx, tenantId) =>
-      tx.activity.findMany({
-        where: { tenantId },
-        orderBy: { createdAt: 'desc' },
+      tx.activity.findFirst({
+        where: { id, tenantId, type: moduleType },
+        include: RELATIONS_INCLUDE,
       }),
     );
   }
 
-  async create(input: CreateActivityDto) {
+  async create(moduleType: ActivityModuleType, data: CreateActivityDto) {
     try {
       return await this.tenantDb.withTenant(async (tx, tenantId) => {
-        if (input.contactId) {
-          const contact = await tx.contact.findFirst({
-            where: { id: input.contactId, tenantId },
-            select: { id: true },
-          });
-          if (!contact) {
-            throw new NotFoundException('Contact not found in this workspace');
-          }
-        }
-        if (input.dealId) {
-          const deal = await tx.deal.findFirst({
-            where: { id: input.dealId, tenantId },
-            select: { id: true },
-          });
-          if (!deal) {
-            throw new NotFoundException('Deal not found in this workspace');
-          }
-        }
+        await this.validateRelations(tx, tenantId, data);
 
         return tx.activity.create({
           data: {
             tenantId,
-            type: input.type,
-            subject: input.subject,
-            body: input.body,
-            dueAt: input.dueAt ? new Date(input.dueAt) : undefined,
-            contactId: input.contactId,
-            dealId: input.dealId,
+            type: moduleType,
+            ...this.mapWriteData(data),
+            subject: data.subject,
           },
+          include: RELATIONS_INCLUDE,
         });
       });
     } catch (error) {
@@ -56,50 +79,266 @@ export class ActivitiesRepository {
     }
   }
 
-  async update(id: string, input: UpdateActivityDto) {
+  async update(
+    moduleType: ActivityModuleType,
+    id: string,
+    data: UpdateActivityDto,
+  ) {
     try {
       return await this.tenantDb.withTenant(async (tx, tenantId) => {
         const existing = await tx.activity.findFirst({
-          where: { id, tenantId },
+          where: { id, tenantId, type: moduleType },
           select: { id: true },
         });
         if (!existing) {
-          throw new NotFoundException('Activity not found');
+          throw new NotFoundException(
+            `${moduleType.toLowerCase()} not found`,
+          );
         }
+
+        await this.validateRelations(tx, tenantId, data);
 
         return tx.activity.update({
           where: { id },
-          data: {
-            ...(input.type !== undefined ? { type: input.type } : {}),
-            ...(input.subject !== undefined ? { subject: input.subject } : {}),
-            ...(input.body !== undefined ? { body: input.body } : {}),
-            ...(input.dueAt !== undefined
-              ? { dueAt: input.dueAt ? new Date(input.dueAt) : null }
-              : {}),
-            ...(input.completedAt !== undefined
-              ? {
-                  completedAt: input.completedAt
-                    ? new Date(input.completedAt)
-                    : null,
-                }
-              : {}),
-          },
+          data: this.mapWriteData(data),
+          include: RELATIONS_INCLUDE,
         });
       });
     } catch (error) {
-      rethrowPrismaError(error, { notFound: 'Activity not found' });
+      rethrowPrismaError(error, { notFound: 'Record not found' });
     }
   }
 
-  remove(id: string) {
+  remove(moduleType: ActivityModuleType, id: string) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
-      const deleted = await tx.activity.deleteMany({
-        where: { id, tenantId },
+      const result = await tx.activity.deleteMany({
+        where: { id, tenantId, type: moduleType },
       });
-      if (deleted.count === 0) {
-        throw new NotFoundException('Activity not found');
+      if (result.count === 0) {
+        throw new NotFoundException('Record not found');
       }
       return { id, deleted: true };
     });
+  }
+
+  massUpdate(
+    moduleType: ActivityModuleType,
+    target: ResolvedBulkTarget,
+    data: Prisma.ActivityUncheckedUpdateManyInput,
+    ownerIdToVerify?: string | null,
+  ) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      if (ownerIdToVerify) {
+        await this.ensureOwnerInTenant(tx, tenantId, ownerIdToVerify);
+      }
+      const where = this.buildBulkWhereClause(tenantId, moduleType, target);
+      const result = await tx.activity.updateMany({ where, data });
+      return { updatedCount: result.count };
+    });
+  }
+
+  massDelete(moduleType: ActivityModuleType, target: ResolvedBulkTarget) {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const where = this.buildBulkWhereClause(tenantId, moduleType, target);
+      const result = await tx.activity.deleteMany({ where });
+      return { deletedCount: result.count };
+    });
+  }
+
+  findForExport(
+    moduleType: ActivityModuleType,
+    target: ResolvedBulkTarget,
+    sortBy: ActivitySortField,
+    sortOrder: SortOrder,
+  ) {
+    return this.tenantDb.withTenant((tx, tenantId) => {
+      const where = this.buildBulkWhereClause(tenantId, moduleType, target);
+      const orderBy = this.buildOrderBy(sortBy, sortOrder);
+      return tx.activity.findMany({
+        where,
+        include: RELATIONS_INCLUDE,
+        orderBy,
+      });
+    });
+  }
+
+  private async validateRelations(
+    tx: TenantTransactionClient,
+    tenantId: string,
+    data: UpdateActivityDto,
+  ): Promise<void> {
+    if (data.ownerId) {
+      await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
+    }
+    if (data.accountId) {
+      const account = await tx.account.findFirst({
+        where: { id: data.accountId, tenantId },
+        select: { id: true },
+      });
+      if (!account) {
+        throw new NotFoundException('Account not found in this workspace');
+      }
+    }
+    if (data.contactId) {
+      const contact = await tx.contact.findFirst({
+        where: { id: data.contactId, tenantId },
+        select: { id: true },
+      });
+      if (!contact) {
+        throw new NotFoundException('Contact not found in this workspace');
+      }
+    }
+    if (data.dealId) {
+      const deal = await tx.deal.findFirst({
+        where: { id: data.dealId, tenantId },
+        select: { id: true },
+      });
+      if (!deal) {
+        throw new NotFoundException('Deal not found in this workspace');
+      }
+    }
+  }
+
+  private async ensureOwnerInTenant(
+    tx: TenantTransactionClient,
+    tenantId: string,
+    ownerId: string,
+  ): Promise<void> {
+    const member = await tx.tenantMember.findFirst({
+      where: { tenantId, userId: ownerId },
+      select: { id: true },
+    });
+    if (!member) {
+      throw new NotFoundException('Owner not found in this workspace');
+    }
+  }
+
+  private buildBulkWhereClause(
+    tenantId: string,
+    moduleType: ActivityModuleType,
+    target: ResolvedBulkTarget,
+  ): Prisma.ActivityWhereInput {
+    if (target.ids) {
+      return { tenantId, type: moduleType, id: { in: target.ids } };
+    }
+    return this.buildWhereClause(
+      tenantId,
+      moduleType,
+      target.filters ?? {},
+    );
+  }
+
+  private buildWhereClause(
+    tenantId: string,
+    moduleType: ActivityModuleType,
+    filters: ActivityFilterParams,
+  ): Prisma.ActivityWhereInput {
+    const where: Prisma.ActivityWhereInput = {
+      tenantId,
+      type: moduleType,
+    };
+
+    if (filters.search) {
+      const q = filters.search;
+      where.OR = [
+        { subject: { contains: q, mode: 'insensitive' } },
+        { body: { contains: q, mode: 'insensitive' } },
+        { location: { contains: q, mode: 'insensitive' } },
+        { callResult: { contains: q, mode: 'insensitive' } },
+        { account: { is: { name: { contains: q, mode: 'insensitive' } } } },
+        {
+          contact: {
+            is: { firstName: { contains: q, mode: 'insensitive' } },
+          },
+        },
+        {
+          contact: {
+            is: { lastName: { contains: q, mode: 'insensitive' } },
+          },
+        },
+        { deal: { is: { title: { contains: q, mode: 'insensitive' } } } },
+      ];
+    }
+
+    if (filters.status?.length) {
+      where.status = { in: filters.status };
+    }
+    if (filters.priority?.length) {
+      where.priority = { in: filters.priority };
+    }
+    if (filters.ownerId) {
+      where.ownerId = filters.ownerId;
+    }
+    if (filters.accountId) {
+      where.accountId = filters.accountId;
+    }
+    if (filters.contactId) {
+      where.contactId = filters.contactId;
+    }
+    if (filters.dealId) {
+      where.dealId = filters.dealId;
+    }
+    if (filters.dueFrom !== undefined || filters.dueTo !== undefined) {
+      where.dueAt = {
+        ...(filters.dueFrom !== undefined ? { gte: filters.dueFrom } : {}),
+        ...(filters.dueTo !== undefined ? { lte: filters.dueTo } : {}),
+      };
+    }
+    if (filters.startFrom !== undefined || filters.startTo !== undefined) {
+      where.startAt = {
+        ...(filters.startFrom !== undefined
+          ? { gte: filters.startFrom }
+          : {}),
+        ...(filters.startTo !== undefined ? { lte: filters.startTo } : {}),
+      };
+    }
+
+    return where;
+  }
+
+  private buildOrderBy(
+    sortBy: ActivitySortField,
+    sortOrder: SortOrder,
+  ): Prisma.ActivityOrderByWithRelationInput[] {
+    return [{ [sortBy]: sortOrder }, { id: 'asc' }];
+  }
+
+  private mapWriteData(input: Partial<CreateActivityDto>) {
+    return {
+      ...(input.accountId !== undefined ? { accountId: input.accountId } : {}),
+      ...(input.contactId !== undefined ? { contactId: input.contactId } : {}),
+      ...(input.dealId !== undefined ? { dealId: input.dealId } : {}),
+      ...(input.ownerId !== undefined ? { ownerId: input.ownerId } : {}),
+      ...(input.subject !== undefined ? { subject: input.subject } : {}),
+      ...(input.body !== undefined ? { body: input.body } : {}),
+      ...(input.priority !== undefined ? { priority: input.priority } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+      ...(input.location !== undefined ? { location: input.location } : {}),
+      ...(input.dueAt !== undefined
+        ? { dueAt: input.dueAt ? new Date(input.dueAt) : null }
+        : {}),
+      ...(input.startAt !== undefined
+        ? { startAt: input.startAt ? new Date(input.startAt) : null }
+        : {}),
+      ...(input.endAt !== undefined
+        ? { endAt: input.endAt ? new Date(input.endAt) : null }
+        : {}),
+      ...(input.durationMinutes !== undefined
+        ? { durationMinutes: input.durationMinutes }
+        : {}),
+      ...(input.callDirection !== undefined
+        ? { callDirection: input.callDirection }
+        : {}),
+      ...(input.callResult !== undefined
+        ? { callResult: input.callResult }
+        : {}),
+      ...(input.completedAt !== undefined
+        ? {
+            completedAt: input.completedAt
+              ? new Date(input.completedAt)
+              : null,
+          }
+        : {}),
+    };
   }
 }

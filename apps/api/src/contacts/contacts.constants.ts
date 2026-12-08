@@ -36,7 +36,7 @@ export const CONTACT_EXPORT_COLUMN_KEYS = [
   'ownerName',
   'firstName',
   'lastName',
-  'companyName',
+  'accountName',
   'title',
   'department',
   'email',

@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
+import type { MemberRole, MemberStatus } from '../generated/prisma/client.js';
+import type { Permission } from '../rbac/permissions.constants.js';
 
 export interface ActiveTenant {
   tenantId: string;
@@ -7,8 +9,24 @@ export interface ActiveTenant {
   name: string;
 }
 
+export interface ActiveActor {
+  userId: string;
+  memberId: string;
+  email: string;
+  name: string;
+  preferredLocale: string | null;
+  baseRole: MemberRole;
+  status: MemberStatus;
+  organizationRoleId: string | null;
+  roleName: string;
+  roleSlug: string;
+  isSystemRole: boolean;
+  permissions: readonly Permission[];
+}
+
 interface TenantStore {
   tenant?: ActiveTenant;
+  actor?: ActiveActor;
 }
 
 @Injectable()
@@ -42,5 +60,26 @@ export class TenantContextService {
       throw new UnauthorizedException('Tenant context is not initialized');
     }
     return tenant;
+  }
+
+  setActor(actor: ActiveActor): void {
+    const store = this.storage.getStore();
+    if (store) {
+      store.actor = actor;
+      return;
+    }
+    this.storage.enterWith({ actor });
+  }
+
+  getActor(): ActiveActor | undefined {
+    return this.storage.getStore()?.actor;
+  }
+
+  getActorOrThrow(): ActiveActor {
+    const actor = this.getActor();
+    if (!actor) {
+      throw new UnauthorizedException('Actor context is not initialized');
+    }
+    return actor;
   }
 }

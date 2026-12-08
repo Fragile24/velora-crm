@@ -2,7 +2,7 @@ import type { DealStage } from '../../generated/prisma/client.js';
 
 export interface CreateDealDto {
   ownerId?: string | null;
-  companyId?: string | null;
+  accountId?: string | null;
   contactId?: string | null;
   title: string;
   valueCents?: number;

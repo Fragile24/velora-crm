@@ -6,12 +6,16 @@ import {
 import { APP_GUARD } from '@nestjs/core';
 import { createObserveModule } from '@nestjs/observe';
 import { ActivitiesModule } from './activities/activities.module.js';
-import { CompaniesModule } from './companies/companies.module.js';
+import { AccountsModule } from './accounts/accounts.module.js';
+import { CampaignsModule } from './campaigns/campaigns.module.js';
 import { ContactsModule } from './contacts/contacts.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { DealsModule } from './deals/deals.module.js';
 import { HealthModule } from './health/health.module.js';
 import { LeadsModule } from './leads/leads.module.js';
+import { OrganizationModule } from './organization/organization.module.js';
+import { PermissionsGuard } from './rbac/permissions.guard.js';
+import { RbacModule } from './rbac/rbac.module.js';
 import { TenancyModule } from './tenancy/tenancy.module.js';
 import { TenantContextMiddleware } from './tenancy/tenant-context.middleware.js';
 import { TenantGuard } from './tenancy/tenant.guard.js';
@@ -28,18 +32,25 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
     DatabaseModule,
     TenancyModule,
+    RbacModule,
     HealthModule,
     TenantsModule,
+    OrganizationModule,
     LeadsModule,
-    CompaniesModule,
+    AccountsModule,
     ContactsModule,
     DealsModule,
     ActivitiesModule,
+    CampaignsModule,
   ],
   providers: [
     {
       provide: APP_GUARD,
       useExisting: TenantGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useExisting: PermissionsGuard,
     },
   ],
 })

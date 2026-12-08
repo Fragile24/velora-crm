@@ -12,6 +12,8 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { PERMISSIONS } from '../rbac/permissions.constants.js';
+import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
 import { DealsService } from './deals.service.js';
 import type {
   ExportDealsDto,
@@ -28,17 +30,20 @@ export class DealsController {
   constructor(private readonly dealsService: DealsService) {}
 
   @Get()
+  @RequirePermissions(PERMISSIONS.DEALS_READ)
   findAll(@Query() query: Record<string, string | string[] | undefined>) {
     return this.dealsService.findAll(query);
   }
 
   @Patch('mass-update')
+  @RequirePermissions(PERMISSIONS.DEALS_BULK)
   massUpdate(@Body() body: MassUpdateDealsDto) {
     return this.dealsService.massUpdate(body);
   }
 
   @Post('mass-delete')
   @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.DEALS_DELETE, PERMISSIONS.DEALS_BULK)
   massDelete(@Body() body: MassDeleteDealsDto) {
     return this.dealsService.massDelete(body);
   }
@@ -46,6 +51,7 @@ export class DealsController {
   @Post('export')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
+  @RequirePermissions(PERMISSIONS.DEALS_EXPORT)
   async exportDeals(
     @Body() body: ExportDealsDto,
     @Res({ passthrough: true }) res: Response,
@@ -58,21 +64,25 @@ export class DealsController {
   }
 
   @Get(':id')
+  @RequirePermissions(PERMISSIONS.DEALS_READ)
   findOne(@Param('id') id: string) {
     return this.dealsService.findOne(id);
   }
 
   @Post()
+  @RequirePermissions(PERMISSIONS.DEALS_CREATE)
   create(@Body() body: CreateDealDto) {
     return this.dealsService.create(body);
   }
 
   @Patch(':id')
+  @RequirePermissions(PERMISSIONS.DEALS_UPDATE)
   update(@Param('id') id: string, @Body() body: UpdateDealDto) {
     return this.dealsService.update(id, body);
   }
 
   @Delete(':id')
+  @RequirePermissions(PERMISSIONS.DEALS_DELETE)
   remove(@Param('id') id: string) {
     return this.dealsService.remove(id);
   }

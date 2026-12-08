@@ -2,7 +2,7 @@ import type { ContactStatus } from '../../generated/prisma/client.js';
 
 export interface CreateContactDto {
   ownerId?: string | null;
-  companyId?: string | null;
+  accountId?: string | null;
   firstName: string;
   lastName: string;
   email: string;

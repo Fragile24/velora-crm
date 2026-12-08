@@ -107,7 +107,7 @@ export function DealsPrintView() {
           <thead>
             <tr className="border-b border-slate-300 bg-slate-100 text-slate-700">
               <th className="p-2 font-semibold">Deal Title</th>
-              <th className="p-2 font-semibold">Company</th>
+              <th className="p-2 font-semibold">Account</th>
               <th className="p-2 font-semibold">Contact</th>
               <th className="p-2 font-semibold">Stage</th>
               <th className="p-2 text-right font-semibold">Value</th>
@@ -119,7 +119,7 @@ export function DealsPrintView() {
             {deals.map((deal) => (
               <tr key={deal.id} className="border-b border-slate-200">
                 <td className="p-2 font-medium text-slate-900">{deal.title}</td>
-                <td className="p-2">{deal.companyName ?? "—"}</td>
+                <td className="p-2">{deal.accountName ?? "—"}</td>
                 <td className="p-2">{deal.contactName ?? "—"}</td>
                 <td className="p-2">{getStageLabel(deal.stage)}</td>
                 <td className="p-2 text-right font-mono">

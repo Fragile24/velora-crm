@@ -1,5 +1,5 @@
 import type {
-  Company,
+  Account,
   Contact,
   Deal,
   DealStage,
@@ -12,7 +12,7 @@ export interface DealOwnerDto {
   email: string;
 }
 
-export interface DealCompanyDto {
+export interface DealAccountDto {
   id: string;
   name: string;
 }
@@ -31,9 +31,9 @@ export interface DealResponseDto {
   tenantId: string;
   ownerId: string | null;
   owner: DealOwnerDto | null;
-  companyId: string | null;
-  company: DealCompanyDto | null;
-  companyName: string | null;
+  accountId: string | null;
+  account: DealAccountDto | null;
+  accountName: string | null;
   contactId: string | null;
   contact: DealContactDto | null;
   contactName: string | null;
@@ -50,7 +50,7 @@ export interface DealResponseDto {
 
 export type DealWithRelations = Deal & {
   owner?: Pick<User, 'id' | 'name' | 'email'> | null;
-  company?: Pick<Company, 'id' | 'name'> | null;
+  account?: Pick<Account, 'id' | 'name'> | null;
   contact?: Pick<
     Contact,
     'id' | 'firstName' | 'lastName' | 'email' | 'title'
@@ -71,11 +71,11 @@ export function toDealResponse(deal: DealWithRelations): DealResponseDto {
     owner: deal.owner
       ? { id: deal.owner.id, name: deal.owner.name, email: deal.owner.email }
       : null,
-    companyId: deal.companyId,
-    company: deal.company
-      ? { id: deal.company.id, name: deal.company.name }
+    accountId: deal.accountId,
+    account: deal.account
+      ? { id: deal.account.id, name: deal.account.name }
       : null,
-    companyName: deal.company?.name ?? null,
+    accountName: deal.account?.name ?? null,
     contactId: deal.contactId,
     contact: deal.contact
       ? {

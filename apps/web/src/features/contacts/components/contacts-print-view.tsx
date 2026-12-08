@@ -108,7 +108,7 @@ export function ContactsPrintView() {
           <thead>
             <tr className="border-b border-slate-300 bg-slate-100 text-slate-700">
               <th className="p-2 font-semibold">Contact Name</th>
-              <th className="p-2 font-semibold">Company</th>
+              <th className="p-2 font-semibold">Account</th>
               <th className="p-2 font-semibold">Title</th>
               <th className="p-2 font-semibold">Department</th>
               <th className="p-2 font-semibold">Email</th>
@@ -124,7 +124,7 @@ export function ContactsPrintView() {
                 <td className="p-2 font-medium text-slate-900">
                   {contact.fullName}
                 </td>
-                <td className="p-2">{contact.companyName ?? "—"}</td>
+                <td className="p-2">{contact.accountName ?? "—"}</td>
                 <td className="p-2">{contact.title ?? "—"}</td>
                 <td className="p-2">{contact.department ?? "—"}</td>
                 <td className="p-2">{contact.email ?? "—"}</td>

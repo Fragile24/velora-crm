@@ -117,7 +117,7 @@ export function DealDetailView({ dealId }: { dealId: string }) {
             </span>
           </div>
           <p className="text-sm text-slate-600">
-            {[deal.companyName, deal.contactName].filter(Boolean).join(" · ")}
+            {[deal.accountName, deal.contactName].filter(Boolean).join(" · ")}
           </p>
         </div>
 
@@ -157,7 +157,7 @@ export function DealDetailView({ dealId }: { dealId: string }) {
               value={deal.owner?.name ?? "Unassigned"}
             />
             <DetailItem label="Deal Title" value={deal.title} />
-            <DetailItem label="Company" value={deal.companyName} />
+            <DetailItem label="Account" value={deal.accountName} />
             <DetailItem label="Contact" value={deal.contactName} />
             <DetailItem label="Stage" value={getStageLabel(deal.stage)} />
             <DetailItem

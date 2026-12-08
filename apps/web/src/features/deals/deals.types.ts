@@ -14,7 +14,7 @@ export interface DealOwner {
   email: string;
 }
 
-export interface DealCompany {
+export interface DealAccount {
   id: string;
   name: string;
 }
@@ -33,9 +33,9 @@ export interface DealRecord {
   tenantId: string;
   ownerId: string | null;
   owner: DealOwner | null;
-  companyId: string | null;
-  company: DealCompany | null;
-  companyName: string | null;
+  accountId: string | null;
+  account: DealAccount | null;
+  accountName: string | null;
   contactId: string | null;
   contact: DealContact | null;
   contactName: string | null;
@@ -52,7 +52,7 @@ export interface DealRecord {
 
 export interface DealFormValues {
   ownerId: string;
-  companyId: string;
+  accountId: string;
   contactId: string;
   title: string;
   value: number | null;
@@ -66,7 +66,7 @@ export interface DealFilters {
   search: string;
   stage: DealStage[];
   ownerId: string;
-  companyId: string;
+  accountId: string;
   minValue: string;
   maxValue: string;
   expectedCloseFrom: string;
@@ -103,7 +103,7 @@ export type MassUpdateField =
   | "expectedCloseAt"
   | "currency";
 
-export interface CompanyOption {
+export interface AccountOption {
   id: string;
   name: string;
 }
@@ -111,7 +111,7 @@ export interface CompanyOption {
 export interface ContactOption {
   id: string;
   fullName: string;
-  companyId: string | null;
-  companyName: string | null;
+  accountId: string | null;
+  accountName: string | null;
   email: string;
 }

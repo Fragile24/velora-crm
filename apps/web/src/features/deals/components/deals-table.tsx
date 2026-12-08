@@ -73,11 +73,11 @@ export function DealsTable({
         ),
       },
       {
-        key: "company",
-        header: "Company",
+        key: "account",
+        header: "Account",
         renderCell: (deal) => (
           <span className="whitespace-nowrap text-slate-700">
-            {deal.companyName ?? "—"}
+            {deal.accountName ?? "—"}
           </span>
         ),
       },
@@ -162,7 +162,7 @@ export function DealsTable({
       sortBy={sortBy}
       sortOrder={sortOrder}
       onSortChange={onSortChange}
-      getRowLabel={(deal) => `${deal.title} (${deal.companyName ?? "No company"})`}
+      getRowLabel={(deal) => `${deal.title} (${deal.accountName ?? "No account"})`}
       loading={loading}
       renderRowActions={(deal) => (
         <Menu>

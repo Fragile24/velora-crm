@@ -12,6 +12,8 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { PERMISSIONS } from '../rbac/permissions.constants.js';
+import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
 import type { CreateLeadDto, UpdateLeadDto } from './dto/create-lead.dto.js';
 import type {
   ExportLeadsDto,
@@ -26,23 +28,27 @@ export class LeadsController {
   constructor(private readonly leadsService: LeadsService) {}
 
   @Get()
+  @RequirePermissions(PERMISSIONS.LEADS_READ)
   findAll(@Query() query: Record<string, string | string[] | undefined>) {
     return this.leadsService.findAll(query);
   }
 
   @Patch('mass-update')
+  @RequirePermissions(PERMISSIONS.LEADS_BULK)
   massUpdate(@Body() body: MassUpdateLeadsDto) {
     return this.leadsService.massUpdate(body);
   }
 
   @Post('mass-delete')
   @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.LEADS_DELETE, PERMISSIONS.LEADS_BULK)
   massDelete(@Body() body: MassDeleteLeadsDto) {
     return this.leadsService.massDelete(body);
   }
 
   @Post('mass-email')
   @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.LEADS_BULK)
   massEmail(@Body() body: MassEmailLeadsDto) {
     return this.leadsService.massEmail(body);
   }
@@ -50,6 +56,7 @@ export class LeadsController {
   @Post('export')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
+  @RequirePermissions(PERMISSIONS.LEADS_EXPORT)
   async exportLeads(
     @Body() body: ExportLeadsDto,
     @Res({ passthrough: true }) res: Response,
@@ -62,21 +69,25 @@ export class LeadsController {
   }
 
   @Get(':id')
+  @RequirePermissions(PERMISSIONS.LEADS_READ)
   findOne(@Param('id') id: string) {
     return this.leadsService.findOne(id);
   }
 
   @Post()
+  @RequirePermissions(PERMISSIONS.LEADS_CREATE)
   create(@Body() body: CreateLeadDto) {
     return this.leadsService.create(body);
   }
 
   @Patch(':id')
+  @RequirePermissions(PERMISSIONS.LEADS_UPDATE)
   update(@Param('id') id: string, @Body() body: UpdateLeadDto) {
     return this.leadsService.update(id, body);
   }
 
   @Delete(':id')
+  @RequirePermissions(PERMISSIONS.LEADS_DELETE)
   remove(@Param('id') id: string) {
     return this.leadsService.remove(id);
   }

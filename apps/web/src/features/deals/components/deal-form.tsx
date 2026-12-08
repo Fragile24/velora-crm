@@ -7,13 +7,13 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTenant } from "@/lib/tenant-context";
 import {
   createDeal,
-  listCompanyOptions,
+  listAccountOptions,
   listContactOptions,
   updateDeal,
 } from "../deals.api";
 import { dealToFormValues, EMPTY_DEAL_FORM } from "../deals.constants";
 import type {
-  CompanyOption,
+  AccountOption,
   ContactOption,
   DealFormValues,
   DealRecord,
@@ -40,8 +40,8 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
       ? dealToFormValues(initialDeal)
       : { ...EMPTY_DEAL_FORM, ownerId: defaultOwnerId },
   );
-  const [companyOptions, setCompanyOptions] = useState<CompanyOption[]>(() =>
-    initialDeal?.company ? [initialDeal.company] : [],
+  const [accountOptions, setAccountOptions] = useState<AccountOption[]>(() =>
+    initialDeal?.account ? [initialDeal.account] : [],
   );
   const [contactOptions, setContactOptions] = useState<ContactOption[]>(() =>
     initialDeal?.contact
@@ -49,8 +49,8 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
           {
             id: initialDeal.contact.id,
             fullName: initialDeal.contact.fullName,
-            companyId: initialDeal.companyId,
-            companyName: initialDeal.companyName,
+            accountId: initialDeal.accountId,
+            accountName: initialDeal.accountName,
             email: initialDeal.contact.email,
           },
         ]
@@ -62,16 +62,16 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([
-      listCompanyOptions(tenantSlug, controller.signal),
+      listAccountOptions(tenantSlug, controller.signal),
       listContactOptions(tenantSlug, controller.signal),
     ])
-      .then(([companies, contacts]) => {
-        setCompanyOptions((current) => {
+      .then(([accounts, contacts]) => {
+        setAccountOptions((current) => {
           const merged = new Map(
-            companies.map((company) => [company.id, company] as const),
+            accounts.map((account) => [account.id, account] as const),
           );
-          for (const company of current) {
-            if (!merged.has(company.id)) merged.set(company.id, company);
+          for (const account of current) {
+            if (!merged.has(account.id)) merged.set(account.id, account);
           }
           return [...merged.values()];
         });
@@ -86,7 +86,7 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
         });
       })
       .catch(() => {
-        // Keep the form usable when the company/contact directories are offline.
+        // Keep the form usable when the account/contact directories are offline.
       });
     return () => controller.abort();
   }, [tenantSlug]);
@@ -228,7 +228,7 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
         <DealInfoSection
           values={values}
           members={members}
-          companyOptions={companyOptions}
+          accountOptions={accountOptions}
           contactOptions={contactOptions}
           onChange={handleFieldChange}
           titleRef={titleRef}

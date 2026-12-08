@@ -30,7 +30,7 @@ import { useTenant } from "@/lib/tenant-context";
 import {
   buildDealSearchParams,
   deleteDeal,
-  listCompanyOptions,
+  listAccountOptions,
   listDeals,
   massDeleteDeals,
   serializeDealFilters,
@@ -38,7 +38,7 @@ import {
 import { countActiveFilters, EMPTY_DEAL_FILTERS } from "../deals.constants";
 import type {
   BulkDealTarget,
-  CompanyOption,
+  AccountOption,
   DealFilters,
   DealQueryState,
   DealRecord,
@@ -62,7 +62,7 @@ export function DealsWorkspace() {
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
-  const [companyOptions, setCompanyOptions] = useState<CompanyOption[]>([]);
+  const [accountOptions, setAccountOptions] = useState<AccountOption[]>([]);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectAllMatching, setSelectAllMatching] = useState(false);
@@ -83,10 +83,10 @@ export function DealsWorkspace() {
 
   useEffect(() => {
     const controller = new AbortController();
-    listCompanyOptions(tenantSlug, controller.signal)
-      .then(setCompanyOptions)
+    listAccountOptions(tenantSlug, controller.signal)
+      .then(setAccountOptions)
       .catch(() => {
-        // Keep the deals workspace usable if the company directory is offline.
+        // Keep the deals workspace usable if the account directory is offline.
       });
     return () => controller.abort();
   }, [tenantSlug]);
@@ -379,7 +379,7 @@ export function DealsWorkspace() {
           <DealsFilterPanel
             filters={filters}
             members={members}
-            companyOptions={companyOptions}
+            accountOptions={accountOptions}
             onChange={handleFiltersChange}
             onReset={handleResetFilters}
           />

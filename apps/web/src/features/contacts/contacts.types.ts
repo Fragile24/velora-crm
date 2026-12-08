@@ -8,7 +8,7 @@ export interface ContactOwner {
   email: string;
 }
 
-export interface ContactCompany {
+export interface ContactAccount {
   id: string;
   name: string;
 }
@@ -18,9 +18,9 @@ export interface ContactRecord {
   tenantId: string;
   ownerId: string | null;
   owner: ContactOwner | null;
-  companyId: string | null;
-  company: ContactCompany | null;
-  companyName: string | null;
+  accountId: string | null;
+  account: ContactAccount | null;
+  accountName: string | null;
   firstName: string;
   lastName: string;
   fullName: string;
@@ -50,7 +50,7 @@ export interface ContactRecord {
 
 export interface ContactFormValues {
   ownerId: string;
-  companyId: string;
+  accountId: string;
   firstName: string;
   lastName: string;
   email: string;
@@ -127,7 +127,7 @@ export interface MassEmailResponse {
   sentAt: string;
 }
 
-export interface CompanyOption {
+export interface AccountOption {
   id: string;
   name: string;
 }
