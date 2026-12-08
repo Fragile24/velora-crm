@@ -5,6 +5,18 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    rules: {
+      "max-lines": [
+        "error",
+        { max: 1000, skipBlankLines: false, skipComments: false },
+      ],
+      "max-lines-per-function": [
+        "error",
+        { max: 1000, skipBlankLines: false, skipComments: false },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

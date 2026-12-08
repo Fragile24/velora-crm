@@ -1,6 +1,6 @@
 # Velora CRM
 
-Multi-tenant CRM monorepo built with **Next.js** (React 19, Tailwind CSS, `ui-sdk`), **NestJS**, **Prisma**, and **PostgreSQL Row-Level Security (RLS)**.
+Multi-tenant CRM monorepo built with **Next.js** (React 19, Tailwind CSS, `ui-sdk`), **NestJS**, **Prisma**, **PostgreSQL Row-Level Security (RLS)**, and **Bun**.
 
 ## Project Structure
 
@@ -24,6 +24,7 @@ velora-crm/
 ├── docker/
 │   └── postgres/init/                  # Creates non-superuser `velora_app` role for RLS
 ├── docker-compose.yml
+├── bun.lock
 └── package.json
 ```
 
@@ -35,12 +36,16 @@ Every tenant-scoped table (`tenant_members`, `companies`, `contacts`, `deals`, `
 - **Migration Role (`DIRECT_DATABASE_URL`):** connects as `postgres` (table owner) to apply Prisma migrations and RLS policies.
 - **Per-Request Scoping:** `TenantContextMiddleware` initializes an `AsyncLocalStorage` store, `TenantGuard` resolves and validates `x-tenant-id` or `x-tenant-slug` headers, and `TenantDbService.withTenant()` runs `SELECT set_config('app.current_tenant_id', $1, true)` inside each transaction (pool-safe `SET LOCAL`).
 
-## Quick Start
+## Linting & Code Limits
+
+Both `apps/api` (`oxlint`) and `apps/web` (`eslint`) enforce a **1,000-line maximum** per file and per function/component (`max-lines` and `max-lines-per-function`).
+
+## Quick Start (Bun)
 
 ### 1. Install dependencies
 
 ```bash
-npm run install:all
+bun install
 ```
 
 ### 2. Configure environment variables
@@ -53,18 +58,28 @@ cp apps/web/.env.example apps/web/.env.local
 ### 3. Start PostgreSQL & apply migrations
 
 ```bash
-npm run db:up
-npm run db:generate
-npm run db:migrate
+bun run db:up
+bun run db:generate
+bun run db:migrate
 ```
 
 ### 4. Run both apps in development
 
 ```bash
-npm run dev
+bun run dev
 ```
 
-### 5. Create a workspace and call tenant-scoped endpoints
+### 5. Useful Commands
+
+```bash
+bun run lint        # Lint backend (oxlint) and frontend (eslint)
+bun run build       # Generate Prisma client and build API + web
+bun run test        # Run backend unit tests
+bun run test:e2e    # Run backend e2e tests
+bun run typecheck   # Typecheck Next.js frontend
+```
+
+### 6. Create a workspace and call tenant-scoped endpoints
 
 ```bash
 # 1. Create a tenant workspace (public endpoint)
