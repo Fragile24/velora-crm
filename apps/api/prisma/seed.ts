@@ -2,6 +2,8 @@ import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import {
+  ContactStatus,
+  DealStage,
   LeadRating,
   LeadSource,
   LeadStatus,
@@ -290,6 +292,81 @@ const RATING_CYCLE = [
   LeadRating.ACQUIRED,
 ];
 
+const CONTACT_DEPARTMENTS = [
+  'Sales',
+  'Operations',
+  'Marketing',
+  'Engineering',
+  'Finance',
+  'Customer Support',
+];
+
+const CONTACT_STATUS_CYCLE = [
+  ContactStatus.ACTIVE,
+  ContactStatus.LEAD,
+  ContactStatus.ACTIVE,
+  ContactStatus.INACTIVE,
+];
+
+const DEAL_STAGE_CYCLE = [
+  DealStage.LEAD,
+  DealStage.QUALIFIED,
+  DealStage.PROPOSAL,
+  DealStage.NEGOTIATION,
+  DealStage.WON,
+  DealStage.LOST,
+];
+
+const DEAL_TITLE_CYCLE = [
+  'Platform rollout',
+  'Annual renewal',
+  'Expansion package',
+  'Security review',
+  'Multi-site deployment',
+  'Pilot program',
+];
+
+const DEAL_DESCRIPTION_CYCLE = [
+  'Multi-team rollout with onboarding support and quarterly business reviews.',
+  'Renewal of the current workspace with an upgraded enterprise plan.',
+  'Additional seats and modules for a growing regional team.',
+  'Security and compliance review ahead of procurement sign-off.',
+  'Deployment across multiple offices with data migration included.',
+  'Time-boxed pilot focused on pipeline reporting and automation.',
+];
+
+interface SeedLeadRow {
+  tenantId: string;
+  ownerId: string;
+  firstName?: string | null;
+  lastName: string;
+  company: string;
+  title?: string | null;
+  email?: string | null;
+  secondaryEmail?: string | null;
+  phone?: string | null;
+  mobile?: string | null;
+  fax?: string | null;
+  website?: string | null;
+  leadSource?: LeadSource;
+  leadStatus?: LeadStatus;
+  industry?: string | null;
+  noOfEmployees?: number | null;
+  annualRevenue?: string | null;
+  rating?: LeadRating | null;
+  emailOptOut?: boolean;
+  skypeId?: string | null;
+  twitter?: string | null;
+  country?: string | null;
+  building?: string | null;
+  street?: string | null;
+  city?: string | null;
+  state?: string | null;
+  zipCode?: string | null;
+  coordinates?: string | null;
+  description?: string | null;
+}
+
 async function main() {
   const tenant = await prisma.tenant.upsert({
     where: { slug: 'velora' },
@@ -328,13 +405,7 @@ async function main() {
       });
     }
 
-    const existingCount = await tx.lead.count({ where: { tenantId: tenant.id } });
-    if (existingCount > 0) {
-      console.log(`Tenant "velora" already has ${existingCount} leads — skipping lead seed.`);
-      return;
-    }
-
-    const rows = [
+    const rows: SeedLeadRow[] = [
       ...SAMPLE_LEADS.map((lead, idx) => ({
         ...lead,
         tenantId: tenant.id,
@@ -370,6 +441,122 @@ async function main() {
         };
       }),
     ];
+
+    const existingContactCount = await tx.contact.count({
+      where: { tenantId: tenant.id },
+    });
+
+    if (existingContactCount === 0) {
+      const companyIds = new Map<string, string>();
+
+      for (const row of rows) {
+        if (companyIds.has(row.company)) continue;
+        const domain =
+          row.website?.replace(/^https?:\/\//, '').replace(/\/.*$/, '') ||
+          `${row.company.toLowerCase().replace(/[^a-z0-9]+/g, '')}.example.com`;
+        const company = await tx.company.upsert({
+          where: { tenantId_domain: { tenantId: tenant.id, domain } },
+          update: {
+            name: row.company,
+            industry: row.industry,
+            website: row.website,
+          },
+          create: {
+            tenantId: tenant.id,
+            name: row.company,
+            domain,
+            industry: row.industry,
+            website: row.website,
+          },
+        });
+        companyIds.set(row.company, company.id);
+      }
+
+      await tx.contact.createMany({
+        data: rows.map((row, idx) => ({
+          tenantId: tenant.id,
+          ownerId: row.ownerId,
+          companyId: companyIds.get(row.company) ?? null,
+          firstName: row.firstName ?? 'Unknown',
+          lastName: row.lastName,
+          email: row.email ?? `contact.${idx}@example.com`,
+          secondaryEmail: row.secondaryEmail ?? null,
+          phone: row.phone ?? null,
+          mobile: row.mobile ?? null,
+          fax: row.fax ?? null,
+          website: row.website ?? null,
+          title: row.title ?? null,
+          department: CONTACT_DEPARTMENTS[idx % CONTACT_DEPARTMENTS.length],
+          status: CONTACT_STATUS_CYCLE[idx % CONTACT_STATUS_CYCLE.length],
+          emailOptOut: row.emailOptOut ?? false,
+          skypeId: row.skypeId ?? null,
+          twitter: row.twitter ?? null,
+          country: row.country ?? null,
+          building: row.building ?? null,
+          street: row.street ?? null,
+          city: row.city ?? null,
+          state: row.state ?? null,
+          zipCode: row.zipCode ?? null,
+          coordinates: row.coordinates ?? null,
+          description: row.description ?? null,
+        })),
+      });
+      console.log(
+        `Seeded tenant "velora" with ${rows.length} contacts and their companies.`,
+      );
+    } else {
+      console.log(
+        `Tenant "velora" already has ${existingContactCount} contacts — skipping contact seed.`,
+      );
+    }
+
+    const existingDealCount = await tx.deal.count({
+      where: { tenantId: tenant.id },
+    });
+
+    if (existingDealCount === 0) {
+      const dealContacts = await tx.contact.findMany({
+        where: { tenantId: tenant.id },
+        include: { company: { select: { name: true } } },
+        orderBy: { createdAt: 'asc' },
+        take: 24,
+      });
+
+      await tx.deal.createMany({
+        data: dealContacts.map((contact, idx) => ({
+          tenantId: tenant.id,
+          ownerId: contact.ownerId,
+          companyId: contact.companyId,
+          contactId: contact.id,
+          title: `${contact.company?.name ?? contact.lastName} — ${
+            DEAL_TITLE_CYCLE[idx % DEAL_TITLE_CYCLE.length]
+          }`,
+          valueCents: 2_500_000 + idx * 1_250_000,
+          currency: 'USD',
+          stage: DEAL_STAGE_CYCLE[idx % DEAL_STAGE_CYCLE.length],
+          expectedCloseAt: new Date(Date.UTC(2027, idx % 12, 15)),
+          description:
+            DEAL_DESCRIPTION_CYCLE[idx % DEAL_DESCRIPTION_CYCLE.length],
+        })),
+      });
+      console.log(
+        `Seeded tenant "velora" with ${dealContacts.length} deals.`,
+      );
+    } else {
+      console.log(
+        `Tenant "velora" already has ${existingDealCount} deals — skipping deal seed.`,
+      );
+    }
+
+    const existingLeadCount = await tx.lead.count({
+      where: { tenantId: tenant.id },
+    });
+    if (existingLeadCount > 0) {
+      console.log(
+        `Tenant "velora" already has ${existingLeadCount} leads — skipping lead seed.`,
+      );
+      return;
+    }
 
     await tx.lead.createMany({ data: rows });
     console.log(`Seeded tenant "velora" (${tenant.id}) with ${owners.length} members and ${rows.length} leads.`);

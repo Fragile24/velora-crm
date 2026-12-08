@@ -226,27 +226,46 @@ model Company {
 }
 
 model Contact {
-  id         String        @id @default(cuid())
-  tenantId   String        @map("tenant_id")
-  companyId  String?       @map("company_id")
-  ownerId    String?       @map("owner_id")
-  firstName  String        @map("first_name")
-  lastName   String        @map("last_name")
-  email      String
-  phone      String?
-  title      String?
-  status     ContactStatus @default(LEAD)
-  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  company    Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
-  owner      User?         @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  deals      Deal[]
-  activities Activity[]
-  createdAt  DateTime      @default(now()) @map("created_at")
-  updatedAt  DateTime      @updatedAt @map("updated_at")
+  id             String        @id @default(cuid())
+  tenantId       String        @map("tenant_id")
+  companyId      String?       @map("company_id")
+  ownerId        String?       @map("owner_id")
+  firstName      String        @map("first_name")
+  lastName       String        @map("last_name")
+  email          String
+  secondaryEmail String?       @map("secondary_email")
+  phone          String?
+  mobile         String?
+  fax            String?
+  website        String?
+  title          String?
+  department     String?
+  status         ContactStatus @default(LEAD)
+  emailOptOut    Boolean       @default(false) @map("email_opt_out")
+  skypeId        String?       @map("skype_id")
+  twitter        String?
+  country        String?
+  building       String?
+  street         String?
+  city           String?
+  state          String?
+  zipCode        String?       @map("zip_code")
+  coordinates    String?
+  description    String?       @db.Text
+  tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  company        Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  owner          User?         @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  deals          Deal[]
+  activities     Activity[]
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
 
   @@unique([tenantId, email])
   @@index([tenantId, createdAt])
   @@index([tenantId, companyId])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, status])
+  @@index([tenantId, lastName])
   @@map("contacts")
 }
 
@@ -261,6 +280,7 @@ model Deal {
   currency        String     @default("USD")
   stage           DealStage  @default(LEAD)
   expectedCloseAt DateTime?  @map("expected_close_at")
+  description     String?    @db.Text
   tenant          Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   company         Company?   @relation(fields: [companyId], references: [id], onDelete: SetNull)
   contact         Contact?   @relation(fields: [contactId], references: [id], onDelete: SetNull)
@@ -273,6 +293,8 @@ model Deal {
   @@index([tenantId, createdAt])
   @@index([tenantId, companyId])
   @@index([tenantId, contactId])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, expectedCloseAt])
   @@map("deals")
 }
 

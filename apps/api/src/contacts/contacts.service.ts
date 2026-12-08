@@ -3,21 +3,63 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import {
+  buildPaginatedResponse,
+  type PaginatedResponse,
+  parseSortOrder,
+} from '../common/pagination/pagination.util.js';
+import type {
+  ContactStatus,
+  Prisma,
+} from '../generated/prisma/client.js';
 import { ContactsRepository } from './contacts.repository.js';
 import {
+  CONTACT_MASS_UPDATABLE_FIELDS,
+  CONTACT_SORT_FIELDS,
+  CONTACT_STATUSES,
+  type ContactSortField,
+} from './contacts.constants.js';
+import { serializeContactsExport } from './contacts.export.js';
+import type {
+  BulkContactTargetDto,
+  ExportContactsDto,
+  MassDeleteContactsDto,
+  MassEmailContactsDto,
+  MassUpdateContactsDto,
+  ResolvedBulkTarget,
+} from './dto/contact-bulk.dto.js';
+import {
+  parseContactFilterParams,
+  parseContactListQuery,
+} from './dto/contact-query.dto.js';
+import {
   type ContactResponseDto,
+  type MassEmailResponseDto,
   toContactResponse,
 } from './dto/contact-response.dto.js';
-import type { CreateContactDto } from './dto/create-contact.dto.js';
-import type { UpdateContactDto } from './dto/update-contact.dto.js';
+import type {
+  CreateContactDto,
+  UpdateContactDto,
+} from './dto/create-contact.dto.js';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 @Injectable()
 export class ContactsService {
   constructor(private readonly contactsRepository: ContactsRepository) {}
 
-  async findAll(): Promise<ContactResponseDto[]> {
-    const contacts = await this.contactsRepository.findAll();
-    return contacts.map(toContactResponse);
+  async findAll(
+    rawQuery: Record<string, string | string[] | undefined>,
+  ): Promise<PaginatedResponse<ContactResponseDto>> {
+    const query = parseContactListQuery(rawQuery);
+    const { items, total } =
+      await this.contactsRepository.findManyPaginated(query);
+    return buildPaginatedResponse(
+      items.map(toContactResponse),
+      total,
+      query.page,
+      query.pageSize,
+    );
   }
 
   async findOne(id: string): Promise<ContactResponseDto> {
@@ -29,24 +71,10 @@ export class ContactsService {
   }
 
   async create(input: CreateContactDto): Promise<ContactResponseDto> {
-    const firstName = input.firstName?.trim();
-    const lastName = input.lastName?.trim();
-    const email = input.email?.trim().toLowerCase();
-
-    if (!firstName || !lastName || !email) {
-      throw new BadRequestException(
-        'firstName, lastName, and email are required',
-      );
-    }
-
-    const contact = await this.contactsRepository.create({
-      ...input,
-      firstName,
-      lastName,
-      email,
-      phone: input.phone?.trim(),
-      title: input.title?.trim(),
-    });
+    const normalized = this.normalizeContactPayload(input, true);
+    const contact = await this.contactsRepository.create(
+      normalized as CreateContactDto,
+    );
     return toContactResponse(contact);
   }
 
@@ -54,29 +82,216 @@ export class ContactsService {
     id: string,
     input: UpdateContactDto,
   ): Promise<ContactResponseDto> {
-    const contact = await this.contactsRepository.update(id, {
-      ...(input.firstName !== undefined
-        ? { firstName: input.firstName.trim() }
-        : {}),
-      ...(input.lastName !== undefined
-        ? { lastName: input.lastName.trim() }
-        : {}),
-      ...(input.email !== undefined
-        ? { email: input.email.trim().toLowerCase() }
-        : {}),
-      ...(input.phone !== undefined
-        ? { phone: input.phone ? input.phone.trim() : null }
-        : {}),
-      ...(input.title !== undefined
-        ? { title: input.title ? input.title.trim() : null }
-        : {}),
-      ...(input.status !== undefined ? { status: input.status } : {}),
-      ...(input.companyId !== undefined ? { companyId: input.companyId } : {}),
-    });
+    const normalized = this.normalizeContactPayload(input, false);
+    const contact = await this.contactsRepository.update(id, normalized);
     return toContactResponse(contact);
   }
 
   remove(id: string) {
     return this.contactsRepository.remove(id);
+  }
+
+  async massUpdate(
+    dto: MassUpdateContactsDto,
+  ): Promise<{ updatedCount: number }> {
+    const target = this.resolveBulkTarget(dto);
+
+    if (!CONTACT_MASS_UPDATABLE_FIELDS.includes(dto.field)) {
+      throw new BadRequestException(
+        `Field "${String(dto.field)}" is not allowed for mass update`,
+      );
+    }
+
+    const patch: Prisma.ContactUncheckedUpdateManyInput = {};
+    let ownerIdToVerify: string | null | undefined;
+
+    switch (dto.field) {
+      case 'status': {
+        if (
+          typeof dto.value !== 'string' ||
+          !CONTACT_STATUSES.includes(dto.value as ContactStatus)
+        ) {
+          throw new BadRequestException('Invalid contact status value');
+        }
+        patch.status = dto.value as ContactStatus;
+        break;
+      }
+      case 'emailOptOut': {
+        if (typeof dto.value !== 'boolean') {
+          throw new BadRequestException('emailOptOut must be a boolean');
+        }
+        patch.emailOptOut = dto.value;
+        break;
+      }
+      case 'ownerId': {
+        const ownerId = this.normalizeOptionalString(dto.value);
+        patch.ownerId = ownerId ?? null;
+        ownerIdToVerify = ownerId;
+        break;
+      }
+      case 'department':
+      case 'country':
+      case 'city':
+      case 'state': {
+        patch[dto.field] = this.normalizeOptionalString(dto.value) ?? null;
+        break;
+      }
+    }
+
+    return this.contactsRepository.massUpdate(target, patch, ownerIdToVerify);
+  }
+
+  massDelete(dto: MassDeleteContactsDto): Promise<{ deletedCount: number }> {
+    const target = this.resolveBulkTarget(dto);
+    return this.contactsRepository.massDelete(target);
+  }
+
+  async massEmail(dto: MassEmailContactsDto): Promise<MassEmailResponseDto> {
+    const target = this.resolveBulkTarget(dto);
+    const subject = dto.subject?.trim();
+    const body = dto.body?.trim();
+
+    if (!subject) {
+      throw new BadRequestException('Email subject is required');
+    }
+    if (!body) {
+      throw new BadRequestException('Email body is required');
+    }
+
+    const log = await this.contactsRepository.findForMassEmailAndRecordLog(
+      target,
+      subject,
+      body,
+      dto.sentById,
+    );
+
+    return {
+      logId: log.id,
+      recipientCount: log.recipientCount,
+      skippedOptOutCount: log.skippedOptOutCount,
+      skippedNoEmailCount: log.skippedNoEmailCount,
+      subject: log.subject,
+      sentAt: log.createdAt,
+    };
+  }
+
+  async exportContacts(dto: ExportContactsDto) {
+    const format = dto.format === 'json' ? 'json' : 'csv';
+    const target: ResolvedBulkTarget = dto.ids?.length
+      ? { ids: this.dedupeIds(dto.ids) }
+      : { filters: parseContactFilterParams(dto.filters) };
+
+    const sortBy: ContactSortField = CONTACT_SORT_FIELDS.includes(
+      dto.sortBy as ContactSortField,
+    )
+      ? (dto.sortBy as ContactSortField)
+      : 'createdAt';
+    const sortOrder = parseSortOrder(dto.sortOrder);
+
+    const contacts = await this.contactsRepository.findForExport(
+      target,
+      sortBy,
+      sortOrder,
+    );
+    return serializeContactsExport(
+      contacts.map(toContactResponse),
+      format,
+      dto.columns,
+    );
+  }
+
+  private resolveBulkTarget(dto: BulkContactTargetDto): ResolvedBulkTarget {
+    if (dto.selectAllMatching) {
+      return { filters: parseContactFilterParams(dto.filters) };
+    }
+    const ids = this.dedupeIds(dto.ids ?? []);
+    if (ids.length === 0) {
+      throw new BadRequestException(
+        'Select at least one contact or enable selectAllMatching',
+      );
+    }
+    return { ids };
+  }
+
+  private dedupeIds(ids: string[]): string[] {
+    return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  }
+
+  private normalizeOptionalString(value: unknown): string | null | undefined {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed ? trimmed : null;
+  }
+
+  private normalizeContactPayload(
+    input: UpdateContactDto,
+    requireCoreFields: boolean,
+  ): UpdateContactDto {
+    const firstName = this.normalizeOptionalString(input.firstName);
+    const lastName = this.normalizeOptionalString(input.lastName);
+    const email = this.normalizeOptionalString(input.email)?.toLowerCase();
+
+    if (requireCoreFields) {
+      if (!firstName) throw new BadRequestException('First Name is required');
+      if (!lastName) throw new BadRequestException('Last Name is required');
+      if (!email) throw new BadRequestException('Email is required');
+    } else {
+      if (input.firstName !== undefined && !firstName) {
+        throw new BadRequestException('First Name cannot be empty');
+      }
+      if (input.lastName !== undefined && !lastName) {
+        throw new BadRequestException('Last Name cannot be empty');
+      }
+      if (input.email !== undefined && !email) {
+        throw new BadRequestException('Email cannot be empty');
+      }
+    }
+
+    if (input.email !== undefined && !EMAIL_PATTERN.test(email ?? '')) {
+      throw new BadRequestException('Email must be a valid email address');
+    }
+
+    const secondaryEmail =
+      this.normalizeOptionalString(input.secondaryEmail)?.toLowerCase() ??
+      (input.secondaryEmail === undefined ? undefined : null);
+
+    if (secondaryEmail && !EMAIL_PATTERN.test(secondaryEmail)) {
+      throw new BadRequestException(
+        'Secondary Email must be a valid email address',
+      );
+    }
+
+    if (input.status !== undefined && !CONTACT_STATUSES.includes(input.status)) {
+      throw new BadRequestException('Invalid Contact Status');
+    }
+
+    return {
+      ownerId: this.normalizeOptionalString(input.ownerId),
+      companyId: this.normalizeOptionalString(input.companyId),
+      firstName: firstName ?? undefined,
+      lastName: lastName ?? undefined,
+      email: email ?? undefined,
+      secondaryEmail,
+      phone: this.normalizeOptionalString(input.phone),
+      mobile: this.normalizeOptionalString(input.mobile),
+      fax: this.normalizeOptionalString(input.fax),
+      website: this.normalizeOptionalString(input.website),
+      title: this.normalizeOptionalString(input.title),
+      department: this.normalizeOptionalString(input.department),
+      status: input.status,
+      emailOptOut: input.emailOptOut,
+      skypeId: this.normalizeOptionalString(input.skypeId),
+      twitter: this.normalizeOptionalString(input.twitter),
+      country: this.normalizeOptionalString(input.country),
+      building: this.normalizeOptionalString(input.building),
+      street: this.normalizeOptionalString(input.street),
+      city: this.normalizeOptionalString(input.city),
+      state: this.normalizeOptionalString(input.state),
+      zipCode: this.normalizeOptionalString(input.zipCode),
+      coordinates: this.normalizeOptionalString(input.coordinates),
+      description: this.normalizeOptionalString(input.description),
+    };
   }
 }

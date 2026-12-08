@@ -26,9 +26,9 @@ import { useTenant } from "@/lib/tenant-context";
 const NAV_ITEMS = [
   { href: "/", label: "Overview", icon: LayoutDashboardIcon, ready: true },
   { href: "/leads", label: "Leads", icon: UsersRoundIcon, ready: true },
-  { href: "/contacts", label: "Contacts", icon: ContactIcon, ready: false },
+  { href: "/contacts", label: "Contacts", icon: ContactIcon, ready: true },
   { href: "/companies", label: "Companies", icon: Building2Icon, ready: false },
-  { href: "/deals", label: "Deals", icon: BriefcaseBusinessIcon, ready: false },
+  { href: "/deals", label: "Deals", icon: BriefcaseBusinessIcon, ready: true },
 ] as const;
 
 function CrmNavLinks() {
