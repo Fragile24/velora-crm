@@ -8,6 +8,7 @@ const ACTOR: ActiveActor = {
   memberId: 'm_owner',
   email: 'maya@velora.io',
   name: 'Maya Lin',
+  avatarUrl: null,
   preferredLocale: null,
   baseRole: 'OWNER',
   status: 'ACTIVE',
@@ -98,11 +99,15 @@ describe('OrganizationSettingsService', () => {
 
   it('allows setting or clearing personal language preference', async () => {
     await expect(
-      service.updateMyPreferences(ACTOR, { preferredLocale: 'ja' }),
-    ).resolves.toEqual({ userId: 'u_owner', preferredLocale: 'ja' });
+      service.updateMyPreferences(ACTOR, { preferredLocale: 'vi' }),
+    ).resolves.toEqual({ userId: 'u_owner', preferredLocale: 'vi' });
 
     await expect(
       service.updateMyPreferences(ACTOR, { preferredLocale: null }),
     ).resolves.toEqual({ userId: 'u_owner', preferredLocale: null });
+
+    await expect(
+      service.updateMyPreferences(ACTOR, { preferredLocale: 'ja' }),
+    ).rejects.toThrow(BadRequestException);
   });
 });

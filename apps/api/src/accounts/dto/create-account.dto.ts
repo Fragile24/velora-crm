@@ -3,6 +3,7 @@ import type { AccountType } from '../../generated/prisma/client.js';
 export interface CreateAccountDto {
   ownerId?: string | null;
   name: string;
+  avatarUrl?: string | null;
   domain?: string | null;
   type?: AccountType;
   industry?: string | null;

@@ -5,6 +5,7 @@ export interface CreateContactDto {
   accountId?: string | null;
   firstName: string;
   lastName: string;
+  avatarUrl?: string | null;
   email: string;
   secondaryEmail?: string | null;
   phone?: string | null;

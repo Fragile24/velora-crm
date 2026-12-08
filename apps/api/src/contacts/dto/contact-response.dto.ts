@@ -27,6 +27,7 @@ export interface ContactResponseDto {
   firstName: string;
   lastName: string;
   fullName: string;
+  avatarUrl: string | null;
   email: string;
   secondaryEmail: string | null;
   phone: string | null;
@@ -90,6 +91,7 @@ export function toContactResponse(
     firstName: contact.firstName,
     lastName: contact.lastName,
     fullName,
+    avatarUrl: contact.avatarUrl,
     email: contact.email,
     secondaryEmail: contact.secondaryEmail,
     phone: contact.phone,

@@ -21,6 +21,7 @@ export interface BulkCreateInvitationsDto {
 
 export interface AcceptInvitationDto {
   name?: string;
+  password?: string;
   preferredLocale?: string | null;
 }
 
@@ -70,6 +71,7 @@ export interface PublicInvitationPreviewDto {
     email: string;
   } | null;
   existingUserName: string | null;
+  existingUserHasPassword: boolean;
 }
 
 export interface AcceptInvitationResultDto {

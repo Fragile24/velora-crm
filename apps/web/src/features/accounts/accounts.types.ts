@@ -26,6 +26,7 @@ export interface AccountRecord {
   ownerId: string | null;
   owner: AccountOwner | null;
   name: string;
+  avatarUrl: string | null;
   domain: string | null;
   type: AccountType;
   industry: string | null;
@@ -52,6 +53,7 @@ export interface AccountRecord {
 export interface AccountFormValues {
   ownerId: string;
   name: string;
+  avatarUrl: string;
   domain: string;
   type: AccountType;
   industry: string;

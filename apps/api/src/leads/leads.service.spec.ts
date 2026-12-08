@@ -80,6 +80,50 @@ describe('LeadsService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  it('validates avatar URLs on create', async () => {
+    repo.create.mockResolvedValue(
+      makeLeadRow({ avatarUrl: 'https://cdn.velora.io/elena.png' }),
+    );
+
+    await expect(
+      service.create({
+        company: 'Acme',
+        lastName: 'Vance',
+        avatarUrl: 'javascript:alert(1)',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await service.create({
+      company: 'Acme',
+      lastName: 'Vance',
+      avatarUrl: ' https://cdn.velora.io/elena.png ',
+    });
+
+    expect(repo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        avatarUrl: 'https://cdn.velora.io/elena.png',
+      }),
+    );
+
+    const uploadedAvatar = 'data:image/png;base64,iVBORw0KGgo=';
+    await service.create({
+      company: 'Acme',
+      lastName: 'Vance',
+      avatarUrl: uploadedAvatar,
+    });
+    expect(repo.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ avatarUrl: uploadedAvatar }),
+    );
+
+    await expect(
+      service.create({
+        company: 'Acme',
+        lastName: 'Vance',
+        avatarUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
   it('rejects invalid emails on create', async () => {
     await expect(
       service.create({
@@ -180,7 +224,9 @@ describe('LeadsService', () => {
     });
 
     expect(csvExport.contentType).toContain('text/csv');
-    expect(csvExport.content).toContain('First Name,Last Name,Company,Email Opt Out');
+    expect(csvExport.content).toContain(
+      'First Name,Last Name,Company,Email Opt Out',
+    );
     expect(csvExport.content).toContain('Elena,Vance,Northstar Robotics,No');
 
     const jsonExport = await service.exportLeads({

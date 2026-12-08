@@ -48,6 +48,20 @@ export interface OrganizationMember {
   updatedAt: string;
 }
 
+export interface CreateMemberAccountInput {
+  name: string;
+  email: string;
+  password: string;
+  role?: MemberRole;
+  organizationRoleId?: string | null;
+  jobTitle?: string | null;
+  department?: string | null;
+}
+
+export interface CreatedMemberAccount extends OrganizationMember {
+  accountCreated: boolean;
+}
+
 export interface OrganizationInvitation {
   id: string;
   email: string;
@@ -83,6 +97,7 @@ export interface PublicInvitationPreview {
   };
   invitedBy: { name: string; email: string } | null;
   existingUserName: string | null;
+  existingUserHasPassword: boolean;
 }
 
 export interface AcceptInvitationResult {

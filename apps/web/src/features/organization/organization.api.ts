@@ -3,6 +3,8 @@ import type { TenantWorkspace } from "@/lib/tenant-context";
 import type {
   AcceptInvitationResult,
   AuditLogListResponse,
+  CreateMemberAccountInput,
+  CreatedMemberAccount,
   MemberRole,
   MemberStatus,
   OrganizationInvitation,
@@ -45,21 +47,24 @@ export function updateOrganizationSettings(
   });
 }
 
-export function createOrganizationWorkspace(payload: {
-  name: string;
-  slug: string;
-  plan?: TenantPlan;
-  ownerEmail?: string;
-  ownerName?: string;
-  defaultLocale?: string;
-  timezone?: string;
-  defaultCurrency?: string;
-  industry?: string;
-  website?: string;
-}) {
+export function createOrganizationWorkspace(
+  tenantSlug: string,
+  payload: {
+    name: string;
+    slug: string;
+    plan?: TenantPlan;
+    ownerEmail?: string;
+    ownerName?: string;
+    defaultLocale?: string;
+    timezone?: string;
+    defaultCurrency?: string;
+    industry?: string;
+    website?: string;
+  },
+) {
   return apiFetch<TenantWorkspace>("/api/tenants", {
     method: "POST",
-    skipTenantHeader: true,
+    tenantSlug,
     body: payload,
   });
 }
@@ -77,6 +82,17 @@ export function fetchOrganizationMembers(
     `/api/organization/members${qs ? `?${qs}` : ""}`,
     { tenantSlug },
   );
+}
+
+export function createOrganizationMemberAccount(
+  tenantSlug: string,
+  payload: CreateMemberAccountInput,
+) {
+  return apiFetch<CreatedMemberAccount>("/api/organization/members", {
+    method: "POST",
+    tenantSlug,
+    body: payload,
+  });
 }
 
 export function updateOrganizationMember(
@@ -192,18 +208,22 @@ export function revokeOrganizationInvitation(
 export function fetchPublicInvitation(token: string) {
   return apiFetch<PublicInvitationPreview>(`/api/invitations/${token}`, {
     skipTenantHeader: true,
-    skipUserHeader: true,
+    skipAuthRedirect: true,
   });
 }
 
 export function acceptPublicInvitation(
   token: string,
-  payload: { name?: string; preferredLocale?: string | null },
+  payload: {
+    name?: string;
+    password?: string;
+    preferredLocale?: string | null;
+  },
 ) {
   return apiFetch<AcceptInvitationResult>(`/api/invitations/${token}/accept`, {
     method: "POST",
     skipTenantHeader: true,
-    skipUserHeader: true,
+    skipAuthRedirect: true,
     body: payload,
   });
 }

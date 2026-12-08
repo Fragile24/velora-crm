@@ -6,6 +6,8 @@ import {
   type TenantTransactionClient,
 } from '../database/tenant-db.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { RecordHistoryService } from '../history/record-history.service.js';
+import { CAMPAIGN_HISTORY_FIELDS } from './campaigns.history.js';
 import type { CampaignSortField } from './campaigns.constants.js';
 import type {
   CreateCampaignDto,
@@ -23,7 +25,10 @@ const OWNER_INCLUDE = {
 
 @Injectable()
 export class CampaignsRepository {
-  constructor(private readonly tenantDb: TenantDbService) {}
+  constructor(
+    private readonly tenantDb: TenantDbService,
+    private readonly history: RecordHistoryService,
+  ) {}
 
   findManyPaginated(query: CampaignListQuery) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
@@ -60,7 +65,7 @@ export class CampaignsRepository {
         if (data.ownerId) {
           await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
         }
-        return tx.campaign.create({
+        const created = await tx.campaign.create({
           data: {
             tenantId,
             ...this.mapWriteData(data),
@@ -68,6 +73,8 @@ export class CampaignsRepository {
           },
           include: OWNER_INCLUDE,
         });
+        await this.history.recordCreate(tx, tenantId, 'CAMPAIGN', created.id);
+        return created;
       });
     } catch (error) {
       rethrowPrismaError(error);
@@ -79,7 +86,7 @@ export class CampaignsRepository {
       return await this.tenantDb.withTenant(async (tx, tenantId) => {
         const existing = await tx.campaign.findFirst({
           where: { id, tenantId },
-          select: { id: true },
+          include: OWNER_INCLUDE,
         });
         if (!existing) {
           throw new NotFoundException('Campaign not found');
@@ -87,11 +94,19 @@ export class CampaignsRepository {
         if (data.ownerId) {
           await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
         }
-        return tx.campaign.update({
+        const updated = await tx.campaign.update({
           where: { id },
           data: this.mapWriteData(data),
           include: OWNER_INCLUDE,
         });
+        await this.history.recordUpdates(
+          tx,
+          tenantId,
+          'CAMPAIGN',
+          [{ entityId: id, before: existing, after: updated }],
+          CAMPAIGN_HISTORY_FIELDS,
+        );
+        return updated;
       });
     } catch (error) {
       rethrowPrismaError(error, { notFound: 'Campaign not found' });
@@ -106,6 +121,7 @@ export class CampaignsRepository {
       if (result.count === 0) {
         throw new NotFoundException('Campaign not found');
       }
+      await this.history.recordDeletes(tx, tenantId, 'CAMPAIGN', [id]);
       return { id, deleted: true };
     });
   }
@@ -120,7 +136,35 @@ export class CampaignsRepository {
         await this.ensureOwnerInTenant(tx, tenantId, ownerIdToVerify);
       }
       const where = this.buildBulkWhereClause(tenantId, target);
+      const before = await tx.campaign.findMany({
+        where,
+        include: OWNER_INCLUDE,
+      });
       const result = await tx.campaign.updateMany({ where, data });
+
+      if (before.length > 0) {
+        const after = await tx.campaign.findMany({
+          where: { tenantId, id: { in: before.map((campaign) => campaign.id) } },
+          include: OWNER_INCLUDE,
+        });
+        const afterById = new Map(
+          after.map((campaign) => [campaign.id, campaign]),
+        );
+        await this.history.recordUpdates(
+          tx,
+          tenantId,
+          'CAMPAIGN',
+          before.flatMap((campaign) => {
+            const updated = afterById.get(campaign.id);
+            return updated
+              ? [{ entityId: campaign.id, before: campaign, after: updated }]
+              : [];
+          }),
+          CAMPAIGN_HISTORY_FIELDS,
+          { isBulk: true },
+        );
+      }
+
       return { updatedCount: result.count };
     });
   }
@@ -128,7 +172,18 @@ export class CampaignsRepository {
   massDelete(target: ResolvedBulkTarget) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       const where = this.buildBulkWhereClause(tenantId, target);
+      const deleted = await tx.campaign.findMany({
+        where,
+        select: { id: true },
+      });
       const result = await tx.campaign.deleteMany({ where });
+      await this.history.recordDeletes(
+        tx,
+        tenantId,
+        'CAMPAIGN',
+        deleted.map((campaign) => campaign.id),
+        { isBulk: true },
+      );
       return { deletedCount: result.count };
     });
   }

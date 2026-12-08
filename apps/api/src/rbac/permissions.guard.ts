@@ -6,6 +6,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { readSessionToken } from '../auth/session.util.js';
+import { SessionService } from '../auth/session.service.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
 import type { TenantAwareRequest } from '../tenancy/current-tenant.decorator.js';
 import { PUBLIC_TENANT_KEY } from '../tenancy/public-tenant.decorator.js';
@@ -16,14 +18,11 @@ import {
 import {
   type Permission,
   resolveEffectivePermissions,
-  ROLE_RANK,
 } from './permissions.constants.js';
 import {
   REQUIRED_PERMISSIONS_KEY,
   SKIP_PERMISSIONS_KEY,
 } from './require-permissions.decorator.js';
-
-export const USER_ID_HEADER = 'x-user-id';
 
 const MEMBER_SELECT = {
   id: true,
@@ -36,6 +35,7 @@ const MEMBER_SELECT = {
       id: true,
       name: true,
       email: true,
+      avatarUrl: true,
       preferredLocale: true,
     },
   },
@@ -56,6 +56,7 @@ export class PermissionsGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly tenantDb: TenantDbService,
     private readonly tenantContext: TenantContextService,
+    private readonly sessionService: SessionService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -83,22 +84,43 @@ export class PermissionsGuard implements CanActivate {
       [context.getHandler(), context.getClass()],
     );
 
-    const requestedUserId = this.readHeader(request, USER_ID_HEADER);
-    const actor = await this.resolveActor(requestedUserId);
-
-    if (actor) {
-      request.actor = actor;
-      this.tenantContext.setActor(actor);
+    const token = readSessionToken(request.headers);
+    if (!token) {
+      throw new UnauthorizedException('Sign in required');
     }
+
+    const session = await this.sessionService.resolveToken(token);
+
+    const member = await this.tenantDb.withTenant((tx, tenantId) =>
+      tx.tenantMember.findUnique({
+        where: {
+          tenantId_userId: {
+            tenantId,
+            userId: session.session.userId,
+          },
+        },
+        select: MEMBER_SELECT,
+      }),
+    );
+
+    if (!member) {
+      throw new ForbiddenException(
+        'User is not a member of this organization',
+      );
+    }
+
+    if (member.status !== 'ACTIVE') {
+      throw new ForbiddenException(
+        'Your membership in this organization is suspended',
+      );
+    }
+
+    const actor = this.toActiveActor(member, session.session.id);
+    request.actor = actor;
+    this.tenantContext.setActor(actor);
 
     if (skipPermissions || requiredPermissions.length === 0) {
       return true;
-    }
-
-    if (!actor) {
-      throw new ForbiddenException(
-        'No active organization member found to authorize this action',
-      );
     }
 
     const actorPermissions = new Set<string>(actor.permissions);
@@ -114,79 +136,30 @@ export class PermissionsGuard implements CanActivate {
     return true;
   }
 
-  private async resolveActor(
-    requestedUserId: string | undefined,
-  ): Promise<ActiveActor | null> {
-    if (requestedUserId) {
-      const member = await this.tenantDb.withTenant((tx, tenantId) =>
-        tx.tenantMember.findUnique({
-          where: {
-            tenantId_userId: { tenantId, userId: requestedUserId },
-          },
-          select: MEMBER_SELECT,
-        }),
-      );
-
-      if (!member) {
-        throw new ForbiddenException(
-          'User is not a member of this organization',
-        );
-      }
-
-      if (member.status !== 'ACTIVE') {
-        throw new ForbiddenException(
-          'Your membership in this organization is suspended',
-        );
-      }
-
-      return this.toActiveActor(member);
-    }
-
-    if (process.env.ENFORCE_STRICT_ACTOR === 'true') {
-      throw new UnauthorizedException(
-        `Missing "${USER_ID_HEADER}" header for organization authorization`,
-      );
-    }
-
-    const activeMembers = await this.tenantDb.withTenant((tx, tenantId) =>
-      tx.tenantMember.findMany({
-        where: { tenantId, status: 'ACTIVE' },
-        select: MEMBER_SELECT,
-        orderBy: { createdAt: 'asc' },
-      }),
-    );
-
-    if (activeMembers.length === 0) {
-      return null;
-    }
-
-    const highest = [...activeMembers].sort(
-      (a, b) => ROLE_RANK[b.role] - ROLE_RANK[a.role],
-    )[0];
-
-    return this.toActiveActor(highest);
-  }
-
-  private toActiveActor(member: {
-    id: string;
-    userId: string;
-    role: ActiveActor['baseRole'];
-    status: ActiveActor['status'];
-    organizationRoleId: string | null;
-    user: {
+  private toActiveActor(
+    member: {
       id: string;
-      name: string;
-      email: string;
-      preferredLocale: string | null;
-    };
-    organizationRole: {
-      id: string;
-      name: string;
-      slug: string;
-      isSystem: boolean;
-      permissions: string[];
-    } | null;
-  }): ActiveActor {
+      userId: string;
+      role: ActiveActor['baseRole'];
+      status: ActiveActor['status'];
+      organizationRoleId: string | null;
+      user: {
+        id: string;
+        name: string;
+        email: string;
+        avatarUrl: string | null;
+        preferredLocale: string | null;
+      };
+      organizationRole: {
+        id: string;
+        name: string;
+        slug: string;
+        isSystem: boolean;
+        permissions: string[];
+      } | null;
+    },
+    sessionId: string,
+  ): ActiveActor {
     const permissions = resolveEffectivePermissions(
       member.role,
       member.organizationRole?.permissions,
@@ -196,26 +169,19 @@ export class PermissionsGuard implements CanActivate {
       memberId: member.id,
       email: member.user.email,
       name: member.user.name,
+      avatarUrl: member.user.avatarUrl,
       preferredLocale: member.user.preferredLocale ?? null,
       baseRole: member.role,
       status: member.status,
-      organizationRoleId: member.organizationRole?.id ?? member.organizationRoleId,
+      organizationRoleId:
+        member.organizationRole?.id ?? member.organizationRoleId,
       roleName:
         member.organizationRole?.name ??
         member.role.charAt(0) + member.role.slice(1).toLowerCase(),
       roleSlug: member.organizationRole?.slug ?? member.role.toLowerCase(),
       isSystemRole: member.organizationRole?.isSystem ?? true,
       permissions,
+      sessionId,
     };
-  }
-
-  private readHeader(
-    request: TenantAwareRequest,
-    name: string,
-  ): string | undefined {
-    const value = request.headers[name];
-    const normalized = Array.isArray(value) ? value[0] : value;
-    const trimmed = normalized?.trim();
-    return trimmed ? trimmed : undefined;
   }
 }

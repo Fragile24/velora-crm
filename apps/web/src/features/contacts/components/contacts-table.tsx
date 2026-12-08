@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo } from "react";
+import { CrmAvatar } from "@/components/crm/crm-avatar";
 import {
   DataTable,
   type DataTableColumn,
@@ -58,18 +59,25 @@ export function ContactsTable({
         header: "Contact Name",
         sortKey: "lastName",
         renderCell: (contact) => (
-          <div className="min-w-44">
-            <Link
-              href={`/contacts/${contact.id}`}
-              className="font-medium text-blue-700 hover:underline"
-            >
-              {contact.fullName}
-            </Link>
-            {contact.title ? (
-              <p className="truncate text-xs text-slate-500">
-                {contact.title}
-              </p>
-            ) : null}
+          <div className="flex min-w-44 items-center gap-2.5">
+            <CrmAvatar
+              src={contact.avatarUrl}
+              name={contact.fullName}
+              size="xs"
+            />
+            <div className="min-w-0">
+              <Link
+                href={`/contacts/${contact.id}`}
+                className="font-medium text-blue-700 hover:underline"
+              >
+                {contact.fullName}
+              </Link>
+              {contact.title ? (
+                <p className="truncate text-xs text-slate-500">
+                  {contact.title}
+                </p>
+              ) : null}
+            </div>
           </div>
         ),
       },

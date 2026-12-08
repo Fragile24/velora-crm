@@ -32,6 +32,7 @@ interface DataTableProps<T extends { id: string }> {
   renderRowActions?: (row: T) => ReactNode;
   loading?: boolean;
   emptyState?: ReactNode;
+  selectable?: boolean;
 }
 
 export function DataTable<T extends { id: string }>({
@@ -47,6 +48,7 @@ export function DataTable<T extends { id: string }>({
   renderRowActions,
   loading,
   emptyState,
+  selectable = true,
 }: DataTableProps<T>) {
   const captionId = useId();
   const pageIds = rows.map((row) => row.id);
@@ -86,24 +88,26 @@ export function DataTable<T extends { id: string }>({
             </caption>
             <thead>
               <tr>
-                <th scope="col" className="w-11">
-                  <Checkbox
-                    parent
-                    aria-label="Select all rows on this page"
-                    disabled={rows.length === 0}
-                    className="flex h-4 w-4 items-center justify-center rounded border border-slate-400 bg-white data-checked:border-blue-700 data-checked:bg-blue-700 data-checked:text-white data-indeterminate:border-blue-700 data-indeterminate:bg-blue-700 data-indeterminate:text-white"
-                  >
-                    <CheckboxIndicator>
-                      {(state) =>
-                        state.indeterminate ? (
-                          <MinusIcon className="h-3 w-3" aria-hidden="true" />
-                        ) : (
-                          <CheckIcon className="h-3 w-3" aria-hidden="true" />
-                        )
-                      }
-                    </CheckboxIndicator>
-                  </Checkbox>
-                </th>
+                {selectable ? (
+                  <th scope="col" className="w-11">
+                    <Checkbox
+                      parent
+                      aria-label="Select all rows on this page"
+                      disabled={rows.length === 0}
+                      className="flex h-4 w-4 items-center justify-center rounded border border-slate-400 bg-white data-checked:border-blue-700 data-checked:bg-blue-700 data-checked:text-white data-indeterminate:border-blue-700 data-indeterminate:bg-blue-700 data-indeterminate:text-white"
+                    >
+                      <CheckboxIndicator>
+                        {(state) =>
+                          state.indeterminate ? (
+                            <MinusIcon className="h-3 w-3" aria-hidden="true" />
+                          ) : (
+                            <CheckIcon className="h-3 w-3" aria-hidden="true" />
+                          )
+                        }
+                      </CheckboxIndicator>
+                    </Checkbox>
+                  </th>
+                ) : null}
 
                 {columns.map((column) => {
                   const isSorted = column.sortKey && column.sortKey === sortBy;
@@ -155,7 +159,11 @@ export function DataTable<T extends { id: string }>({
                 Array.from({ length: 6 }).map((_, index) => (
                   <tr key={`skeleton-${index}`}>
                     <td
-                      colSpan={columns.length + (renderRowActions ? 2 : 1)}
+                      colSpan={
+                        columns.length +
+                        (renderRowActions ? 1 : 0) +
+                        (selectable ? 1 : 0)
+                      }
                       className="py-3"
                     >
                       <div className="h-5 w-full animate-pulse rounded bg-[var(--surface-muted)]" />
@@ -165,7 +173,11 @@ export function DataTable<T extends { id: string }>({
               ) : rows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={columns.length + (renderRowActions ? 2 : 1)}
+                    colSpan={
+                      columns.length +
+                      (renderRowActions ? 1 : 0) +
+                      (selectable ? 1 : 0)
+                    }
                     className="py-12 text-center"
                   >
                     {emptyState ?? (
@@ -178,17 +190,19 @@ export function DataTable<T extends { id: string }>({
                   const isSelected = selectedOnPage.includes(row.id);
                   return (
                     <tr key={row.id} data-selected={isSelected || undefined}>
-                      <td>
-                        <Checkbox
-                          value={row.id}
-                          aria-label={`Select ${getRowLabel(row)}`}
-                          className="flex h-4 w-4 items-center justify-center rounded border border-slate-400 bg-white data-checked:border-blue-700 data-checked:bg-blue-700 data-checked:text-white"
-                        >
-                          <CheckboxIndicator>
-                            <CheckIcon className="h-3 w-3" aria-hidden="true" />
-                          </CheckboxIndicator>
-                        </Checkbox>
-                      </td>
+                      {selectable ? (
+                        <td>
+                          <Checkbox
+                            value={row.id}
+                            aria-label={`Select ${getRowLabel(row)}`}
+                            className="flex h-4 w-4 items-center justify-center rounded border border-slate-400 bg-white data-checked:border-blue-700 data-checked:bg-blue-700 data-checked:text-white"
+                          >
+                            <CheckboxIndicator>
+                              <CheckIcon className="h-3 w-3" aria-hidden="true" />
+                            </CheckboxIndicator>
+                          </Checkbox>
+                        </td>
+                      ) : null}
 
                       {columns.map((column) => (
                         <td

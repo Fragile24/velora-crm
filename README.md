@@ -70,7 +70,20 @@ bun run db:seed
 bun run dev
 ```
 
-Open `http://localhost:3000/leads` (seeded workspace: `velora` with 3 owners and 32 sample leads). See [docs/MODULE_PATTERN.md](./docs/MODULE_PATTERN.md) for the canonical CRM module blueprint.
+Open `http://localhost:3000/signin` and sign in with a seeded account (for example, `maya.lin@velora.io` / `Velora123!`). The seeded workspace is `velora` with 4 members and 32 sample leads. See [docs/MODULE_PATTERN.md](./docs/MODULE_PATTERN.md) for the canonical CRM module blueprint.
+
+### Accounts & sessions
+
+- Every member can open **My account** from the top-right account menu to edit their profile, avatar, job title, department, password, and workspace access.
+- Each user has exactly one active session. Signing in on another device revokes the previous session immediately; the old device is redirected to sign-in on its next request.
+- Session cookies are HTTP-only. Password hashes use Node's `scrypt` with a per-user salt.
+
+### Languages
+
+- The interface supports **English** and **Tiếng Việt** only.
+- Use the language selector in the top bar, the sign-in screen, **My account**, or **Organization → Language & Regional**.
+- The organization default language applies to members who have not chosen a personal language.
+- Dates, times, and currency continue to use the organization locale/timezone settings.
 
 ### 5. Useful Commands
 

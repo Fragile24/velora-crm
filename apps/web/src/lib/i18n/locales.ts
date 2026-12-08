@@ -7,10 +7,6 @@ export const SUPPORTED_LOCALES = [
     tag: "vi-VN",
     dir: "ltr",
   },
-  { code: "es", name: "Spanish", nativeName: "Español", tag: "es-ES", dir: "ltr" },
-  { code: "fr", name: "French", nativeName: "Français", tag: "fr-FR", dir: "ltr" },
-  { code: "de", name: "German", nativeName: "Deutsch", tag: "de-DE", dir: "ltr" },
-  { code: "ja", name: "Japanese", nativeName: "日本語", tag: "ja-JP", dir: "ltr" },
 ] as const;
 
 export type LocaleCode = (typeof SUPPORTED_LOCALES)[number]["code"];

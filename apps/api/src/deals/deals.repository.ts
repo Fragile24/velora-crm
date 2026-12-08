@@ -6,6 +6,8 @@ import {
   type TenantTransactionClient,
 } from '../database/tenant-db.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { RecordHistoryService } from '../history/record-history.service.js';
+import { DEAL_HISTORY_FIELDS } from './deals.history.js';
 import type {
   CreateDealDto,
   UpdateDealDto,
@@ -33,7 +35,10 @@ const RELATIONS_INCLUDE = {
 
 @Injectable()
 export class DealsRepository {
-  constructor(private readonly tenantDb: TenantDbService) {}
+  constructor(
+    private readonly tenantDb: TenantDbService,
+    private readonly history: RecordHistoryService,
+  ) {}
 
   findManyPaginated(query: DealListQuery) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
@@ -77,7 +82,7 @@ export class DealsRepository {
           await this.ensureContactInTenant(tx, tenantId, data.contactId);
         }
 
-        return tx.deal.create({
+        const created = await tx.deal.create({
           data: {
             tenantId,
             ...this.mapWriteData(data),
@@ -85,6 +90,8 @@ export class DealsRepository {
           },
           include: RELATIONS_INCLUDE,
         });
+        await this.history.recordCreate(tx, tenantId, 'DEAL', created.id);
+        return created;
       });
     } catch (error) {
       rethrowPrismaError(error);
@@ -96,7 +103,7 @@ export class DealsRepository {
       return await this.tenantDb.withTenant(async (tx, tenantId) => {
         const existing = await tx.deal.findFirst({
           where: { id, tenantId },
-          select: { id: true },
+          include: RELATIONS_INCLUDE,
         });
         if (!existing) {
           throw new NotFoundException('Deal not found');
@@ -112,11 +119,19 @@ export class DealsRepository {
           await this.ensureContactInTenant(tx, tenantId, data.contactId);
         }
 
-        return tx.deal.update({
+        const updated = await tx.deal.update({
           where: { id },
           data: this.mapWriteData(data),
           include: RELATIONS_INCLUDE,
         });
+        await this.history.recordUpdates(
+          tx,
+          tenantId,
+          'DEAL',
+          [{ entityId: id, before: existing, after: updated }],
+          DEAL_HISTORY_FIELDS,
+        );
+        return updated;
       });
     } catch (error) {
       rethrowPrismaError(error, { notFound: 'Deal not found' });
@@ -131,6 +146,7 @@ export class DealsRepository {
       if (result.count === 0) {
         throw new NotFoundException('Deal not found');
       }
+      await this.history.recordDeletes(tx, tenantId, 'DEAL', [id]);
       return { id, deleted: true };
     });
   }
@@ -145,7 +161,33 @@ export class DealsRepository {
         await this.ensureOwnerInTenant(tx, tenantId, ownerIdToVerify);
       }
       const where = this.buildBulkWhereClause(tenantId, target);
+      const before = await tx.deal.findMany({
+        where,
+        include: RELATIONS_INCLUDE,
+      });
       const result = await tx.deal.updateMany({ where, data });
+
+      if (before.length > 0) {
+        const after = await tx.deal.findMany({
+          where: { tenantId, id: { in: before.map((deal) => deal.id) } },
+          include: RELATIONS_INCLUDE,
+        });
+        const afterById = new Map(after.map((deal) => [deal.id, deal]));
+        await this.history.recordUpdates(
+          tx,
+          tenantId,
+          'DEAL',
+          before.flatMap((deal) => {
+            const updated = afterById.get(deal.id);
+            return updated
+              ? [{ entityId: deal.id, before: deal, after: updated }]
+              : [];
+          }),
+          DEAL_HISTORY_FIELDS,
+          { isBulk: true },
+        );
+      }
+
       return { updatedCount: result.count };
     });
   }
@@ -153,7 +195,18 @@ export class DealsRepository {
   massDelete(target: ResolvedBulkTarget) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       const where = this.buildBulkWhereClause(tenantId, target);
+      const deleted = await tx.deal.findMany({
+        where,
+        select: { id: true },
+      });
       const result = await tx.deal.deleteMany({ where });
+      await this.history.recordDeletes(
+        tx,
+        tenantId,
+        'DEAL',
+        deleted.map((deal) => deal.id),
+        { isBulk: true },
+      );
       return { deletedCount: result.count };
     });
   }

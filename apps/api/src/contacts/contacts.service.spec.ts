@@ -81,6 +81,34 @@ describe('ContactsService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  it('validates avatar URLs on create', async () => {
+    repo.create.mockResolvedValue(
+      makeContactRow({ avatarUrl: 'https://cdn.velora.io/elena.png' }),
+    );
+
+    await expect(
+      service.create({
+        firstName: 'Elena',
+        lastName: 'Vance',
+        email: 'elena@northstar.io',
+        avatarUrl: 'file:///etc/passwd',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await service.create({
+      firstName: 'Elena',
+      lastName: 'Vance',
+      email: 'elena@northstar.io',
+      avatarUrl: 'https://cdn.velora.io/elena.png',
+    });
+
+    expect(repo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        avatarUrl: 'https://cdn.velora.io/elena.png',
+      }),
+    );
+  });
+
   it('rejects invalid emails on create', async () => {
     await expect(
       service.create({
@@ -214,9 +242,7 @@ describe('ContactsService', () => {
     expect(csvExport.content).toContain(
       'First Name,Last Name,Account,Email Opt Out',
     );
-    expect(csvExport.content).toContain(
-      'Elena,Vance,Northstar Robotics,No',
-    );
+    expect(csvExport.content).toContain('Elena,Vance,Northstar Robotics,No');
 
     const jsonExport = await service.exportContacts({
       ids: ['contact_1'],

@@ -16,11 +16,15 @@ import {
   LeadStatus,
   PrismaClient,
 } from '../src/generated/prisma/client.js';
+import { hashPassword } from '../src/auth/password.util.js';
 import {
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSIONS,
   SYSTEM_ROLE_DEFINITIONS,
 } from '../src/rbac/permissions.constants.js';
+
+const DEMO_PASSWORD = 'Velora123!';
+const DEMO_PASSWORD_HASH = hashPassword(DEMO_PASSWORD);
 
 const connectionString =
   process.env.DIRECT_DATABASE_URL ??
@@ -555,8 +559,12 @@ async function main() {
   for (const spec of ownerSpecs) {
     const user = await prisma.user.upsert({
       where: { email: spec.email },
-      update: { name: spec.name },
-      create: { email: spec.email, name: spec.name },
+      update: { name: spec.name, passwordHash: DEMO_PASSWORD_HASH },
+      create: {
+        email: spec.email,
+        name: spec.name,
+        passwordHash: DEMO_PASSWORD_HASH,
+      },
     });
     owners.push({ id: user.id, name: user.name });
   }
@@ -1002,6 +1010,7 @@ async function main() {
 
 try {
   await main();
+  console.log(`Demo password for seeded accounts: ${DEMO_PASSWORD}`);
 } finally {
   await prisma.$disconnect();
   await pool.end();

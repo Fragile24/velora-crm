@@ -55,6 +55,7 @@ function mapFormToApiBody(values: AccountFormValues) {
   return {
     ownerId: values.ownerId || null,
     name: values.name.trim(),
+    avatarUrl: values.avatarUrl.trim() || null,
     domain: values.domain.trim() || null,
     type: values.type,
     industry: values.industry.trim() || null,

@@ -9,6 +9,13 @@ import {
   DrawerTrigger,
 } from "@ui-sdk/react/drawer";
 import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "@ui-sdk/react/menu";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -20,19 +27,30 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import {
   CheckIcon,
   ChevronDownIcon,
+  LogOutIcon,
   MenuIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PlusIcon,
   SparklesIcon,
+  UserRoundIcon,
   XIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { Suspense, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Suspense,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { CreateOrganizationDialog } from "@/features/organization/components/create-organization-dialog";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
+import { CrmAvatar } from "./crm-avatar";
 import { ActiveRouteTitle, SidebarNavList } from "./sidebar-nav";
+import { LanguageSwitcher } from "./language-switcher";
 import { ThemeToggleButton } from "./theme-toggle";
 
 const SIDEBAR_STORAGE_KEY = "velora:sidebar-collapsed";
@@ -59,14 +77,16 @@ function getServerSidebarCollapsed(): boolean {
 }
 
 export function CrmShell({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const {
     tenantSlug,
     activeTenant,
     tenants,
-    members,
-    activeUserId,
+    currentActor,
+    authStatus,
+    sessionUser,
     setTenantSlug,
-    setActiveUserId,
+    signOut,
   } = useTenant();
   const { t } = useI18n();
   const [createOrgOpen, setCreateOrgOpen] = useState(false);
@@ -76,6 +96,45 @@ export function CrmShell({ children }: { children: ReactNode }) {
     getClientSidebarCollapsed,
     getServerSidebarCollapsed,
   );
+
+  useEffect(() => {
+    if (authStatus === "unauthenticated") {
+      router.replace("/signin");
+      return;
+    }
+    if (
+      authStatus === "authenticated" &&
+      sessionUser &&
+      !sessionUser.onboardingCompletedAt
+    ) {
+      router.replace("/onboarding");
+    }
+  }, [authStatus, router, sessionUser]);
+
+  const handleSignOut = async () => {
+    await signOut();
+    router.replace("/signin");
+  };
+
+  if (authStatus !== "authenticated" || !currentActor) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--surface-canvas)]">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <span className="flex h-10 w-10 animate-pulse items-center justify-center rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]">
+            <SparklesIcon className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              {t("header.loadingWorkspace")}
+            </p>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              {t("header.loadingSession")}
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const toggleCollapsed = () => {
     const next = !collapsed;
@@ -94,13 +153,6 @@ export function CrmShell({ children }: { children: ReactNode }) {
     value: item.slug,
     label: item.name,
   }));
-
-  const activeMemberItems = members
-    .filter((m) => !m.status || m.status === "ACTIVE")
-    .map((m) => ({
-      value: m.userId,
-      label: `${m.name} (${m.roleName ?? m.role})`,
-    }));
 
   const workspaceSwitcher =
     workspaceItems.length > 0 ? (
@@ -315,50 +367,67 @@ export function CrmShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {activeMemberItems.length > 0 && activeUserId ? (
-              <Select
-                items={activeMemberItems}
-                value={activeUserId}
-                onValueChange={(next) => {
-                  if (typeof next === "string" && next) setActiveUserId(next);
-                }}
+            <Menu
+              onAction={(value) => {
+                if (value === "signout") {
+                  return handleSignOut();
+                }
+                return undefined;
+              }}
+            >
+              <MenuTrigger
+                aria-label={t("header.accountMenu")}
+                className="inline-flex h-8 max-w-56 items-center justify-between gap-2 rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)] hover:text-[var(--text-primary)]"
               >
-                <SelectTrigger
-                  aria-label={t("header.actingAs")}
-                  className="inline-flex h-8 max-w-52 items-center justify-between gap-2 rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)] hover:text-[var(--text-primary)]"
+                <CrmAvatar
+                  src={currentActor.avatarUrl}
+                  name={currentActor.name}
+                  size="xs"
+                />
+                <span className="hidden truncate sm:inline">
+                  {currentActor.name}
+                </span>
+                <ChevronDownIcon
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
+                  aria-hidden="true"
+                />
+              </MenuTrigger>
+              <MenuContent
+                align="end"
+                sideOffset={6}
+                className="min-w-56 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-1 shadow-lg"
+              >
+                <div className="px-2.5 py-2">
+                  <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                    {currentActor.name}
+                  </p>
+                  <p className="truncate text-xs text-[var(--text-muted)]">
+                    {currentActor.email}
+                  </p>
+                  <p className="mt-1 text-[11px] font-medium text-[var(--accent-text)]">
+                    {currentActor.roleName}
+                  </p>
+                </div>
+                <MenuSeparator className="my-1 h-px bg-[var(--border-subtle)]" />
+                <MenuItem
+                  render={<Link href="/account" />}
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-[var(--text-secondary)] data-highlighted:bg-[var(--surface-hover)] data-highlighted:text-[var(--text-primary)]"
                 >
-                  <span className="truncate">
-                    <SelectValue />
-                  </span>
-                  <ChevronDownIcon
-                    className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
-                    aria-hidden="true"
-                  />
-                </SelectTrigger>
-                <SelectContent
-                  align="end"
-                  sideOffset={4}
-                  className="min-w-56 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-1"
+                  <UserRoundIcon className="h-4 w-4" aria-hidden="true" />
+                  {t("header.myAccount")}
+                </MenuItem>
+                <MenuSeparator className="my-1 h-px bg-[var(--border-subtle)]" />
+                <MenuItem
+                  value="signout"
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 data-highlighted:bg-red-50"
                 >
-                  {activeMemberItems.map((member) => (
-                    <SelectItem
-                      key={member.value}
-                      value={member.value}
-                      className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs text-[var(--text-secondary)] data-highlighted:bg-[var(--surface-hover)] data-highlighted:text-[var(--text-primary)]"
-                    >
-                      {member.label}
-                      <SelectItemIndicator>
-                        <CheckIcon
-                          className="h-3.5 w-3.5 text-[var(--accent-text)]"
-                          aria-hidden="true"
-                        />
-                      </SelectItemIndicator>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : null}
+                  <LogOutIcon className="h-4 w-4" aria-hidden="true" />
+                  {t("header.signOut")}
+                </MenuItem>
+              </MenuContent>
+            </Menu>
 
+            <LanguageSwitcher />
             <ThemeToggleButton />
           </div>
         </header>

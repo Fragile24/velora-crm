@@ -54,6 +54,7 @@ export interface LeadRecord {
   lastName: string;
   fullName: string;
   company: string;
+  avatarUrl: string | null;
   title: string | null;
   email: string | null;
   secondaryEmail: string | null;
@@ -87,6 +88,7 @@ export interface LeadFormValues {
   firstName: string;
   lastName: string;
   company: string;
+  avatarUrl: string;
   title: string;
   email: string;
   secondaryEmail: string;

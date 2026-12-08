@@ -55,6 +55,7 @@ function mapFormToApiBody(values: ContactFormValues) {
     accountId: values.accountId || null,
     firstName: values.firstName.trim(),
     lastName: values.lastName.trim(),
+    avatarUrl: values.avatarUrl.trim() || null,
     email: values.email.trim(),
     secondaryEmail: values.secondaryEmail.trim() || null,
     phone: values.phone.trim() || null,

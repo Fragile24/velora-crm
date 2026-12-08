@@ -171,10 +171,18 @@ button,
 }
 
 button:not(:disabled):active,
-[data-slot="button"]:not([data-disabled]):active,
-[data-slot="select-trigger"]:not([data-disabled]):active,
-[data-slot="menu-trigger"]:not([data-disabled]):active {
+[data-slot="button"]:not([data-disabled]):active {
   transform: scale(0.98);
+}
+
+/* Selects, date inputs and their clear buttons should stay visually still when pressed. */
+[data-slot="select-trigger"]:not([data-disabled]):active,
+[data-slot="menu-trigger"]:not([data-disabled]):active,
+[data-slot="input-clear"]:active,
+input[type="date"]:active,
+input[type="datetime-local"]:active,
+input[type="time"]:active {
+  transform: none;
 }
 
 [data-slot="input"],
@@ -200,6 +208,23 @@ button:not(:disabled):active,
   outline: none;
   border-color: var(--ui-ring-border);
   box-shadow: 0 0 0 3px var(--focus-ring-soft);
+}
+
+/* One quiet focus cue instead of a ring stacked on the field border. */
+[data-slot="input-group"]:focus-within,
+[data-slot="select-trigger"]:focus-visible,
+input[type="date"]:focus-visible,
+input[type="datetime-local"]:focus-visible,
+input[type="time"]:focus-visible {
+  box-shadow: none;
+  outline: none;
+}
+
+/* Native search clear buttons duplicated the app's own InputClear control. */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 [data-slot="select-trigger"] > svg:last-child,
@@ -895,6 +920,120 @@ button:not(:disabled):active,
     background-color: var(--surface-elevated);
     border-color: var(--border-elevated);
   }
+}
+
+/* ============================================================================
+   Onboarding progress
+   ============================================================================ */
+
+.onboarding-progress {
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  overflow: clip;
+  border: 0 solid;
+  border-radius: 9999px;
+  background: var(--surface-muted);
+}
+
+.onboarding-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.onboarding-progress::-webkit-progress-value {
+  border-radius: 9999px;
+  background: var(--accent);
+  transition: inline-size 0.3s var(--ease-snappy);
+}
+
+.onboarding-progress::-moz-progress-bar {
+  border-radius: 9999px;
+  background: var(--accent);
+}
+
+/* ============================================================================
+   Rich-text notes
+   ============================================================================ */
+
+.note-editor-shell:focus-within {
+  border-color: var(--ui-ring-border);
+  box-shadow: 0 0 0 3px var(--focus-ring-soft);
+}
+
+.note-rich-content {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.note-rich-content > * + * {
+  margin-top: 0.5rem;
+}
+
+.note-rich-content h2 {
+  color: var(--text-primary);
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.note-rich-content h3 {
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.note-rich-content ul {
+  list-style: disc;
+  padding-inline-start: 1.25rem;
+}
+
+.note-rich-content ol {
+  list-style: decimal;
+  padding-inline-start: 1.25rem;
+}
+
+.note-rich-content li + li {
+  margin-top: 0.125rem;
+}
+
+.note-rich-content blockquote {
+  border-inline-start: 3px solid var(--border-strong);
+  color: var(--text-muted);
+  font-style: italic;
+  padding-inline-start: 0.75rem;
+}
+
+.note-rich-content a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.note-rich-content a:hover {
+  text-decoration-thickness: 2px;
+}
+
+.note-rich-content code {
+  background: var(--surface-muted);
+  border-radius: 0.25rem;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.85em;
+  padding: 0.1rem 0.3rem;
+}
+
+.note-rich-content pre {
+  background: var(--surface-muted);
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  padding: 0.75rem;
+}
+
+.note-rich-content pre code {
+  background: transparent;
+  padding: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

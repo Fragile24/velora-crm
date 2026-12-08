@@ -8,10 +8,8 @@ import {
   type PaginatedResponse,
   parseSortOrder,
 } from '../common/pagination/pagination.util.js';
-import type {
-  AccountType,
-  Prisma,
-} from '../generated/prisma/client.js';
+import { normalizeOptionalAvatarUrl } from '../common/validation/url.util.js';
+import type { AccountType, Prisma } from '../generated/prisma/client.js';
 import { AccountsRepository } from './accounts.repository.js';
 import {
   ACCOUNT_MASS_UPDATABLE_FIELDS,
@@ -132,9 +130,7 @@ export class AccountsService {
     return this.accountsRepository.massUpdate(target, patch, ownerIdToVerify);
   }
 
-  massDelete(
-    dto: MassDeleteAccountsDto,
-  ): Promise<{ deletedCount: number }> {
+  massDelete(dto: MassDeleteAccountsDto): Promise<{ deletedCount: number }> {
     const target = this.resolveBulkTarget(dto);
     return this.accountsRepository.massDelete(target);
   }
@@ -198,7 +194,9 @@ export class AccountsService {
     if (value === null || value === '') return null;
     const parsed = Number(value);
     if (!Number.isFinite(parsed) || parsed < 0) {
-      throw new BadRequestException(`${fieldName} must be a non-negative number`);
+      throw new BadRequestException(
+        `${fieldName} must be a non-negative number`,
+      );
     }
     return integerOnly ? Math.round(parsed) : parsed;
   }
@@ -220,8 +218,7 @@ export class AccountsService {
     }
 
     const emailValue = this.normalizeOptionalString(input.email);
-    const email =
-      emailValue === null ? null : emailValue?.toLowerCase();
+    const email = emailValue === null ? null : emailValue?.toLowerCase();
     if (input.email !== undefined && email && !EMAIL_PATTERN.test(email)) {
       throw new BadRequestException('Email must be a valid email address');
     }
@@ -231,8 +228,8 @@ export class AccountsService {
     return {
       ownerId: this.normalizeOptionalString(input.ownerId),
       name: name ?? undefined,
-      domain:
-        domainValue === null ? null : domainValue?.toLowerCase(),
+      avatarUrl: normalizeOptionalAvatarUrl(input.avatarUrl, 'Avatar URL'),
+      domain: domainValue === null ? null : domainValue?.toLowerCase(),
       type: input.type,
       industry: this.normalizeOptionalString(input.industry),
       email,

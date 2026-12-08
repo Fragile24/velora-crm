@@ -97,6 +97,7 @@ export const EMPTY_ACCOUNT_FILTERS: AccountFilters = {
 export const EMPTY_ACCOUNT_FORM: AccountFormValues = {
   ownerId: "",
   name: "",
+  avatarUrl: "",
   domain: "",
   type: "PROSPECT",
   industry: "",
@@ -120,6 +121,7 @@ export function accountToFormValues(account: AccountRecord): AccountFormValues {
   return {
     ownerId: account.ownerId ?? "",
     name: account.name,
+    avatarUrl: account.avatarUrl ?? "",
     domain: account.domain ?? "",
     type: account.type,
     industry: account.industry ?? "",

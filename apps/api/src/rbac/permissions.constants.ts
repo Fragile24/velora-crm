@@ -43,6 +43,17 @@ export const PERMISSIONS = {
   CAMPAIGNS_BULK: 'campaigns:bulk',
   CAMPAIGNS_EXPORT: 'campaigns:export',
 
+  NOTES_READ: 'notes:read',
+  NOTES_CREATE: 'notes:create',
+  NOTES_UPDATE: 'notes:update',
+  NOTES_DELETE: 'notes:delete',
+
+  DOCUMENTS_READ: 'documents:read',
+  DOCUMENTS_CREATE: 'documents:create',
+  DOCUMENTS_DELETE: 'documents:delete',
+
+  HISTORY_READ: 'history:read',
+
   ANALYTICS_READ: 'analytics:read',
   ANALYTICS_MANAGE: 'analytics:manage',
 
@@ -65,7 +76,8 @@ export const PERMISSIONS = {
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
-export const ALL_PERMISSIONS: readonly Permission[] = Object.values(PERMISSIONS);
+export const ALL_PERMISSIONS: readonly Permission[] =
+  Object.values(PERMISSIONS);
 
 export const PERMISSION_SET = new Set<string>(ALL_PERMISSIONS);
 
@@ -168,12 +180,69 @@ export const PERMISSION_CATALOG: readonly PermissionGroupDefinition[] = [
     ],
   },
   {
+    key: 'notes',
+    category: 'crm',
+    label: 'Notes',
+    permissions: [
+      { key: PERMISSIONS.NOTES_READ, action: 'read', label: 'View Notes' },
+      { key: PERMISSIONS.NOTES_CREATE, action: 'create', label: 'Add Notes' },
+      { key: PERMISSIONS.NOTES_UPDATE, action: 'update', label: 'Edit Notes' },
+      {
+        key: PERMISSIONS.NOTES_DELETE,
+        action: 'delete',
+        label: 'Delete Notes',
+      },
+    ],
+  },
+  {
+    key: 'history',
+    category: 'crm',
+    label: 'Record History',
+    permissions: [
+      {
+        key: PERMISSIONS.HISTORY_READ,
+        action: 'read',
+        label: 'View Record Timeline',
+      },
+    ],
+  },
+  {
+    key: 'documents',
+    category: 'crm',
+    label: 'Documents',
+    permissions: [
+      {
+        key: PERMISSIONS.DOCUMENTS_READ,
+        action: 'read',
+        label: 'View Documents',
+      },
+      {
+        key: PERMISSIONS.DOCUMENTS_CREATE,
+        action: 'create',
+        label: 'Upload Documents',
+      },
+      {
+        key: PERMISSIONS.DOCUMENTS_DELETE,
+        action: 'delete',
+        label: 'Delete Documents',
+      },
+    ],
+  },
+  {
     key: 'analytics',
     category: 'crm',
     label: 'Analytics & Dashboards',
     permissions: [
-      { key: PERMISSIONS.ANALYTICS_READ, action: 'read', label: 'View Dashboards' },
-      { key: PERMISSIONS.ANALYTICS_MANAGE, action: 'manage', label: 'Create & Manage Dashboards' },
+      {
+        key: PERMISSIONS.ANALYTICS_READ,
+        action: 'read',
+        label: 'View Dashboards',
+      },
+      {
+        key: PERMISSIONS.ANALYTICS_MANAGE,
+        action: 'manage',
+        label: 'Create & Manage Dashboards',
+      },
     ],
   },
   {
@@ -268,23 +337,25 @@ const CRM_READ_PERMISSIONS: Permission[] = PERMISSION_CATALOG.filter(
     .map((perm) => perm.key),
 );
 
-export const DEFAULT_ROLE_PERMISSIONS: Record<MemberRole, readonly Permission[]> =
-  {
-    OWNER: ALL_PERMISSIONS,
-    ADMIN: ALL_PERMISSIONS,
-    MEMBER: [
-      ...CRM_ALL_PERMISSIONS,
-      PERMISSIONS.ORGANIZATION_READ,
-      PERMISSIONS.MEMBERS_READ,
-      PERMISSIONS.ROLES_READ,
-    ],
-    VIEWER: [
-      ...CRM_READ_PERMISSIONS,
-      PERMISSIONS.ORGANIZATION_READ,
-      PERMISSIONS.MEMBERS_READ,
-      PERMISSIONS.ROLES_READ,
-    ],
-  };
+export const DEFAULT_ROLE_PERMISSIONS: Record<
+  MemberRole,
+  readonly Permission[]
+> = {
+  OWNER: ALL_PERMISSIONS,
+  ADMIN: ALL_PERMISSIONS,
+  MEMBER: [
+    ...CRM_ALL_PERMISSIONS,
+    PERMISSIONS.ORGANIZATION_READ,
+    PERMISSIONS.MEMBERS_READ,
+    PERMISSIONS.ROLES_READ,
+  ],
+  VIEWER: [
+    ...CRM_READ_PERMISSIONS,
+    PERMISSIONS.ORGANIZATION_READ,
+    PERMISSIONS.MEMBERS_READ,
+    PERMISSIONS.ROLES_READ,
+  ],
+};
 
 export interface SystemRoleDefinition {
   slug: string;

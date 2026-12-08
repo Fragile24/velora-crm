@@ -4,9 +4,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { hashPassword, validatePassword } from '../auth/password.util.js';
 import type { MemberRole, MemberStatus } from '../generated/prisma/client.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import type {
+  CreateMemberAccountDto,
+  CreateMemberAccountResponseDto,
   CurrentActorResponseDto,
   OrganizationMemberResponseDto,
   TransferOwnershipDto,
@@ -17,6 +20,8 @@ import { OrganizationRepository } from './organization.repository.js';
 
 const VALID_ROLES = new Set<MemberRole>(['OWNER', 'ADMIN', 'MEMBER', 'VIEWER']);
 const VALID_STATUSES = new Set<MemberStatus>(['ACTIVE', 'SUSPENDED']);
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_NAME_LENGTH = 120;
 
 @Injectable()
 export class OrganizationMembersService {
@@ -28,6 +33,7 @@ export class OrganizationMembersService {
       memberId: actor.memberId,
       name: actor.name,
       email: actor.email,
+      avatarUrl: actor.avatarUrl,
       preferredLocale: actor.preferredLocale,
       baseRole: actor.baseRole,
       status: actor.status,
@@ -60,6 +66,82 @@ export class OrganizationMembersService {
     });
 
     return members.map((member) => this.toResponse(member));
+  }
+
+  async createMemberAccount(
+    input: CreateMemberAccountDto,
+    actor: ActiveActor,
+  ): Promise<CreateMemberAccountResponseDto> {
+    const name = input?.name?.trim();
+    const email = input?.email?.trim().toLowerCase();
+
+    if (!name) throw new BadRequestException('Name is required');
+    if (name.length > MAX_NAME_LENGTH) {
+      throw new BadRequestException(
+        `Name must be ${MAX_NAME_LENGTH} characters or fewer`,
+      );
+    }
+    if (!email || !EMAIL_PATTERN.test(email)) {
+      throw new BadRequestException('Enter a valid email address');
+    }
+
+    const passwordError = validatePassword(input?.password);
+    if (passwordError) throw new BadRequestException(passwordError);
+
+    await this.repository.ensureSystemRoles();
+
+    let role: MemberRole = 'MEMBER';
+    let organizationRoleId: string | null = null;
+    let roleLabel = 'Member';
+
+    if (input.organizationRoleId) {
+      const organizationRole = await this.repository.findRoleById(
+        input.organizationRoleId,
+      );
+      if (!organizationRole) {
+        throw new BadRequestException('Selected role does not exist');
+      }
+      role = organizationRole.baseRole;
+      organizationRoleId = organizationRole.id;
+      roleLabel = organizationRole.name;
+    } else {
+      if (input.role !== undefined && !VALID_ROLES.has(input.role)) {
+        throw new BadRequestException(`Invalid role "${input.role}"`);
+      }
+      const slug = (input.role ?? 'MEMBER').toLowerCase();
+      const systemRole = await this.repository.findRoleBySlug(slug);
+      role = input.role ?? systemRole?.baseRole ?? 'MEMBER';
+      organizationRoleId = systemRole?.id ?? null;
+      roleLabel = systemRole?.name ?? role;
+    }
+
+    if (role === 'OWNER' && actor.baseRole !== 'OWNER') {
+      throw new ForbiddenException('Only an Owner can create Owner accounts');
+    }
+
+    const result = await this.repository.createMemberAccount(
+      {
+        name,
+        email,
+        passwordHash: hashPassword(input.password as string),
+        role,
+        organizationRoleId,
+        jobTitle: input.jobTitle?.trim() || null,
+        department: input.department?.trim() || null,
+        roleLabel,
+      },
+      {
+        actorId: actor.userId,
+        action: AUDIT_ACTIONS.MEMBER_CREATED,
+        targetType: 'MEMBER',
+        metadata: { role: roleLabel },
+      },
+    );
+
+    return {
+      ...this.toResponse(result.member),
+      accountCreated: result.accountCreated,
+    };
   }
 
   async updateMember(
@@ -142,7 +224,9 @@ export class OrganizationMembersService {
           }
           if (target.role === 'OWNER') {
             if (actor && actor.baseRole !== 'OWNER') {
-              throw new ForbiddenException('Only an Owner can suspend an Owner');
+              throw new ForbiddenException(
+                'Only an Owner can suspend an Owner',
+              );
             }
             const ownerCount = await this.repository.countActiveOwners();
             if (ownerCount <= 1) {

@@ -125,7 +125,7 @@ export function OrganizationWorkspace() {
               className="h-4 w-4 text-blue-700"
               aria-hidden="true"
             />
-            <span className="text-slate-500">{t("header.actingAs")}:</span>
+            <span className="text-slate-500">{t("header.signedInAs")}:</span>
             <span className="font-semibold text-slate-900">
               {currentActor.name}
             </span>

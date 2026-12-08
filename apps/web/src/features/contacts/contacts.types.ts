@@ -24,6 +24,7 @@ export interface ContactRecord {
   firstName: string;
   lastName: string;
   fullName: string;
+  avatarUrl: string | null;
   email: string;
   secondaryEmail: string | null;
   phone: string | null;
@@ -53,6 +54,7 @@ export interface ContactFormValues {
   accountId: string;
   firstName: string;
   lastName: string;
+  avatarUrl: string;
   email: string;
   secondaryEmail: string;
   phone: string;

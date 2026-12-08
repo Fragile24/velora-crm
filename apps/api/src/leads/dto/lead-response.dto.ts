@@ -21,6 +21,7 @@ export interface LeadResponseDto {
   lastName: string;
   fullName: string;
   company: string;
+  avatarUrl: string | null;
   title: string | null;
   email: string | null;
   secondaryEmail: string | null;
@@ -75,6 +76,7 @@ export function toLeadResponse(lead: LeadWithOwner): LeadResponseDto {
     lastName: lead.lastName,
     fullName,
     company: lead.company,
+    avatarUrl: lead.avatarUrl,
     title: lead.title,
     email: lead.email,
     secondaryEmail: lead.secondaryEmail,

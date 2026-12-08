@@ -6,9 +6,11 @@ import {
   type TenantTransactionClient,
 } from '../database/tenant-db.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { RecordHistoryService } from '../history/record-history.service.js';
 import type { CreateLeadDto, UpdateLeadDto } from './dto/create-lead.dto.js';
 import type { ResolvedBulkTarget } from './dto/lead-bulk.dto.js';
 import type { LeadFilterParams, LeadListQuery } from './dto/lead-query.dto.js';
+import { LEAD_HISTORY_FIELDS } from './leads.history.js';
 import type { LeadSortField } from './leads.constants.js';
 
 const OWNER_INCLUDE = {
@@ -17,7 +19,10 @@ const OWNER_INCLUDE = {
 
 @Injectable()
 export class LeadsRepository {
-  constructor(private readonly tenantDb: TenantDbService) {}
+  constructor(
+    private readonly tenantDb: TenantDbService,
+    private readonly history: RecordHistoryService,
+  ) {}
 
   findManyPaginated(query: LeadListQuery) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
@@ -55,7 +60,7 @@ export class LeadsRepository {
           await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
         }
 
-        return tx.lead.create({
+        const created = await tx.lead.create({
           data: {
             tenantId,
             ...this.mapWriteData(data),
@@ -64,6 +69,8 @@ export class LeadsRepository {
           },
           include: OWNER_INCLUDE,
         });
+        await this.history.recordCreate(tx, tenantId, 'LEAD', created.id);
+        return created;
       });
     } catch (error) {
       rethrowPrismaError(error);
@@ -75,7 +82,7 @@ export class LeadsRepository {
       return await this.tenantDb.withTenant(async (tx, tenantId) => {
         const existing = await tx.lead.findFirst({
           where: { id, tenantId },
-          select: { id: true },
+          include: OWNER_INCLUDE,
         });
         if (!existing) {
           throw new NotFoundException('Lead not found');
@@ -85,11 +92,19 @@ export class LeadsRepository {
           await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
         }
 
-        return tx.lead.update({
+        const updated = await tx.lead.update({
           where: { id },
           data: this.mapWriteData(data),
           include: OWNER_INCLUDE,
         });
+        await this.history.recordUpdates(
+          tx,
+          tenantId,
+          'LEAD',
+          [{ entityId: id, before: existing, after: updated }],
+          LEAD_HISTORY_FIELDS,
+        );
+        return updated;
       });
     } catch (error) {
       rethrowPrismaError(error, { notFound: 'Lead not found' });
@@ -104,6 +119,7 @@ export class LeadsRepository {
       if (result.count === 0) {
         throw new NotFoundException('Lead not found');
       }
+      await this.history.recordDeletes(tx, tenantId, 'LEAD', [id]);
       return { id, deleted: true };
     });
   }
@@ -118,7 +134,30 @@ export class LeadsRepository {
         await this.ensureOwnerInTenant(tx, tenantId, ownerIdToVerify);
       }
       const where = this.buildBulkWhereClause(tenantId, target);
+      const before = await tx.lead.findMany({ where, include: OWNER_INCLUDE });
       const result = await tx.lead.updateMany({ where, data });
+
+      if (before.length > 0) {
+        const after = await tx.lead.findMany({
+          where: { tenantId, id: { in: before.map((lead) => lead.id) } },
+          include: OWNER_INCLUDE,
+        });
+        const afterById = new Map(after.map((lead) => [lead.id, lead]));
+        await this.history.recordUpdates(
+          tx,
+          tenantId,
+          'LEAD',
+          before.flatMap((lead) => {
+            const updated = afterById.get(lead.id);
+            return updated
+              ? [{ entityId: lead.id, before: lead, after: updated }]
+              : [];
+          }),
+          LEAD_HISTORY_FIELDS,
+          { isBulk: true },
+        );
+      }
+
       return { updatedCount: result.count };
     });
   }
@@ -126,7 +165,18 @@ export class LeadsRepository {
   massDelete(target: ResolvedBulkTarget) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       const where = this.buildBulkWhereClause(tenantId, target);
+      const deleted = await tx.lead.findMany({
+        where,
+        select: { id: true },
+      });
       const result = await tx.lead.deleteMany({ where });
+      await this.history.recordDeletes(
+        tx,
+        tenantId,
+        'LEAD',
+        deleted.map((lead) => lead.id),
+        { isBulk: true },
+      );
       return { deletedCount: result.count };
     });
   }
@@ -266,8 +316,12 @@ export class LeadsRepository {
     }
     if (filters.minRevenue !== undefined || filters.maxRevenue !== undefined) {
       where.annualRevenue = {
-        ...(filters.minRevenue !== undefined ? { gte: filters.minRevenue } : {}),
-        ...(filters.maxRevenue !== undefined ? { lte: filters.maxRevenue } : {}),
+        ...(filters.minRevenue !== undefined
+          ? { gte: filters.minRevenue }
+          : {}),
+        ...(filters.maxRevenue !== undefined
+          ? { lte: filters.maxRevenue }
+          : {}),
       };
     }
 
@@ -287,6 +341,7 @@ export class LeadsRepository {
       ...(input.firstName !== undefined ? { firstName: input.firstName } : {}),
       ...(input.lastName !== undefined ? { lastName: input.lastName } : {}),
       ...(input.company !== undefined ? { company: input.company } : {}),
+      ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.email !== undefined ? { email: input.email } : {}),
       ...(input.secondaryEmail !== undefined

@@ -8,6 +8,7 @@ const OWNER_ACTOR: ActiveActor = {
   memberId: 'm_owner',
   email: 'maya@velora.io',
   name: 'Maya Lin',
+  avatarUrl: null,
   preferredLocale: null,
   baseRole: 'OWNER',
   status: 'ACTIVE',
@@ -32,7 +33,9 @@ describe('OrganizationMembersService', () => {
   let repo: {
     ensureSystemRoles: ReturnType<typeof vi.fn>;
     findMemberById: ReturnType<typeof vi.fn>;
+    findRoleById: ReturnType<typeof vi.fn>;
     findRoleBySlug: ReturnType<typeof vi.fn>;
+    createMemberAccount: ReturnType<typeof vi.fn>;
     countActiveOwners: ReturnType<typeof vi.fn>;
     updateMember: ReturnType<typeof vi.fn>;
     removeMember: ReturnType<typeof vi.fn>;
@@ -44,12 +47,14 @@ describe('OrganizationMembersService', () => {
     repo = {
       ensureSystemRoles: vi.fn().mockResolvedValue(undefined),
       findMemberById: vi.fn(),
+      findRoleById: vi.fn(),
       findRoleBySlug: vi.fn().mockResolvedValue({
         id: 'r_admin',
         name: 'Admin',
         slug: 'admin',
         baseRole: 'ADMIN',
       }),
+      createMemberAccount: vi.fn(),
       countActiveOwners: vi.fn().mockResolvedValue(1),
       updateMember: vi.fn(),
       removeMember: vi.fn(),
@@ -58,6 +63,95 @@ describe('OrganizationMembersService', () => {
     service = new OrganizationMembersService(
       repo as unknown as OrganizationRepository,
     );
+  });
+
+  it('validates email and password when creating an account', async () => {
+    await expect(
+      service.createMemberAccount(
+        { name: 'Elena', email: 'not-an-email', password: 'Secret123' },
+        OWNER_ACTOR,
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.createMemberAccount(
+        { name: 'Elena', email: 'elena@northstar.io', password: 'short' },
+        OWNER_ACTOR,
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('prevents Admins from creating Owner accounts', async () => {
+    repo.findRoleBySlug.mockResolvedValue({
+      id: 'r_owner',
+      name: 'Owner',
+      slug: 'owner',
+      baseRole: 'OWNER',
+    });
+
+    await expect(
+      service.createMemberAccount(
+        {
+          name: 'Elena',
+          email: 'elena@northstar.io',
+          password: 'Secret123',
+          role: 'OWNER',
+        },
+        ADMIN_ACTOR,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('creates an account with a hashed password and returns membership', async () => {
+    repo.findRoleBySlug.mockResolvedValue({
+      id: 'r_member',
+      name: 'Member',
+      slug: 'member',
+      baseRole: 'MEMBER',
+    });
+    repo.createMemberAccount.mockResolvedValue({
+      member: {
+        id: 'm_elena',
+        userId: 'u_elena',
+        role: 'MEMBER',
+        status: 'ACTIVE',
+        organizationRoleId: 'r_member',
+        jobTitle: null,
+        department: null,
+        createdAt: new Date('2026-12-09T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-09T00:00:00.000Z'),
+        user: {
+          id: 'u_elena',
+          name: 'Elena Vance',
+          email: 'elena@northstar.io',
+          preferredLocale: null,
+        },
+        organizationRole: {
+          id: 'r_member',
+          name: 'Member',
+          slug: 'member',
+          isSystem: true,
+        },
+      },
+      accountCreated: true,
+    });
+
+    const result = await service.createMemberAccount(
+      {
+        name: 'Elena Vance',
+        email: ' ELENA@NORTHSTAR.IO ',
+        password: 'Secret123',
+        role: 'MEMBER',
+      },
+      OWNER_ACTOR,
+    );
+
+    const payload = repo.createMemberAccount.mock.calls[0][0];
+    expect(payload.email).toBe('elena@northstar.io');
+    expect(payload.passwordHash).not.toBe('Secret123');
+    expect(payload.passwordHash).toMatch(/^scrypt\$/);
+    expect(result.accountCreated).toBe(true);
+    expect(result.name).toBe('Elena Vance');
   });
 
   it('prevents demoting the last active Owner', async () => {

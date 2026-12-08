@@ -8,12 +8,16 @@ import { createObserveModule } from '@nestjs/observe';
 import { ActivitiesModule } from './activities/activities.module.js';
 import { AccountsModule } from './accounts/accounts.module.js';
 import { AnalyticsModule } from './analytics/analytics.module.js';
+import { AuthModule } from './auth/auth.module.js';
 import { CampaignsModule } from './campaigns/campaigns.module.js';
 import { ContactsModule } from './contacts/contacts.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { DealsModule } from './deals/deals.module.js';
+import { DocumentsModule } from './documents/documents.module.js';
 import { HealthModule } from './health/health.module.js';
+import { HistoryModule } from './history/history.module.js';
 import { LeadsModule } from './leads/leads.module.js';
+import { NotesModule } from './notes/notes.module.js';
 import { OrganizationModule } from './organization/organization.module.js';
 import { PermissionsGuard } from './rbac/permissions.guard.js';
 import { RbacModule } from './rbac/rbac.module.js';
@@ -33,8 +37,10 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
     DatabaseModule,
     TenancyModule,
+    AuthModule,
     RbacModule,
     HealthModule,
+    HistoryModule,
     TenantsModule,
     OrganizationModule,
     LeadsModule,
@@ -43,6 +49,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     DealsModule,
     ActivitiesModule,
     CampaignsModule,
+    NotesModule,
+    DocumentsModule,
     AnalyticsModule,
   ],
   providers: [

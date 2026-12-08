@@ -25,6 +25,7 @@ import type {
   CreateInvitationDto,
 } from './dto/invitation.dto.js';
 import type {
+  CreateMemberAccountDto,
   TransferOwnershipDto,
   UpdateMemberDto,
 } from './dto/member.dto.js';
@@ -86,6 +87,15 @@ export class OrganizationController {
     @Query('role') role?: string,
   ) {
     return this.membersService.listMembers({ search, status, role });
+  }
+
+  @Post('members')
+  @RequirePermissions(PERMISSIONS.MEMBERS_UPDATE)
+  createMemberAccount(
+    @Body() body: CreateMemberAccountDto,
+    @CurrentActor() actor: ActiveActor,
+  ) {
+    return this.membersService.createMemberAccount(body, actor);
   }
 
   @Post('members/transfer-ownership')

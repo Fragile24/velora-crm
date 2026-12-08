@@ -8,10 +8,8 @@ import {
   type PaginatedResponse,
   parseSortOrder,
 } from '../common/pagination/pagination.util.js';
-import type {
-  ContactStatus,
-  Prisma,
-} from '../generated/prisma/client.js';
+import { normalizeOptionalAvatarUrl } from '../common/validation/url.util.js';
+import type { ContactStatus, Prisma } from '../generated/prisma/client.js';
 import { ContactsRepository } from './contacts.repository.js';
 import {
   CONTACT_MASS_UPDATABLE_FIELDS,
@@ -263,7 +261,10 @@ export class ContactsService {
       );
     }
 
-    if (input.status !== undefined && !CONTACT_STATUSES.includes(input.status)) {
+    if (
+      input.status !== undefined &&
+      !CONTACT_STATUSES.includes(input.status)
+    ) {
       throw new BadRequestException('Invalid Contact Status');
     }
 
@@ -272,6 +273,7 @@ export class ContactsService {
       accountId: this.normalizeOptionalString(input.accountId),
       firstName: firstName ?? undefined,
       lastName: lastName ?? undefined,
+      avatarUrl: normalizeOptionalAvatarUrl(input.avatarUrl, 'Avatar URL'),
       email: email ?? undefined,
       secondaryEmail,
       phone: this.normalizeOptionalString(input.phone),

@@ -7,6 +7,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { hashPassword, validatePassword } from '../auth/password.util.js';
 import type {
   InvitationStatus,
   MemberRole,
@@ -315,6 +316,7 @@ export class OrganizationInvitationsService {
           }
         : null,
       existingUserName: existingUser?.name ?? null,
+      existingUserHasPassword: Boolean(existingUser?.passwordHash),
     };
   }
 
@@ -340,8 +342,18 @@ export class OrganizationInvitationsService {
       }
     }
 
+    let passwordHash: string | undefined;
+    if (input.password !== undefined) {
+      const passwordError = validatePassword(input.password);
+      if (passwordError) {
+        throw new BadRequestException(passwordError);
+      }
+      passwordHash = hashPassword(input.password);
+    }
+
     const result = await this.repository.acceptInvitationByToken(trimmed, {
       name: input.name,
+      passwordHash,
       preferredLocale,
     });
 

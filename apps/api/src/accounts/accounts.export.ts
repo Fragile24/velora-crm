@@ -109,7 +109,9 @@ export function serializeAccountsExport(
 
   if (format === 'json') {
     const projected = accounts.map((account) =>
-      Object.fromEntries(columns.map((col) => [col.key, col.getValue(account)])),
+      Object.fromEntries(
+        columns.map((col) => [col.key, col.getValue(account)]),
+      ),
     );
     return {
       content: JSON.stringify(projected, null, 2),

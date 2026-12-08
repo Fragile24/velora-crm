@@ -1,10 +1,6 @@
 export const SUPPORTED_LOCALES = [
   { code: 'en', name: 'English', nativeName: 'English', dir: 'ltr' },
   { code: 'vi', name: 'Vietnamese', nativeName: 'Tiếng Việt', dir: 'ltr' },
-  { code: 'es', name: 'Spanish', nativeName: 'Español', dir: 'ltr' },
-  { code: 'fr', name: 'French', nativeName: 'Français', dir: 'ltr' },
-  { code: 'de', name: 'German', nativeName: 'Deutsch', dir: 'ltr' },
-  { code: 'ja', name: 'Japanese', nativeName: '日本語', dir: 'ltr' },
 ] as const;
 
 export type SupportedLocaleCode = (typeof SUPPORTED_LOCALES)[number]['code'];
@@ -58,6 +54,7 @@ export const AUDIT_ACTIONS = {
   INVITATION_RESENT: 'INVITATION_RESENT',
   INVITATION_REVOKED: 'INVITATION_REVOKED',
   INVITATION_ACCEPTED: 'INVITATION_ACCEPTED',
+  MEMBER_CREATED: 'MEMBER_CREATED',
   MEMBER_ROLE_UPDATED: 'MEMBER_ROLE_UPDATED',
   MEMBER_PROFILE_UPDATED: 'MEMBER_PROFILE_UPDATED',
   MEMBER_STATUS_UPDATED: 'MEMBER_STATUS_UPDATED',

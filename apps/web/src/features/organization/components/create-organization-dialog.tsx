@@ -59,7 +59,8 @@ export function CreateOrganizationDialog({
   open,
   onOpenChange,
 }: CreateOrganizationDialogProps) {
-  const { currentActor, setTenantSlug, refreshWorkspace } = useTenant();
+  const { tenantSlug, currentActor, setTenantSlug, refreshWorkspace } =
+    useTenant();
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
@@ -67,8 +68,8 @@ export function CreateOrganizationDialog({
   const [defaultLocale, setDefaultLocale] = useState("en");
   const [timezone, setTimezone] = useState("UTC");
   const [defaultCurrency, setDefaultCurrency] = useState("USD");
-  const [ownerName, setOwnerName] = useState(currentActor?.name ?? "");
-  const [ownerEmail, setOwnerEmail] = useState(currentActor?.email ?? "");
+  const [ownerName] = useState(currentActor?.name ?? "");
+  const [ownerEmail] = useState(currentActor?.email ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,7 +78,7 @@ export function CreateOrganizationDialog({
     setError(null);
     setSubmitting(true);
     try {
-      const created = await createOrganizationWorkspace({
+      const created = await createOrganizationWorkspace(tenantSlug, {
         name: name.trim(),
         slug: slug.trim().toLowerCase(),
         plan,
@@ -88,7 +89,7 @@ export function CreateOrganizationDialog({
         ownerName: ownerName.trim() || undefined,
       });
       toast.success(`Created organization "${created.name}"`);
-      setTenantSlug(created.slug, null);
+      setTenantSlug(created.slug);
       await refreshWorkspace();
       setName("");
       setSlug("");
@@ -305,8 +306,11 @@ export function CreateOrganizationDialog({
 
           <fieldset className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
             <legend className="px-1 text-xs font-semibold text-slate-700">
-              Initial Owner Account
+              Owner Account
             </legend>
+            <p className="px-1 text-xs text-slate-500">
+              The signed-in account will own this workspace.
+            </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field>
                 <FieldLabel className="text-xs font-medium text-slate-700">
@@ -315,10 +319,10 @@ export function CreateOrganizationDialog({
                 <Input
                   name="ownerName"
                   value={ownerName}
-                  onValueChange={setOwnerName}
+                  readOnly
                   autoComplete="name"
                   placeholder="Maya Lin"
-                  className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                  className="h-9 w-full rounded-md border border-slate-300 bg-slate-100 px-3 text-sm text-slate-900"
                 />
               </Field>
               <Field>
@@ -329,14 +333,14 @@ export function CreateOrganizationDialog({
                   name="ownerEmail"
                   type="email"
                   value={ownerEmail}
-                  onValueChange={setOwnerEmail}
+                  readOnly
                   autoComplete="email"
                   autoCorrect="off"
                   autoCapitalize="none"
                   spellCheck={false}
                   placeholder="owner@company.com"
                   required
-                  className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                  className="h-9 w-full rounded-md border border-slate-300 bg-slate-100 px-3 text-sm text-slate-900"
                 />
               </Field>
             </div>

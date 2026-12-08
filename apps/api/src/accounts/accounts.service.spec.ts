@@ -66,6 +66,27 @@ describe('AccountsService', () => {
     );
   });
 
+  it('validates avatar URLs on create', async () => {
+    repo.create.mockResolvedValue(
+      makeAccountRow({ avatarUrl: 'https://cdn.velora.io/northstar.png' }),
+    );
+
+    await expect(
+      service.create({ name: 'Acme', avatarUrl: 'ftp://example.com/logo.png' }),
+    ).rejects.toThrow(BadRequestException);
+
+    await service.create({
+      name: 'Acme',
+      avatarUrl: 'https://cdn.velora.io/northstar.png',
+    });
+
+    expect(repo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        avatarUrl: 'https://cdn.velora.io/northstar.png',
+      }),
+    );
+  });
+
   it('rejects invalid email, type, and negative numbers', async () => {
     await expect(
       service.create({ name: 'Acme', email: 'not-an-email' }),
@@ -159,13 +180,7 @@ describe('AccountsService', () => {
     const csvExport = await service.exportAccounts({
       ids: ['account_1'],
       format: 'csv',
-      columns: [
-        'name',
-        'domain',
-        'type',
-        'annualRevenue',
-        'contactCount',
-      ],
+      columns: ['name', 'domain', 'type', 'annualRevenue', 'contactCount'],
     });
 
     expect(csvExport.contentType).toContain('text/csv');

@@ -17,7 +17,11 @@ import {
   type LocaleCode,
   SUPPORTED_LOCALES,
 } from "./locales";
-import { MESSAGES, type TranslationKey } from "./messages";
+import {
+  MESSAGES,
+  type TranslationKey,
+  type TranslationParams,
+} from "./messages";
 
 interface I18nProviderProps {
   orgLocale: string | null | undefined;
@@ -39,11 +43,12 @@ interface I18nContextValue {
   currency: string;
   dateFormat: string;
   timeFormat: string;
-  t: (key: TranslationKey) => string;
+  t: (key: TranslationKey, params?: TranslationParams) => string;
   formatDate: (value: Date | string) => string;
   formatDateTime: (value: Date | string) => string;
   formatCurrency: (amount: number, currencyOverride?: string) => string;
   setPersonalLocale: (next: LocaleCode | null) => Promise<void>;
+  setPreviewLocale: (next: LocaleCode | null) => void;
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
@@ -91,7 +96,13 @@ export function I18nProvider({
   }, [locale]);
 
   const t = useCallback(
-    (key: TranslationKey) => MESSAGES[locale][key] ?? MESSAGES.en[key] ?? key,
+    (key: TranslationKey, params?: TranslationParams) => {
+      const template = MESSAGES[locale][key] ?? MESSAGES.en[key] ?? key;
+      if (!params) return template;
+      return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+        params[name] !== undefined ? String(params[name]) : match,
+      );
+    },
     [locale],
   );
 
@@ -117,6 +128,13 @@ export function I18nProvider({
     (amount: number, currencyOverride?: string) =>
       formatOrgCurrency(amount, currencyOverride ?? currency, locale),
     [currency, locale],
+  );
+
+  const setPreviewLocale = useCallback(
+    (next: LocaleCode | null) => {
+      setOptimistic({ scopeKey, value: next });
+    },
+    [scopeKey],
   );
 
   const setPersonalLocale = useCallback(
@@ -146,6 +164,7 @@ export function I18nProvider({
       formatDateTime,
       formatCurrency,
       setPersonalLocale,
+      setPreviewLocale,
     }),
     [
       locale,
@@ -160,6 +179,7 @@ export function I18nProvider({
       formatDateTime,
       formatCurrency,
       setPersonalLocale,
+      setPreviewLocale,
     ],
   );
 

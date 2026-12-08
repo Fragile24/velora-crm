@@ -6,6 +6,8 @@ import {
   type TenantTransactionClient,
 } from '../database/tenant-db.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { RecordHistoryService } from '../history/record-history.service.js';
+import { ACCOUNT_HISTORY_FIELDS } from './accounts.history.js';
 import type {
   CreateAccountDto,
   UpdateAccountDto,
@@ -24,7 +26,10 @@ const RELATIONS_INCLUDE = {
 
 @Injectable()
 export class AccountsRepository {
-  constructor(private readonly tenantDb: TenantDbService) {}
+  constructor(
+    private readonly tenantDb: TenantDbService,
+    private readonly history: RecordHistoryService,
+  ) {}
 
   findManyPaginated(query: AccountListQuery) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
@@ -62,7 +67,7 @@ export class AccountsRepository {
           await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
         }
 
-        return tx.account.create({
+        const created = await tx.account.create({
           data: {
             tenantId,
             ...this.mapWriteData(data),
@@ -70,6 +75,8 @@ export class AccountsRepository {
           },
           include: RELATIONS_INCLUDE,
         });
+        await this.history.recordCreate(tx, tenantId, 'ACCOUNT', created.id);
+        return created;
       });
     } catch (error) {
       rethrowPrismaError(error, {
@@ -83,7 +90,7 @@ export class AccountsRepository {
       return await this.tenantDb.withTenant(async (tx, tenantId) => {
         const existing = await tx.account.findFirst({
           where: { id, tenantId },
-          select: { id: true },
+          include: RELATIONS_INCLUDE,
         });
         if (!existing) {
           throw new NotFoundException('Account not found');
@@ -93,11 +100,19 @@ export class AccountsRepository {
           await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
         }
 
-        return tx.account.update({
+        const updated = await tx.account.update({
           where: { id },
           data: this.mapWriteData(data),
           include: RELATIONS_INCLUDE,
         });
+        await this.history.recordUpdates(
+          tx,
+          tenantId,
+          'ACCOUNT',
+          [{ entityId: id, before: existing, after: updated }],
+          ACCOUNT_HISTORY_FIELDS,
+        );
+        return updated;
       });
     } catch (error) {
       rethrowPrismaError(error, {
@@ -115,6 +130,7 @@ export class AccountsRepository {
       if (result.count === 0) {
         throw new NotFoundException('Account not found');
       }
+      await this.history.recordDeletes(tx, tenantId, 'ACCOUNT', [id]);
       return { id, deleted: true };
     });
   }
@@ -129,7 +145,33 @@ export class AccountsRepository {
         await this.ensureOwnerInTenant(tx, tenantId, ownerIdToVerify);
       }
       const where = this.buildBulkWhereClause(tenantId, target);
+      const before = await tx.account.findMany({
+        where,
+        include: RELATIONS_INCLUDE,
+      });
       const result = await tx.account.updateMany({ where, data });
+
+      if (before.length > 0) {
+        const after = await tx.account.findMany({
+          where: { tenantId, id: { in: before.map((account) => account.id) } },
+          include: RELATIONS_INCLUDE,
+        });
+        const afterById = new Map(after.map((account) => [account.id, account]));
+        await this.history.recordUpdates(
+          tx,
+          tenantId,
+          'ACCOUNT',
+          before.flatMap((account) => {
+            const updated = afterById.get(account.id);
+            return updated
+              ? [{ entityId: account.id, before: account, after: updated }]
+              : [];
+          }),
+          ACCOUNT_HISTORY_FIELDS,
+          { isBulk: true },
+        );
+      }
+
       return { updatedCount: result.count };
     });
   }
@@ -137,7 +179,18 @@ export class AccountsRepository {
   massDelete(target: ResolvedBulkTarget) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       const where = this.buildBulkWhereClause(tenantId, target);
+      const deleted = await tx.account.findMany({
+        where,
+        select: { id: true },
+      });
       const result = await tx.account.deleteMany({ where });
+      await this.history.recordDeletes(
+        tx,
+        tenantId,
+        'ACCOUNT',
+        deleted.map((account) => account.id),
+        { isBulk: true },
+      );
       return { deletedCount: result.count };
     });
   }
@@ -241,6 +294,7 @@ export class AccountsRepository {
     return {
       ...(input.ownerId !== undefined ? { ownerId: input.ownerId } : {}),
       ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
       ...(input.domain !== undefined ? { domain: input.domain } : {}),
       ...(input.type !== undefined ? { type: input.type } : {}),
       ...(input.industry !== undefined ? { industry: input.industry } : {}),

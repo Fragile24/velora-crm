@@ -16,6 +16,7 @@ export interface AccountResponseDto {
   ownerId: string | null;
   owner: AccountOwnerDto | null;
   name: string;
+  avatarUrl: string | null;
   domain: string | null;
   type: AccountType;
   industry: string | null;
@@ -59,6 +60,7 @@ export function toAccountResponse(
         }
       : null,
     name: account.name,
+    avatarUrl: account.avatarUrl,
     domain: account.domain,
     type: account.type,
     industry: account.industry,

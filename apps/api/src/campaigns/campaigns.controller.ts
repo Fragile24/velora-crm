@@ -14,6 +14,8 @@ import {
 import type { Response } from 'express';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
+import type { LinkLeadToCampaignDto } from '../record-links/dto/link-record.dto.js';
+import { RecordLinksService } from '../record-links/record-links.service.js';
 import { CampaignsService } from './campaigns.service.js';
 import type {
   ExportCampaignsDto,
@@ -27,7 +29,10 @@ import type {
 
 @Controller('campaigns')
 export class CampaignsController {
-  constructor(private readonly campaignsService: CampaignsService) {}
+  constructor(
+    private readonly campaignsService: CampaignsService,
+    private readonly recordLinksService: RecordLinksService,
+  ) {}
 
   @Get()
   @RequirePermissions(PERMISSIONS.CAMPAIGNS_READ)
@@ -61,6 +66,25 @@ export class CampaignsController {
     res.setHeader('Content-Type', contentType);
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return content;
+  }
+
+  @Get(':id/leads')
+  @RequirePermissions(PERMISSIONS.CAMPAIGNS_READ)
+  findLeads(@Param('id') id: string) {
+    return this.recordLinksService.leadsForCampaign(id);
+  }
+
+  @Post(':id/leads')
+  @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.CAMPAIGNS_UPDATE)
+  linkLead(@Param('id') id: string, @Body() body: LinkLeadToCampaignDto) {
+    return this.recordLinksService.linkLeadToCampaign(id, body);
+  }
+
+  @Delete(':id/leads/:leadId')
+  @RequirePermissions(PERMISSIONS.CAMPAIGNS_UPDATE)
+  unlinkLead(@Param('id') id: string, @Param('leadId') leadId: string) {
+    return this.recordLinksService.unlinkLeadFromCampaign(id, leadId);
   }
 
   @Get(':id')

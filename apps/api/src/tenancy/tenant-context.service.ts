@@ -14,6 +14,7 @@ export interface ActiveActor {
   memberId: string;
   email: string;
   name: string;
+  avatarUrl: string | null;
   preferredLocale: string | null;
   baseRole: MemberRole;
   status: MemberStatus;
@@ -22,6 +23,7 @@ export interface ActiveActor {
   roleSlug: string;
   isSystemRole: boolean;
   permissions: readonly Permission[];
+  sessionId?: string;
 }
 
 interface TenantStore {

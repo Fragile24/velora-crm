@@ -24,6 +24,7 @@ import {
 } from "@ui-sdk/react/select";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import type { RefObject } from "react";
+import { AvatarUploadField } from "@/components/crm/avatar-upload-field";
 import {
   CRM_FORM_CHECKBOX_CLASS,
   CRM_FORM_ERROR_CLASS,
@@ -141,6 +142,12 @@ export function LeadInfoSection({
             Company is required.
           </FieldError>
         </Field>
+
+        <AvatarUploadField
+          value={values.avatarUrl}
+          name={[values.firstName, values.lastName].filter(Boolean).join(" ")}
+          onChange={(value) => onChange("avatarUrl", value)}
+        />
 
         <Field name="ownerId">
           <FieldLabel className={CRM_FORM_LABEL_CLASS}>Lead Owner</FieldLabel>

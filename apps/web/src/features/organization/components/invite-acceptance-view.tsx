@@ -17,6 +17,7 @@ import {
   CheckCircle2Icon,
   CheckIcon,
   ChevronDownIcon,
+  LockKeyholeIcon,
   ShieldCheckIcon,
   SparklesIcon,
 } from "lucide-react";
@@ -25,7 +26,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { SUPPORTED_LOCALES } from "@/lib/i18n/locales";
-import { useTenant } from "@/lib/tenant-context";
 import {
   acceptPublicInvitation,
   fetchPublicInvitation,
@@ -42,13 +42,14 @@ const LOCALE_OPTIONS = [
 
 export function InviteAcceptanceView({ token }: { token: string }) {
   const router = useRouter();
-  const { setTenantSlug, refreshWorkspace } = useTenant();
   const { t, formatDateTime } = useI18n();
 
   const [invite, setInvite] = useState<PublicInvitationPreview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [preferredLocale, setPreferredLocale] = useState("__org__");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -87,17 +88,33 @@ export function InviteAcceptanceView({ token }: { token: string }) {
   const handleAccept = async (event: FormEvent) => {
     event.preventDefault();
     setSubmitError(null);
+
+    const needsPassword = !invite?.existingUserHasPassword;
+    if (needsPassword) {
+      if (password.length < 8) {
+        setSubmitError("Password must be at least 8 characters.");
+        return;
+      }
+      if (password !== confirmPassword) {
+        setSubmitError("Passwords do not match.");
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       const result = await acceptPublicInvitation(token, {
         name: name.trim(),
+        ...(needsPassword ? { password } : {}),
         preferredLocale:
           preferredLocale === "__org__" ? null : preferredLocale,
       });
-      setTenantSlug(result.tenantSlug, result.userId);
-      await refreshWorkspace();
-      toast.success(`Welcome to ${result.tenantName}!`);
-      router.push("/organization?tab=members");
+      toast.success(`Welcome to ${result.tenantName}! Sign in to continue.`);
+      const params = new URLSearchParams({
+        email: result.email,
+        notice: "invited",
+      });
+      router.push(`/signin?${params.toString()}`);
     } catch (err) {
       setSubmitError(
         err instanceof Error ? err.message : "Could not accept invitation",
@@ -221,6 +238,52 @@ export function InviteAcceptanceView({ token }: { token: string }) {
                   record assignments.
                 </FieldDescription>
               </Field>
+
+              {!invite.existingUserHasPassword ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel className="text-xs font-medium text-slate-700">
+                      Create Password *
+                    </FieldLabel>
+                    <Input
+                      name="password"
+                      type="password"
+                      value={password}
+                      onValueChange={setPassword}
+                      autoComplete="new-password"
+                      placeholder="At least 8 characters"
+                      required
+                      className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel className="text-xs font-medium text-slate-700">
+                      Confirm Password *
+                    </FieldLabel>
+                    <Input
+                      name="confirmPassword"
+                      type="password"
+                      value={confirmPassword}
+                      onValueChange={setConfirmPassword}
+                      autoComplete="new-password"
+                      placeholder="Repeat your password"
+                      required
+                      className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    />
+                  </Field>
+                </div>
+              ) : (
+                <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs text-blue-800">
+                  <LockKeyholeIcon
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    This email already has a password. Sign in with your
+                    existing password after accepting.
+                  </span>
+                </div>
+              )}
 
               <Field>
                 <FieldLabel className="text-xs font-medium text-slate-700">

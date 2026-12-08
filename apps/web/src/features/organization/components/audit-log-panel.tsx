@@ -24,6 +24,7 @@ const ACTION_FILTERS = [
   { value: "INVITATION_ACCEPTED", label: "Invitation accepted" },
   { value: "MEMBER_ROLE_UPDATED", label: "Member role changed" },
   { value: "MEMBER_STATUS_UPDATED", label: "Member status changed" },
+  { value: "MEMBER_PROFILE_UPDATED", label: "Member profile updated" },
   { value: "MEMBER_REMOVED", label: "Member removed" },
   { value: "OWNERSHIP_TRANSFERRED", label: "Ownership transferred" },
   { value: "ROLE_CREATED", label: "Role created" },

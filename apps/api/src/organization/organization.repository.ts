@@ -1,4 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import type {
   AuditTargetType,
   InvitationStatus,
@@ -63,25 +67,29 @@ export class OrganizationRepository {
       this.prisma.tenant.findUnique({ where: { id: tenantId } }),
       this.tenantDb.withTenant(async (tx, activeTenantId) => {
         const now = new Date();
-        const [activeMembers, suspendedMembers, pendingInvitations, customRoles] =
-          await Promise.all([
-            tx.tenantMember.count({
-              where: { tenantId: activeTenantId, status: 'ACTIVE' },
-            }),
-            tx.tenantMember.count({
-              where: { tenantId: activeTenantId, status: 'SUSPENDED' },
-            }),
-            tx.organizationInvitation.count({
-              where: {
-                tenantId: activeTenantId,
-                status: 'PENDING',
-                expiresAt: { gt: now },
-              },
-            }),
-            tx.organizationRole.count({
-              where: { tenantId: activeTenantId, isSystem: false },
-            }),
-          ]);
+        const [
+          activeMembers,
+          suspendedMembers,
+          pendingInvitations,
+          customRoles,
+        ] = await Promise.all([
+          tx.tenantMember.count({
+            where: { tenantId: activeTenantId, status: 'ACTIVE' },
+          }),
+          tx.tenantMember.count({
+            where: { tenantId: activeTenantId, status: 'SUSPENDED' },
+          }),
+          tx.organizationInvitation.count({
+            where: {
+              tenantId: activeTenantId,
+              status: 'PENDING',
+              expiresAt: { gt: now },
+            },
+          }),
+          tx.organizationRole.count({
+            where: { tenantId: activeTenantId, isSystem: false },
+          }),
+        ]);
         return {
           activeMembers,
           suspendedMembers,
@@ -266,7 +274,9 @@ export class OrganizationRepository {
       if (filters?.search) {
         where.OR = [
           { user: { name: { contains: filters.search, mode: 'insensitive' } } },
-          { user: { email: { contains: filters.search, mode: 'insensitive' } } },
+          {
+            user: { email: { contains: filters.search, mode: 'insensitive' } },
+          },
           { jobTitle: { contains: filters.search, mode: 'insensitive' } },
           { department: { contains: filters.search, mode: 'insensitive' } },
         ];
@@ -298,6 +308,86 @@ export class OrganizationRepository {
         include: MEMBER_INCLUDE,
       }),
     );
+  }
+
+  async createMemberAccount(
+    input: {
+      name: string;
+      email: string;
+      passwordHash: string;
+      role: MemberRole;
+      organizationRoleId: string | null;
+      jobTitle: string | null;
+      department: string | null;
+      roleLabel: string;
+    },
+    audit: AuditLogInput,
+  ) {
+    try {
+      return await this.tenantDb.withTenant(async (tx, tenantId) => {
+        const existingUser = await tx.user.findUnique({
+          where: { email: input.email },
+          select: { id: true },
+        });
+
+        let userId: string;
+        let accountCreated = false;
+
+        if (existingUser) {
+          const existingMembership = await tx.tenantMember.findUnique({
+            where: {
+              tenantId_userId: { tenantId, userId: existingUser.id },
+            },
+            select: { id: true },
+          });
+          if (existingMembership) {
+            throw new ConflictException(
+              'This email is already a member of this workspace',
+            );
+          }
+          userId = existingUser.id;
+        } else {
+          const user = await tx.user.create({
+            data: {
+              name: input.name,
+              email: input.email,
+              passwordHash: input.passwordHash,
+            },
+            select: { id: true },
+          });
+          userId = user.id;
+          accountCreated = true;
+        }
+
+        const member = await tx.tenantMember.create({
+          data: {
+            tenantId,
+            userId,
+            role: input.role,
+            organizationRoleId: input.organizationRoleId,
+            jobTitle: input.jobTitle,
+            department: input.department,
+          },
+          include: MEMBER_INCLUDE,
+        });
+
+        await this.writeAuditLog(tx, tenantId, {
+          ...audit,
+          targetId: member.id,
+          targetLabel: member.user.email,
+          metadata: {
+            role: input.roleLabel,
+            accountCreated,
+          },
+        });
+
+        return { member, accountCreated };
+      });
+    } catch (error) {
+      rethrowPrismaError(error, {
+        conflict: 'An account with this email already exists',
+      });
+    }
   }
 
   countActiveOwners() {
@@ -491,7 +581,7 @@ export class OrganizationRepository {
         }),
         tx.user.findUnique({
           where: { email: rawInvite.email },
-          select: { name: true },
+          select: { name: true, passwordHash: true },
         }),
       ]);
 
@@ -501,7 +591,11 @@ export class OrganizationRepository {
 
   acceptInvitationByToken(
     token: string,
-    input: { name?: string; preferredLocale?: string | null },
+    input: {
+      name?: string;
+      passwordHash?: string;
+      preferredLocale?: string | null;
+    },
   ) {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.current_invite_token', ${token}, true)`;
@@ -515,7 +609,9 @@ export class OrganizationRepository {
       const invitation = await tx.organizationInvitation.findUnique({
         where: { id: rawInvite.id },
         include: {
-          tenant: { select: { id: true, name: true, slug: true, status: true } },
+          tenant: {
+            select: { id: true, name: true, slug: true, status: true },
+          },
           organizationRole: {
             select: { id: true, name: true, slug: true, baseRole: true },
           },
@@ -533,10 +629,23 @@ export class OrganizationRepository {
 
       const fallbackName = invitation.email.split('@')[0] || 'Member';
       const normalizedName = input.name?.trim();
+      const existingUser = await tx.user.findUnique({
+        where: { email: invitation.email },
+        select: { id: true, passwordHash: true },
+      });
+      if (!existingUser?.passwordHash && !input.passwordHash) {
+        throw new BadRequestException(
+          'Create a password to finish joining this workspace',
+        );
+      }
+
       const user = await tx.user.upsert({
         where: { email: invitation.email },
         update: {
           ...(normalizedName ? { name: normalizedName } : {}),
+          ...(!existingUser?.passwordHash && input.passwordHash
+            ? { passwordHash: input.passwordHash }
+            : {}),
           ...(input.preferredLocale !== undefined
             ? { preferredLocale: input.preferredLocale }
             : {}),
@@ -544,11 +653,13 @@ export class OrganizationRepository {
         create: {
           email: invitation.email,
           name: normalizedName || fallbackName,
+          passwordHash: input.passwordHash ?? null,
           preferredLocale: input.preferredLocale ?? null,
         },
       });
 
-      const resolvedRole = invitation.organizationRole?.baseRole ?? invitation.role;
+      const resolvedRole =
+        invitation.organizationRole?.baseRole ?? invitation.role;
       const member = await tx.tenantMember.upsert({
         where: {
           tenantId_userId: { tenantId: invitation.tenantId, userId: user.id },

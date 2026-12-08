@@ -120,7 +120,9 @@ export function serializeContactsExport(
 
   if (format === 'json') {
     const projected = contacts.map((contact) =>
-      Object.fromEntries(columns.map((col) => [col.key, col.getValue(contact)])),
+      Object.fromEntries(
+        columns.map((col) => [col.key, col.getValue(contact)]),
+      ),
     );
     return {
       content: JSON.stringify(projected, null, 2),

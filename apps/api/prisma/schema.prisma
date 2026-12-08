@@ -187,6 +187,44 @@ enum AnalyticsModule {
   CAMPAIGNS
 }
 
+enum NoteEntityType {
+  LEAD
+  ACCOUNT
+  CONTACT
+  DEAL
+  CAMPAIGN
+  ACTIVITY
+}
+
+enum HistoryEntityType {
+  LEAD
+  ACCOUNT
+  CONTACT
+  DEAL
+  CAMPAIGN
+  ACTIVITY
+}
+
+enum DocumentEntityType {
+  LEAD
+  ACCOUNT
+  CONTACT
+  DEAL
+  CAMPAIGN
+  ACTIVITY
+}
+
+enum OAuthProvider {
+  GOOGLE
+  MICROSOFT
+}
+
+enum HistoryAction {
+  CREATED
+  UPDATED
+  DELETED
+}
+
 model Tenant {
   id                   String                   @id @default(cuid())
   name                 String
@@ -215,6 +253,11 @@ model Tenant {
   deals                Deal[]
   activities           Activity[]
   campaigns            Campaign[]
+  notes                Note[]
+  documents            Document[]
+  leadCampaignLinks    LeadCampaignLink[]
+  leadDealLinks        LeadDealLink[]
+  recordHistory        RecordHistory[]
   analyticsDashboards  AnalyticsDashboard[]
   analyticsWidgets     AnalyticsWidget[]
   createdAt            DateTime                 @default(now()) @map("created_at")
@@ -228,8 +271,12 @@ model User {
   email               String                   @unique
   name                String
   passwordHash        String?                  @map("password_hash")
+  avatarUrl           String?                  @map("avatar_url")
   preferredLocale     String?                  @map("preferred_locale")
+  onboardingCompletedAt DateTime?              @map("onboarding_completed_at")
   memberships         TenantMember[]
+  sessions            UserSession[]
+  oauthAccounts       UserOAuthAccount[]
   sentInvitations     OrganizationInvitation[] @relation("InvitationSender")
   acceptedInvitations OrganizationInvitation[] @relation("InvitationAcceptor")
   auditLogs           OrganizationAuditLog[]   @relation("AuditActor")
@@ -240,11 +287,50 @@ model User {
   deals               Deal[]                   @relation("DealOwner")
   activities          Activity[]               @relation("ActivityOwner")
   campaigns           Campaign[]               @relation("CampaignOwner")
+  createdNotes        Note[]                   @relation("NoteAuthor")
+  uploadedDocuments   Document[]               @relation("DocumentUploader")
   createdDashboards   AnalyticsDashboard[]     @relation("AnalyticsDashboardCreator")
   createdAt           DateTime                 @default(now()) @map("created_at")
   updatedAt           DateTime                 @updatedAt @map("updated_at")
 
   @@map("users")
+}
+
+model UserOAuthAccount {
+  id                String        @id @default(cuid())
+  userId            String        @map("user_id")
+  provider          OAuthProvider
+  providerAccountId String        @map("provider_account_id")
+  email             String?
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  @@unique([provider, providerAccountId])
+  @@unique([userId, provider])
+  @@index([email])
+  @@map("user_oauth_accounts")
+}
+
+model UserSession {
+  id            String    @id @default(cuid())
+  userId        String    @map("user_id")
+  tokenHash     String    @unique @map("token_hash")
+  deviceLabel   String?   @map("device_label")
+  userAgent     String?   @map("user_agent") @db.Text
+  ipAddress     String?   @map("ip_address")
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at")
+  expiresAt     DateTime  @map("expires_at")
+  revokedAt     DateTime? @map("revoked_at")
+  revokedReason String?   @map("revoked_reason")
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@index([userId, revokedAt])
+  @@index([userId, lastSeenAt])
+  @@index([expiresAt])
+  @@map("user_sessions")
 }
 
 model TenantMember {
@@ -342,6 +428,7 @@ model Lead {
   firstName      String?     @map("first_name")
   lastName       String      @map("last_name")
   company        String
+  avatarUrl      String?     @map("avatar_url")
   title          String?
   email          String?
   secondaryEmail String?     @map("secondary_email")
@@ -368,6 +455,8 @@ model Lead {
   description    String?     @db.Text
   tenant         Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   owner          User?       @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  campaignLinks  LeadCampaignLink[]
+  dealLinks      LeadDealLink[]
   createdAt      DateTime    @default(now()) @map("created_at")
   updatedAt      DateTime    @updatedAt @map("updated_at")
 
@@ -405,6 +494,7 @@ model Account {
   tenantId      String      @map("tenant_id")
   ownerId       String?     @map("owner_id")
   name          String
+  avatarUrl     String?     @map("avatar_url")
   domain        String?
   type          AccountType @default(PROSPECT)
   industry      String?
@@ -446,6 +536,7 @@ model Contact {
   ownerId        String?       @map("owner_id")
   firstName      String        @map("first_name")
   lastName       String        @map("last_name")
+  avatarUrl      String?       @map("avatar_url")
   email          String
   secondaryEmail String?       @map("secondary_email")
   phone          String?
@@ -500,6 +591,7 @@ model Deal {
   contact         Contact?   @relation(fields: [contactId], references: [id], onDelete: SetNull)
   owner           User?      @relation("DealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   activities      Activity[]
+  leadLinks       LeadDealLink[]
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
 
@@ -564,6 +656,7 @@ model Campaign {
   description     String?        @db.Text
   tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   owner           User?          @relation("CampaignOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  leadLinks       LeadCampaignLink[]
   createdAt       DateTime       @default(now()) @map("created_at")
   updatedAt       DateTime       @updatedAt @map("updated_at")
 
@@ -619,4 +712,92 @@ model AnalyticsWidget {
 
   @@index([tenantId, dashboardId, position])
   @@map("analytics_widgets")
+}
+
+model Note {
+  id          String         @id @default(cuid())
+  tenantId    String         @map("tenant_id")
+  entityType  NoteEntityType @map("entity_type")
+  entityId    String         @map("entity_id")
+  bodyHtml    String         @map("body_html") @db.Text
+  createdById String?        @map("created_by_id")
+  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy   User?          @relation("NoteAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  @@index([tenantId, entityType, entityId, createdAt])
+  @@index([tenantId, createdAt])
+  @@map("notes")
+}
+
+model LeadCampaignLink {
+  id         String   @id @default(cuid())
+  tenantId   String   @map("tenant_id")
+  leadId     String   @map("lead_id")
+  campaignId String   @map("campaign_id")
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lead       Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, leadId, campaignId])
+  @@index([tenantId, leadId, createdAt])
+  @@index([tenantId, campaignId, createdAt])
+  @@map("lead_campaign_links")
+}
+
+model LeadDealLink {
+  id        String   @id @default(cuid())
+  tenantId  String   @map("tenant_id")
+  leadId    String   @map("lead_id")
+  dealId    String   @map("deal_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  deal      Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, leadId, dealId])
+  @@index([tenantId, leadId, createdAt])
+  @@index([tenantId, dealId, createdAt])
+  @@map("lead_deal_links")
+}
+
+model Document {
+  id           String             @id @default(cuid())
+  tenantId     String             @map("tenant_id")
+  entityType   DocumentEntityType @map("entity_type")
+  entityId     String             @map("entity_id")
+  name         String
+  mimeType     String             @map("mime_type")
+  sizeBytes    Int                @map("size_bytes")
+  data         Bytes
+  uploadedById String?            @map("uploaded_by_id")
+  tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  uploadedBy   User?              @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+
+  @@index([tenantId, entityType, entityId, createdAt])
+  @@index([tenantId, createdAt])
+  @@map("documents")
+}
+
+model RecordHistory {
+  id         String            @id @default(cuid())
+  tenantId   String            @map("tenant_id")
+  entityType HistoryEntityType @map("entity_type")
+  entityId   String            @map("entity_id")
+  action     HistoryAction
+  actorId    String?           @map("actor_id")
+  actorName  String?           @map("actor_name")
+  actorEmail String?           @map("actor_email")
+  changes    Json
+  isBulk     Boolean           @default(false) @map("is_bulk")
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdAt  DateTime          @default(now()) @map("created_at")
+
+  @@index([tenantId, entityType, entityId, createdAt])
+  @@index([tenantId, createdAt])
+  @@map("record_history")
 }

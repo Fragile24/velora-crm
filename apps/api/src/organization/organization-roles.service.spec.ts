@@ -13,6 +13,7 @@ const OWNER_ACTOR: ActiveActor = {
   memberId: 'm_owner',
   email: 'maya@velora.io',
   name: 'Maya Lin',
+  avatarUrl: null,
   preferredLocale: null,
   baseRole: 'OWNER',
   status: 'ACTIVE',

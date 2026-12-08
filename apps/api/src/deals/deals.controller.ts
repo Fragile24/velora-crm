@@ -14,20 +14,22 @@ import {
 import type { Response } from 'express';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
+import type { LinkLeadToDealDto } from '../record-links/dto/link-record.dto.js';
+import { RecordLinksService } from '../record-links/record-links.service.js';
 import { DealsService } from './deals.service.js';
 import type {
   ExportDealsDto,
   MassDeleteDealsDto,
   MassUpdateDealsDto,
 } from './dto/deal-bulk.dto.js';
-import type {
-  CreateDealDto,
-  UpdateDealDto,
-} from './dto/create-deal.dto.js';
+import type { CreateDealDto, UpdateDealDto } from './dto/create-deal.dto.js';
 
 @Controller('deals')
 export class DealsController {
-  constructor(private readonly dealsService: DealsService) {}
+  constructor(
+    private readonly dealsService: DealsService,
+    private readonly recordLinksService: RecordLinksService,
+  ) {}
 
   @Get()
   @RequirePermissions(PERMISSIONS.DEALS_READ)
@@ -61,6 +63,25 @@ export class DealsController {
     res.setHeader('Content-Type', contentType);
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return content;
+  }
+
+  @Get(':id/leads')
+  @RequirePermissions(PERMISSIONS.DEALS_READ)
+  findLeads(@Param('id') id: string) {
+    return this.recordLinksService.leadsForDeal(id);
+  }
+
+  @Post(':id/leads')
+  @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.DEALS_UPDATE)
+  linkLead(@Param('id') id: string, @Body() body: LinkLeadToDealDto) {
+    return this.recordLinksService.linkLeadToDeal(id, body);
+  }
+
+  @Delete(':id/leads/:leadId')
+  @RequirePermissions(PERMISSIONS.DEALS_UPDATE)
+  unlinkLead(@Param('id') id: string, @Param('leadId') leadId: string) {
+    return this.recordLinksService.unlinkLeadFromDeal(id, leadId);
   }
 
   @Get(':id')

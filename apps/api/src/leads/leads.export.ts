@@ -20,7 +20,11 @@ const LEAD_EXPORT_COLUMN_MAP: Record<
     label: 'First Name',
     getValue: (l) => l.firstName,
   },
-  lastName: { key: 'lastName', label: 'Last Name', getValue: (l) => l.lastName },
+  lastName: {
+    key: 'lastName',
+    label: 'Last Name',
+    getValue: (l) => l.lastName,
+  },
   company: { key: 'company', label: 'Company', getValue: (l) => l.company },
   title: { key: 'title', label: 'Title', getValue: (l) => l.title },
   email: { key: 'email', label: 'Email', getValue: (l) => l.email },
@@ -109,8 +113,8 @@ const LEAD_EXPORT_COLUMN_MAP: Record<
 export function resolveExportColumns(
   requested?: LeadExportColumnKey[],
 ): CsvColumn<LeadResponseDto>[] {
-  const validKeys = (requested ?? []).filter((key): key is LeadExportColumnKey =>
-    LEAD_EXPORT_COLUMN_KEYS.includes(key),
+  const validKeys = (requested ?? []).filter(
+    (key): key is LeadExportColumnKey => LEAD_EXPORT_COLUMN_KEYS.includes(key),
   );
   const keys = validKeys.length > 0 ? validKeys : [...LEAD_EXPORT_COLUMN_KEYS];
   return keys.map((key) => LEAD_EXPORT_COLUMN_MAP[key]);

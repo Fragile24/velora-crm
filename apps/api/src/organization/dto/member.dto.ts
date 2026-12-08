@@ -1,5 +1,18 @@
-import type { MemberRole, MemberStatus } from '../../generated/prisma/client.js';
+import type {
+  MemberRole,
+  MemberStatus,
+} from '../../generated/prisma/client.js';
 import type { Permission } from '../../rbac/permissions.constants.js';
+
+export interface CreateMemberAccountDto {
+  name?: string;
+  email?: string;
+  password?: string;
+  role?: MemberRole;
+  organizationRoleId?: string | null;
+  jobTitle?: string | null;
+  department?: string | null;
+}
 
 export interface UpdateMemberDto {
   role?: MemberRole;
@@ -31,11 +44,16 @@ export interface OrganizationMemberResponseDto {
   updatedAt: Date;
 }
 
+export interface CreateMemberAccountResponseDto extends OrganizationMemberResponseDto {
+  accountCreated: boolean;
+}
+
 export interface CurrentActorResponseDto {
   userId: string;
   memberId: string;
   name: string;
   email: string;
+  avatarUrl: string | null;
   preferredLocale: string | null;
   baseRole: MemberRole;
   status: MemberStatus;

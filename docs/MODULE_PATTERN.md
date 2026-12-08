@@ -65,6 +65,9 @@ Reuse the shared primitives in `apps/web/src/components/crm/`:
 - `PaginationBar` — `@ui-sdk/react/pagination` + rows-per-page `Select`
 - `BulkActionBar` — Contextual selection bar with cross-page *"Select all N matching"* expansion
 - `ConfirmDeleteDialog` — `@ui-sdk/react/alert-dialog` with async `action` pending state
+- `CrmAvatar` — Safe tenant-supplied avatar with initials/icon fallback, `person` and `organization` variants
+- `AvatarUploadField` — Square-image upload with client-side resize and live preview for create/edit forms
+- `DetailField` — Read-only label/value cell; pair with `CRM_FORM_GRID_CLASS` so detail views mirror the 3-column create form
 
 Organize each feature under `apps/web/src/features/<module>/` (keeping every file well under the 1,000-line lint limit):
 
@@ -92,3 +95,84 @@ apps/web/src/features/<module>/
 - `/<module>/[id]` — Detail view (wrap `await params` inside `<Suspense>` for Next.js 16 Cache Components)
 - `/<module>/[id]/edit` — Modify form (`Cancel`, `Save and New`, `Save`; wrap `await params` inside `<Suspense>`)
 - `/<module>/print` — Print View (wrapped in `<Suspense>`)
+
+## 4. Notes Section (Every Detail View)
+
+Notes are a cross-module feature, not a standalone list page. Every CRM record detail view mounts the shared section:
+
+```tsx
+<NotesSection entityType="LEAD" entityId={lead.id} />
+```
+
+- Supported `entityType` values: `LEAD`, `ACCOUNT`, `CONTACT`, `DEAL`, `CAMPAIGN`, `ACTIVITY` (tasks, meetings, and calls all use `ACTIVITY`).
+- Backend: `apps/api/src/notes/` exposes `GET /api/notes?entityType=&entityId=`, plus `POST`, `PATCH`, and `DELETE` on `/api/notes`.
+- Storage: `Note.bodyHtml` is sanitized on every write with the strict allowlist in `notes.sanitize.ts`. Never bypass `sanitizeNoteHtml()`.
+- Frontend: `apps/web/src/features/notes/` owns the rich-text editor, note cards, APIs, and client-side re-sanitization. Reuse `NotesSection`; do not build per-module note UIs.
+- Permissions: `notes:read`, `notes:create`, `notes:update`, `notes:delete` (backfilled for roles with matching CRM access).
+
+## 5. Documents Module (Cross-Module + Standalone List)
+
+Documents can be attached to any CRM record and are also listed globally at `/documents`.
+
+- Detail pages mount the shared section below Notes:
+  ```tsx
+  <DocumentsSection entityType="LEAD" entityId={lead.id} />
+  ```
+- Supported `entityType` values match Notes: `LEAD`, `ACCOUNT`, `CONTACT`, `DEAL`, `CAMPAIGN`, `ACTIVITY`.
+- Upload limit: **5 MB per document**, enforced in the UI and by Multer.
+- Backend: `apps/api/src/documents/` stores metadata plus the binary in PostgreSQL (`documents.data`), so no filesystem or external object storage is required.
+- Endpoints:
+  - `GET /api/documents` — paginated, searchable, optional `entityType` / `entityId`
+  - `POST /api/documents` — multipart upload (`entityType`, `entityId`, `file`)
+  - `GET /api/documents/:id/download` — attachment download
+  - `DELETE /api/documents/:id`
+- Frontend: `apps/web/src/features/documents/` owns `DocumentsSection`, the standalone `DocumentsWorkspace` at `/documents`, API helpers, and the sidebar entry.
+- Permissions: `documents:read`, `documents:create`, `documents:delete` (backfilled for roles with matching CRM access).
+
+## 6. Record Links (Leads ↔ Campaigns ↔ Deals)
+
+Leads are linked bidirectionally to campaigns and deals through explicit tenant-scoped join tables (`lead_campaign_links`, `lead_deal_links`) with RLS and cascade cleanup.
+
+- Detail sections:
+  - Lead detail: `LeadCampaignsSection` and `LeadDealsSection`
+  - Campaign detail: `<LinkedLeadsSection mode="campaign" sourceId={campaign.id} />`
+  - Deal detail: `<LinkedLeadsSection mode="deal" sourceId={deal.id} />`
+- API:
+  - `GET/POST /api/leads/:id/campaigns`, `DELETE /api/leads/:id/campaigns/:campaignId`
+  - `GET/POST /api/leads/:id/deals`, `DELETE /api/leads/:id/deals/:dealId`
+  - `GET/POST /api/campaigns/:id/leads`, `DELETE /api/campaigns/:id/leads/:leadId`
+  - `GET/POST /api/deals/:id/leads`, `DELETE /api/deals/:id/leads/:leadId`
+- Reads use the source module's read permission; link/unlink uses its update permission.
+- Frontend helpers live in `apps/web/src/features/record-links/`; reuse `LinkPickerDialog` for any future many-to-many record picker.
+
+## 7. First-Run Onboarding
+
+New users complete a first-run wizard at `/onboarding` before entering the CRM shell.
+
+- `User.onboardingCompletedAt` tracks completion. Existing users are backfilled on migration; newly created member accounts start unset.
+- Steps are permission-aware:
+  - Profile (everyone)
+  - Workspace defaults (`organization:update`)
+  - Team invitations (`invitations:create`)
+  - Ready / quick start (everyone)
+- Profile and workspace steps reuse the account and organization APIs. Invitations reuse the bulk invitation endpoint.
+- Completion uses `POST /api/account/onboarding`. `CrmShell` and the sign-in flow redirect users with an unset timestamp to `/onboarding`.
+- UI lives in `apps/web/src/features/onboarding/`; keep step data in state so Back never loses input.
+
+## 5. Change Timeline (Every Detail View)
+
+Every CRM record detail view exposes an **Overview / Timeline** pair through the shared `DetailTabs` wrapper. The Timeline tab is the tenant-scoped, read-only audit trail for that record.
+
+```tsx
+<DetailTabs
+  timeline={<RecordTimeline entityType="LEAD" entityId={lead.id} />}
+>
+  {/* Overview sections and NotesSection */}
+</DetailTabs>
+```
+
+- Supported `entityType` values: `LEAD`, `ACCOUNT`, `CONTACT`, `DEAL`, `CAMPAIGN`, `ACTIVITY`.
+- Backend: `apps/api/src/history/` exposes `GET /api/history?entityType=&entityId=`. Repositories record create, update, delete, and bulk update events inside the same tenant transaction as the record write.
+- Storage: `RecordHistory` keeps the actor snapshot, action, changed field labels, previous/new display values, and a `isBulk` marker. Never expose raw ORM rows.
+- Frontend: `apps/web/src/components/crm/detail-tabs.tsx` and `apps/web/src/features/history/` own the tabbed shell, filters, date grouping, and diff rendering. Reuse them; do not build per-module timelines.
+- Permissions: `history:read` plus the matching module read permission (for example `leads:read`).

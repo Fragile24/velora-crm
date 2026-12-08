@@ -20,6 +20,7 @@ function makeActor(overrides: Partial<ActiveActor> = {}): ActiveActor {
     memberId: 'member-1',
     email: 'owner@velora.io',
     name: 'Alex Rivera',
+    avatarUrl: null,
     preferredLocale: 'en',
     baseRole: 'MEMBER',
     status: 'ACTIVE',

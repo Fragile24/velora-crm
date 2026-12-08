@@ -82,13 +82,13 @@ export function AccountsFilterPanel({
             <FieldLabel className="text-xs font-medium text-slate-700">
               Search
             </FieldLabel>
-            <InputGroup className="flex items-center rounded-md border border-slate-300 bg-white px-2.5 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/20">
+            <InputGroup className="flex items-center rounded-md border border-slate-300 bg-white px-2.5 focus-within:border-blue-600 ">
               <SearchIcon
                 className="h-3.5 w-3.5 shrink-0 text-slate-400"
                 aria-hidden="true"
               />
               <Input
-                type="search"
+                type="text"
                 value={filters.search}
                 onValueChange={(value) => update("search", value)}
                 placeholder="Name, domain, industry…"

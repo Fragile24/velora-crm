@@ -28,6 +28,7 @@ import {
   ShieldAlertIcon,
   Trash2Icon,
   UserCheckIcon,
+  UserPlusIcon,
   UserXIcon,
   XIcon,
 } from "lucide-react";
@@ -44,6 +45,7 @@ import type {
   OrganizationMember,
   OrganizationRole,
 } from "../organization.types";
+import { CreateMemberAccountDialog } from "./create-member-account-dialog";
 import { TransferOwnershipDialog } from "./transfer-ownership-dialog";
 
 const STATUS_FILTERS = [
@@ -80,6 +82,7 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [roleFilter, setRoleFilter] = useState("ALL");
   const [transferOpen, setTransferOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<OrganizationMember | null>(
     null,
   );
@@ -206,16 +209,29 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
             </p>
           </div>
 
-          {isOwner ? (
-            <Button
-              type="button"
-              onClick={() => setTransferOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-3 text-sm font-medium text-amber-900 hover:bg-amber-100"
-            >
-              <CrownIcon className="h-4 w-4" aria-hidden="true" />
-              {t("org.members.transferOwnership")}
-            </Button>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {canUpdate ? (
+              <Button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
+              >
+                <UserPlusIcon className="h-4 w-4" aria-hidden="true" />
+                <span>Create account</span>
+              </Button>
+            ) : null}
+
+            {isOwner ? (
+              <Button
+                type="button"
+                onClick={() => setTransferOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-3 text-sm font-medium text-amber-900 hover:bg-amber-100"
+              >
+                <CrownIcon className="h-4 w-4" aria-hidden="true" />
+                {t("org.members.transferOwnership")}
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         <search className="mt-5 flex flex-wrap items-center gap-3">
@@ -590,6 +606,17 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
           </form>
         </DialogContent>
       </Dialog>
+
+      <CreateMemberAccountDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        roles={roles}
+        currentActorBaseRole={currentActor?.baseRole}
+        onSuccess={async () => {
+          await Promise.all([load(), refreshWorkspace()]);
+          onDataChanged();
+        }}
+      />
 
       <TransferOwnershipDialog
         open={transferOpen}

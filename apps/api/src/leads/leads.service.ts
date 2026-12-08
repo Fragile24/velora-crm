@@ -8,6 +8,7 @@ import {
   type PaginatedResponse,
   parseSortOrder,
 } from '../common/pagination/pagination.util.js';
+import { normalizeOptionalAvatarUrl } from '../common/validation/url.util.js';
 import type {
   LeadRating,
   LeadSource,
@@ -53,7 +54,8 @@ export class LeadsService {
     rawQuery: Record<string, string | string[] | undefined>,
   ): Promise<PaginatedResponse<LeadResponseDto>> {
     const query = parseLeadListQuery(rawQuery);
-    const { items, total } = await this.leadsRepository.findManyPaginated(query);
+    const { items, total } =
+      await this.leadsRepository.findManyPaginated(query);
     return buildPaginatedResponse(
       items.map(toLeadResponse),
       total,
@@ -208,11 +210,7 @@ export class LeadsService {
       sortBy,
       sortOrder,
     );
-    return serializeLeadsExport(
-      leads.map(toLeadResponse),
-      format,
-      dto.columns,
-    );
+    return serializeLeadsExport(leads.map(toLeadResponse), format, dto.columns);
   }
 
   private resolveBulkTarget(dto: BulkLeadTargetDto): ResolvedBulkTarget {
@@ -249,7 +247,9 @@ export class LeadsService {
     if (value === null || value === '') return null;
     const parsed = Number(value);
     if (!Number.isFinite(parsed) || parsed < 0) {
-      throw new BadRequestException(`${fieldName} must be a non-negative number`);
+      throw new BadRequestException(
+        `${fieldName} must be a non-negative number`,
+      );
     }
     return integerOnly ? Math.round(parsed) : parsed;
   }
@@ -273,7 +273,8 @@ export class LeadsService {
       }
     }
 
-    const email = this.normalizeOptionalString(input.email)?.toLowerCase() ??
+    const email =
+      this.normalizeOptionalString(input.email)?.toLowerCase() ??
       (input.email === undefined ? undefined : null);
     const secondaryEmail =
       this.normalizeOptionalString(input.secondaryEmail)?.toLowerCase() ??
@@ -316,6 +317,7 @@ export class LeadsService {
       firstName: this.normalizeOptionalString(input.firstName),
       lastName: lastName ?? undefined,
       company: company ?? undefined,
+      avatarUrl: normalizeOptionalAvatarUrl(input.avatarUrl, 'Avatar URL'),
       title: this.normalizeOptionalString(input.title),
       email,
       secondaryEmail,

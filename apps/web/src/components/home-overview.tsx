@@ -38,61 +38,61 @@ const ANALYTICS_SHORTCUTS = [
 const MODULES: readonly {
   href: string;
   labelKey: TranslationKey;
-  description: string;
+  descriptionKey: TranslationKey;
   icon: typeof UsersRoundIcon;
 }[] = [
   {
     href: "/analytics",
     labelKey: "nav.analytics",
-    description: "Dashboards, KPIs, target meters, funnels, cohorts, and quadrants.",
+    descriptionKey: "home.moduleDesc.analytics",
     icon: BarChart3Icon,
   },
   {
     href: "/leads",
     labelKey: "nav.leads",
-    description: "Capture, qualify, and convert prospective customers.",
+    descriptionKey: "home.moduleDesc.leads",
     icon: UsersRoundIcon,
   },
   {
     href: "/contacts",
     labelKey: "nav.contacts",
-    description: "People, communication preferences, and account links.",
+    descriptionKey: "home.moduleDesc.contacts",
     icon: ContactIcon,
   },
   {
     href: "/accounts",
     labelKey: "nav.accounts",
-    description: "Customer and partner organizations with full profiles.",
+    descriptionKey: "home.moduleDesc.accounts",
     icon: Building2Icon,
   },
   {
     href: "/deals",
     labelKey: "nav.deals",
-    description: "Pipeline stages, values, close dates, and forecasting.",
+    descriptionKey: "home.moduleDesc.deals",
     icon: BriefcaseBusinessIcon,
   },
   {
     href: "/tasks",
     labelKey: "nav.tasks",
-    description: "Follow-ups and to-dos tied to accounts, contacts, and deals.",
+    descriptionKey: "home.moduleDesc.tasks",
     icon: ListTodoIcon,
   },
   {
     href: "/meetings",
     labelKey: "nav.meetings",
-    description: "Customer meetings with schedule and location details.",
+    descriptionKey: "home.moduleDesc.meetings",
     icon: CalendarDaysIcon,
   },
   {
     href: "/calls",
     labelKey: "nav.calls",
-    description: "Inbound and outbound call logs with outcomes.",
+    descriptionKey: "home.moduleDesc.calls",
     icon: PhoneCallIcon,
   },
   {
     href: "/campaigns",
     labelKey: "nav.campaigns",
-    description: "Marketing programs, budgets, and expected revenue.",
+    descriptionKey: "home.moduleDesc.campaigns",
     icon: MegaphoneIcon,
   },
 ];
@@ -100,31 +100,31 @@ const MODULES: readonly {
 const ORG_SHORTCUTS: readonly {
   href: string;
   labelKey: TranslationKey;
-  description: string;
+  descriptionKey: TranslationKey;
   icon: typeof UsersIcon;
 }[] = [
   {
     href: "/organization?tab=invitations",
     labelKey: "org.tabs.invitations",
-    description: "Send single or bulk invites with expiring join links.",
+    descriptionKey: "home.orgDesc.invitations",
     icon: MailPlusIcon,
   },
   {
     href: "/organization?tab=roles",
     labelKey: "org.tabs.roles",
-    description: "Configure custom roles and module permission matrices.",
+    descriptionKey: "home.orgDesc.roles",
     icon: ShieldCheckIcon,
   },
   {
     href: "/organization?tab=localization",
     labelKey: "org.tabs.localization",
-    description: "Set organization & personal language, timezone, and currency.",
+    descriptionKey: "home.orgDesc.localization",
     icon: GlobeIcon,
   },
   {
     href: "/organization?tab=audit",
     labelKey: "org.tabs.audit",
-    description: "Review security events, role changes, and team activity.",
+    descriptionKey: "home.orgDesc.audit",
     icon: HistoryIcon,
   },
 ];
@@ -155,7 +155,7 @@ export function HomeOverview() {
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
             {currentActor
-              ? `Welcome, ${currentActor.name}`
+              ? t("home.welcome", { name: currentActor.name })
               : t("home.title")}
           </h1>
           <p className="max-w-2xl text-sm text-slate-600">{t("home.subtitle")}</p>
@@ -167,7 +167,7 @@ export function HomeOverview() {
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
           >
             <BarChart3Icon className="h-4 w-4" aria-hidden="true" />
-            <span>Open Analytics</span>
+            <span>{t("home.openAnalytics")}</span>
           </Link>
           <Link
             href="/leads/new"
@@ -184,42 +184,60 @@ export function HomeOverview() {
         className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
       >
         <article className="rounded-xl border border-slate-200 bg-white p-5">
-          <p className="text-xs font-medium text-slate-500">My Open Pipeline</p>
+          <p className="text-xs font-medium text-slate-500">
+            {t("home.kpi.pipeline")}
+          </p>
           <p className="mt-2 text-3xl font-semibold text-slate-900 tabular-nums">
             {homeData
               ? formatMetricValue(homeData.kpis.openPipelineValue, "currency", true)
               : "—"}
           </p>
           <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
-            {homeData ? `${homeData.kpis.openDealsCount} active deals` : "Loading…"}
+            {homeData
+              ? t("home.kpi.activeDeals", {
+                  count: homeData.kpis.openDealsCount,
+                })
+              : t("home.loading")}
           </p>
         </article>
 
         <article className="rounded-xl border border-slate-200 bg-white p-5">
-          <p className="text-xs font-medium text-slate-500">Closed Won Revenue</p>
+          <p className="text-xs font-medium text-slate-500">
+            {t("home.kpi.closedWon")}
+          </p>
           <p className="mt-2 text-3xl font-semibold text-slate-900 tabular-nums">
             {homeData
               ? formatMetricValue(homeData.kpis.closedWonValue, "currency", true)
               : "—"}
           </p>
           <p className="mt-1.5 text-xs text-emerald-700 tabular-nums">
-            {homeData ? `${homeData.kpis.winRatePercent}% win rate` : "Loading…"}
-          </p>
-        </article>
-
-        <article className="rounded-xl border border-slate-200 bg-white p-5">
-          <p className="text-xs font-medium text-slate-500">Total Leads</p>
-          <p className="mt-2 text-3xl font-semibold text-slate-900 tabular-nums">
-            {homeData ? homeData.kpis.totalLeads.toLocaleString() : "—"}
-          </p>
-          <p className="mt-1.5 text-xs text-amber-800 tabular-nums">
-            {homeData ? `${homeData.kpis.hotLeadsCount} hot leads` : "Loading…"}
+            {homeData
+              ? t("home.kpi.winRate", {
+                  count: homeData.kpis.winRatePercent,
+                })
+              : t("home.loading")}
           </p>
         </article>
 
         <article className="rounded-xl border border-slate-200 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">
-            Open Tasks & Meetings
+            {t("home.kpi.totalLeads")}
+          </p>
+          <p className="mt-2 text-3xl font-semibold text-slate-900 tabular-nums">
+            {homeData ? homeData.kpis.totalLeads.toLocaleString() : "—"}
+          </p>
+          <p className="mt-1.5 text-xs text-amber-800 tabular-nums">
+            {homeData
+              ? t("home.kpi.hotLeads", {
+                  count: homeData.kpis.hotLeadsCount,
+                })
+              : t("home.loading")}
+          </p>
+        </article>
+
+        <article className="rounded-xl border border-slate-200 bg-white p-5">
+          <p className="text-xs font-medium text-slate-500">
+            {t("home.kpi.openTasks")}
           </p>
           <p className="mt-2 text-3xl font-semibold text-slate-900 tabular-nums">
             {homeData
@@ -231,8 +249,11 @@ export function HomeOverview() {
           </p>
           <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
             {homeData
-              ? `${homeData.kpis.openTasksCount} tasks · ${homeData.kpis.upcomingMeetingsCount} meetings`
-              : "Loading…"}
+              ? t("home.kpi.tasksMeetings", {
+                  tasks: homeData.kpis.openTasksCount,
+                  meetings: homeData.kpis.upcomingMeetingsCount,
+                })
+              : t("home.loading")}
           </p>
         </article>
       </section>
@@ -247,17 +268,17 @@ export function HomeOverview() {
             <div className="mb-4 flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Pipeline by Stage
+                  {t("home.pipelineByStage")}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Live deal value across sales stages
+                  {t("home.pipelineByStageSubtitle")}
                 </p>
               </div>
               <Link
                 href="/analytics?dashboard=deal-insights"
                 className="text-xs font-medium text-blue-700 hover:underline"
               >
-                Deal Insights →
+                {t("home.dealInsights")}
               </Link>
             </div>
             <div className="space-y-3">
@@ -297,17 +318,17 @@ export function HomeOverview() {
             <div className="mb-4 flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Top Open Deals
+                  {t("home.topOpenDeals")}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Highest-value active opportunities
+                  {t("home.topOpenDealsSubtitle")}
                 </p>
               </div>
               <Link
                 href="/deals"
                 className="text-xs font-medium text-blue-700 hover:underline"
               >
-                All Deals →
+                {t("home.allDeals")}
               </Link>
             </div>
             <ul className="divide-y divide-slate-100">
@@ -324,7 +345,7 @@ export function HomeOverview() {
                       {deal.title}
                     </Link>
                     <p className="truncate text-xs text-slate-500">
-                      {deal.accountName ?? "No account"} · {deal.stage}
+                      {deal.accountName ?? t("home.noAccount")} · {deal.stage}
                     </p>
                   </div>
                   <span className="shrink-0 text-sm font-semibold text-slate-900 tabular-nums">
@@ -339,17 +360,17 @@ export function HomeOverview() {
             <div className="mb-4 flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
-                  My Open Activities
+                  {t("home.myOpenActivities")}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Upcoming tasks, meetings & calls
+                  {t("home.myOpenActivitiesSubtitle")}
                 </p>
               </div>
               <Link
                 href="/analytics?dashboard=activity-stats"
                 className="text-xs font-medium text-blue-700 hover:underline"
               >
-                Stats →
+                {t("home.stats")}
               </Link>
             </div>
             <ul className="divide-y divide-slate-100">
@@ -364,7 +385,7 @@ export function HomeOverview() {
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    {act.ownerName ?? "Unassigned"} · {act.priority}
+                    {act.ownerName ?? t("home.unassigned")} · {act.priority}
                   </p>
                 </li>
               ))}
@@ -380,7 +401,7 @@ export function HomeOverview() {
       >
         <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
           <BarChart3Icon className="h-4 w-4 text-slate-600" aria-hidden="true" />
-          <span>Analytics Dashboards</span>
+          <span>{t("home.analyticsDashboards")}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {ANALYTICS_SHORTCUTS.map((dash) => (
@@ -439,7 +460,7 @@ export function HomeOverview() {
                     />
                   </span>
                   <span className="text-xs leading-relaxed text-slate-600">
-                    {item.description}
+                    {t(item.descriptionKey)}
                   </span>
                 </Link>
               </li>
@@ -492,7 +513,7 @@ export function HomeOverview() {
                     />
                   </span>
                   <span className="text-xs leading-relaxed text-slate-600">
-                    {item.description}
+                    {t(item.descriptionKey)}
                   </span>
                 </Link>
               </li>

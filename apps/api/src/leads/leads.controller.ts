@@ -14,6 +14,11 @@ import {
 import type { Response } from 'express';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
+import type {
+  LinkCampaignToLeadDto,
+  LinkDealToLeadDto,
+} from '../record-links/dto/link-record.dto.js';
+import { RecordLinksService } from '../record-links/record-links.service.js';
 import type { CreateLeadDto, UpdateLeadDto } from './dto/create-lead.dto.js';
 import type {
   ExportLeadsDto,
@@ -25,7 +30,10 @@ import { LeadsService } from './leads.service.js';
 
 @Controller('leads')
 export class LeadsController {
-  constructor(private readonly leadsService: LeadsService) {}
+  constructor(
+    private readonly leadsService: LeadsService,
+    private readonly recordLinksService: RecordLinksService,
+  ) {}
 
   @Get()
   @RequirePermissions(PERMISSIONS.LEADS_READ)
@@ -66,6 +74,47 @@ export class LeadsController {
     res.setHeader('Content-Type', contentType);
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return content;
+  }
+
+  @Get(':id/campaigns')
+  @RequirePermissions(PERMISSIONS.LEADS_READ)
+  findCampaigns(@Param('id') id: string) {
+    return this.recordLinksService.campaignsForLead(id);
+  }
+
+  @Post(':id/campaigns')
+  @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.LEADS_UPDATE)
+  linkCampaign(@Param('id') id: string, @Body() body: LinkCampaignToLeadDto) {
+    return this.recordLinksService.linkCampaignToLead(id, body);
+  }
+
+  @Delete(':id/campaigns/:campaignId')
+  @RequirePermissions(PERMISSIONS.LEADS_UPDATE)
+  unlinkCampaign(
+    @Param('id') id: string,
+    @Param('campaignId') campaignId: string,
+  ) {
+    return this.recordLinksService.unlinkCampaignFromLead(id, campaignId);
+  }
+
+  @Get(':id/deals')
+  @RequirePermissions(PERMISSIONS.LEADS_READ)
+  findDeals(@Param('id') id: string) {
+    return this.recordLinksService.dealsForLead(id);
+  }
+
+  @Post(':id/deals')
+  @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.LEADS_UPDATE)
+  linkDeal(@Param('id') id: string, @Body() body: LinkDealToLeadDto) {
+    return this.recordLinksService.linkDealToLead(id, body);
+  }
+
+  @Delete(':id/deals/:dealId')
+  @RequirePermissions(PERMISSIONS.LEADS_UPDATE)
+  unlinkDeal(@Param('id') id: string, @Param('dealId') dealId: string) {
+    return this.recordLinksService.unlinkDealFromLead(id, dealId);
   }
 
   @Get(':id')

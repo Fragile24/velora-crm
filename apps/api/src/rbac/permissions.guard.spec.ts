@@ -4,12 +4,14 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { SESSION_TOKEN_HEADER } from '../auth/auth.constants.js';
+import type { SessionService } from '../auth/session.service.js';
 import type { TenantDbService } from '../database/tenant-db.service.js';
 import type { TenantAwareRequest } from '../tenancy/current-tenant.decorator.js';
 import { PUBLIC_TENANT_KEY } from '../tenancy/public-tenant.decorator.js';
 import { TenantContextService } from '../tenancy/tenant-context.service.js';
 import { PERMISSIONS } from './permissions.constants.js';
-import { PermissionsGuard, USER_ID_HEADER } from './permissions.guard.js';
+import { PermissionsGuard } from './permissions.guard.js';
 import {
   REQUIRED_PERMISSIONS_KEY,
   SKIP_PERMISSIONS_KEY,
@@ -37,33 +39,73 @@ function createHttpContext(
   return { context, request };
 }
 
+function makeMember(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'm_1',
+    userId: 'u_1',
+    role: 'MEMBER',
+    status: 'ACTIVE',
+    organizationRoleId: 'r_sales',
+    user: {
+      id: 'u_1',
+      name: 'Sofia',
+      email: 'sofia@velora.io',
+      avatarUrl: null,
+      preferredLocale: 'vi',
+    },
+    organizationRole: {
+      id: 'r_sales',
+      name: 'Sales Manager',
+      slug: 'sales-manager',
+      isSystem: false,
+      permissions: [PERMISSIONS.LEADS_READ, PERMISSIONS.INVITATIONS_CREATE],
+    },
+    ...overrides,
+  };
+}
+
 describe('PermissionsGuard', () => {
   let reflector: Reflector;
   let tenantContext: TenantContextService;
   let findUniqueMock: ReturnType<typeof vi.fn>;
-  let findManyMock: ReturnType<typeof vi.fn>;
+  let resolveTokenMock: ReturnType<typeof vi.fn>;
   let guard: PermissionsGuard;
 
   beforeEach(() => {
-    delete process.env.ENFORCE_STRICT_ACTOR;
     reflector = new Reflector();
     tenantContext = new TenantContextService();
     findUniqueMock = vi.fn();
-    findManyMock = vi.fn();
+    resolveTokenMock = vi.fn().mockResolvedValue({
+      session: { id: 'session_1', userId: 'u_1' },
+      user: {
+        id: 'u_1',
+        name: 'Sofia',
+        email: 'sofia@velora.io',
+        avatarUrl: null,
+        preferredLocale: 'vi',
+      },
+    });
     const tenantDb = {
       withTenant: vi.fn(async (op: (tx: unknown, tenantId: string) => unknown) =>
         op(
           {
             tenantMember: {
               findUnique: findUniqueMock,
-              findMany: findManyMock,
             },
           },
           't_1',
         ),
       ),
     } as unknown as TenantDbService;
-    guard = new PermissionsGuard(reflector, tenantDb, tenantContext);
+    const sessionService = {
+      resolveToken: resolveTokenMock,
+    } as unknown as SessionService;
+    guard = new PermissionsGuard(
+      reflector,
+      tenantDb,
+      tenantContext,
+      sessionService,
+    );
   });
 
   function mockMetadata(opts: {
@@ -85,38 +127,21 @@ describe('PermissionsGuard', () => {
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
     expect(findUniqueMock).not.toHaveBeenCalled();
+    expect(resolveTokenMock).not.toHaveBeenCalled();
   });
 
   it('allows an active member whose custom role grants the required permission', async () => {
     mockMetadata({ required: [PERMISSIONS.INVITATIONS_CREATE] });
-    findUniqueMock.mockResolvedValue({
-      id: 'm_1',
-      userId: 'u_1',
-      role: 'MEMBER',
-      status: 'ACTIVE',
-      organizationRoleId: 'r_sales',
-      user: {
-        id: 'u_1',
-        name: 'Sofia',
-        email: 'sofia@velora.io',
-        preferredLocale: 'vi',
-      },
-      organizationRole: {
-        id: 'r_sales',
-        name: 'Sales Manager',
-        slug: 'sales-manager',
-        isSystem: false,
-        permissions: [PERMISSIONS.LEADS_READ, PERMISSIONS.INVITATIONS_CREATE],
-      },
-    });
+    findUniqueMock.mockResolvedValue(makeMember());
 
     const { context, request } = createHttpContext({
-      [USER_ID_HEADER]: 'u_1',
+      [SESSION_TOKEN_HEADER]: 'token_1',
     });
 
     await tenantContext.runWithScope(async () => {
       await expect(guard.canActivate(context)).resolves.toBe(true);
       expect(request.actor?.roleName).toBe('Sales Manager');
+      expect(request.actor?.sessionId).toBe('session_1');
       expect(request.actor?.permissions).toContain(
         PERMISSIONS.INVITATIONS_CREATE,
       );
@@ -125,22 +150,36 @@ describe('PermissionsGuard', () => {
 
   it('denies a VIEWER calling a write/delete endpoint with 403 ForbiddenException', async () => {
     mockMetadata({ required: [PERMISSIONS.LEADS_DELETE] });
-    findUniqueMock.mockResolvedValue({
-      id: 'm_viewer',
-      userId: 'u_viewer',
-      role: 'VIEWER',
-      status: 'ACTIVE',
-      organizationRoleId: null,
+    findUniqueMock.mockResolvedValue(
+      makeMember({
+        id: 'm_viewer',
+        userId: 'u_viewer',
+        role: 'VIEWER',
+        organizationRoleId: null,
+        user: {
+          id: 'u_viewer',
+          name: 'Liam',
+          email: 'liam@velora.io',
+          avatarUrl: null,
+          preferredLocale: null,
+        },
+        organizationRole: null,
+      }),
+    );
+    resolveTokenMock.mockResolvedValue({
+      session: { id: 'session_2', userId: 'u_viewer' },
       user: {
         id: 'u_viewer',
         name: 'Liam',
         email: 'liam@velora.io',
+        avatarUrl: null,
         preferredLocale: null,
       },
-      organizationRole: null,
     });
 
-    const { context } = createHttpContext({ [USER_ID_HEADER]: 'u_viewer' });
+    const { context } = createHttpContext({
+      [SESSION_TOKEN_HEADER]: 'token_viewer',
+    });
 
     await tenantContext.runWithScope(async () => {
       await expect(guard.canActivate(context)).rejects.toThrow(
@@ -151,43 +190,77 @@ describe('PermissionsGuard', () => {
 
   it('denies suspended members even when their role has the permission', async () => {
     mockMetadata({ required: [PERMISSIONS.LEADS_READ] });
-    findUniqueMock.mockResolvedValue({
-      id: 'm_susp',
-      userId: 'u_susp',
-      role: 'ADMIN',
-      status: 'SUSPENDED',
-      organizationRoleId: null,
-      user: {
-        id: 'u_susp',
-        name: 'Suspended Admin',
-        email: 'susp@velora.io',
-        preferredLocale: null,
-      },
-      organizationRole: null,
+    findUniqueMock.mockResolvedValue(
+      makeMember({
+        id: 'm_susp',
+        userId: 'u_susp',
+        role: 'ADMIN',
+        status: 'SUSPENDED',
+        organizationRoleId: null,
+        user: {
+          id: 'u_susp',
+          name: 'Suspended Admin',
+          email: 'susp@velora.io',
+          avatarUrl: null,
+          preferredLocale: null,
+        },
+        organizationRole: null,
+      }),
+    );
+
+    const { context } = createHttpContext({
+      [SESSION_TOKEN_HEADER]: 'token_susp',
     });
 
-    const { context } = createHttpContext({ [USER_ID_HEADER]: 'u_susp' });
-
     await expect(guard.canActivate(context)).rejects.toThrow(
       ForbiddenException,
     );
   });
 
-  it('denies unknown x-user-id not belonging to the organization', async () => {
+  it('denies a session user that is not a member of the active workspace', async () => {
     mockMetadata({ required: [PERMISSIONS.LEADS_READ] });
     findUniqueMock.mockResolvedValue(null);
+    resolveTokenMock.mockResolvedValue({
+      session: { id: 'session_3', userId: 'u_outsider' },
+      user: {
+        id: 'u_outsider',
+        name: 'Outsider',
+        email: 'outsider@example.com',
+        avatarUrl: null,
+        preferredLocale: null,
+      },
+    });
 
-    const { context } = createHttpContext({ [USER_ID_HEADER]: 'u_outsider' });
+    const { context } = createHttpContext({
+      [SESSION_TOKEN_HEADER]: 'token_outsider',
+    });
 
     await expect(guard.canActivate(context)).rejects.toThrow(
       ForbiddenException,
     );
   });
 
-  it('rejects missing x-user-id when ENFORCE_STRICT_ACTOR=true', async () => {
-    process.env.ENFORCE_STRICT_ACTOR = 'true';
+  it('requires a session token', async () => {
     mockMetadata({ required: [PERMISSIONS.LEADS_READ] });
     const { context } = createHttpContext({});
+
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(resolveTokenMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a revoked or expired session', async () => {
+    mockMetadata({ required: [PERMISSIONS.LEADS_READ] });
+    resolveTokenMock.mockRejectedValue(
+      new UnauthorizedException(
+        'This account was signed in on another device. Sign in again to continue.',
+      ),
+    );
+
+    const { context } = createHttpContext({
+      [SESSION_TOKEN_HEADER]: 'token_revoked',
+    });
 
     await expect(guard.canActivate(context)).rejects.toThrow(
       UnauthorizedException,

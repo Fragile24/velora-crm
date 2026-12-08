@@ -11,9 +11,19 @@ import {
   type ReactNode,
 } from "react";
 import {
+  fetchAuthSession,
+  signInRequest,
+  signOutRequest,
+} from "@/features/auth/auth.api";
+import type {
+  AuthSessionInfo,
+  AuthUser,
+  SignInResponse,
+} from "@/features/auth/auth.types";
+import {
   apiFetch,
   DEFAULT_TENANT_SLUG,
-  setActiveActorUserId,
+  type ApiError,
 } from "./api-client";
 import { I18nProvider } from "./i18n/i18n-context";
 
@@ -58,6 +68,7 @@ export interface CurrentActor {
   memberId: string;
   name: string;
   email: string;
+  avatarUrl: string | null;
   preferredLocale: string | null;
   baseRole: string;
   status: string;
@@ -68,152 +79,169 @@ export interface CurrentActor {
   permissions: string[];
 }
 
+export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
+
 interface TenantContextValue {
   tenantSlug: string;
   activeTenant: TenantWorkspace | null;
   tenants: TenantWorkspace[];
   members: TenantMember[];
-  activeUserId: string | null;
   currentActor: CurrentActor | null;
-  setTenantSlug: (slug: string, userIdOverride?: string | null) => void;
-  setActiveUserId: (userId: string) => void;
+  authStatus: AuthStatus;
+  sessionUser: AuthUser | null;
+  session: AuthSessionInfo | null;
+  setTenantSlug: (slug: string) => void;
   can: (permission: string) => boolean;
   hasAnyPermission: (permissions: readonly string[]) => boolean;
   refreshWorkspace: () => Promise<void>;
+  signIn: (email: string, password: string) => Promise<SignInResponse>;
+  signOut: () => Promise<void>;
 }
 
 const TenantContext = createContext<TenantContextValue | null>(null);
 const STORAGE_KEY = "velora:active-tenant-slug";
 
-function userStorageKey(slug: string): string {
-  return `velora:active-user:${slug}`;
+function readStoredSlug(): string {
+  if (typeof window === "undefined") return DEFAULT_TENANT_SLUG;
+  return window.localStorage.getItem(STORAGE_KEY) || DEFAULT_TENANT_SLUG;
 }
 
 export function TenantProvider({ children }: { children: ReactNode }) {
-  const [tenantSlug, setTenantSlugState] = useState<string>(() => {
-    if (typeof window === "undefined") return DEFAULT_TENANT_SLUG;
-    return window.localStorage.getItem(STORAGE_KEY) || DEFAULT_TENANT_SLUG;
-  });
-  const [activeUserId, setActiveUserIdState] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null;
-    const slug =
-      window.localStorage.getItem(STORAGE_KEY) || DEFAULT_TENANT_SLUG;
-    return window.localStorage.getItem(userStorageKey(slug));
-  });
+  const [tenantSlug, setTenantSlugState] = useState<string>(readStoredSlug);
   const [tenants, setTenants] = useState<TenantWorkspace[]>([]);
   const [members, setMembers] = useState<TenantMember[]>([]);
   const [currentActor, setCurrentActor] = useState<CurrentActor | null>(null);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>("loading");
+  const [sessionUser, setSessionUser] = useState<AuthUser | null>(null);
+  const [session, setSession] = useState<AuthSessionInfo | null>(null);
 
-  const setTenantSlug = useCallback(
-    (slug: string, userIdOverride?: string | null) => {
-      setTenantSlugState(slug);
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(STORAGE_KEY, slug);
-        const nextUser =
-          userIdOverride !== undefined
-            ? userIdOverride
-            : window.localStorage.getItem(userStorageKey(slug));
-        if (nextUser) {
-          window.localStorage.setItem(userStorageKey(slug), nextUser);
-        }
-        setActiveActorUserId(nextUser);
-        setActiveUserIdState(nextUser);
-      }
-    },
-    [],
-  );
-
-  const setActiveUserId = useCallback(
-    (userId: string) => {
-      setActiveActorUserId(userId);
-      setActiveUserIdState(userId);
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(userStorageKey(tenantSlug), userId);
-      }
-    },
-    [tenantSlug],
-  );
-
-  const loadWorkspace = useCallback(
-    async (slug: string, requestedUserId: string | null) => {
-      const [workspaceList, memberList] = await Promise.all([
-        apiFetch<TenantWorkspace[]>("/api/tenants", { skipTenantHeader: true }),
-        apiFetch<TenantMember[]>("/api/tenants/members", {
-          tenantSlug: slug,
-          skipUserHeader: true,
-        }).catch(() => []),
-      ]);
-
-      const activeMembers = memberList.filter(
-        (m) => !m.status || m.status === "ACTIVE",
-      );
-      const validRequested =
-        requestedUserId &&
-        activeMembers.some((m) => m.userId === requestedUserId)
-          ? requestedUserId
-          : (activeMembers.find((m) => m.role === "OWNER")?.userId ??
-            activeMembers[0]?.userId ??
-            null);
-
-      setActiveActorUserId(validRequested);
-      if (typeof window !== "undefined" && validRequested) {
-        window.localStorage.setItem(userStorageKey(slug), validRequested);
-      }
-
-      const actor = validRequested
-        ? await apiFetch<CurrentActor>("/api/organization/me", {
-            tenantSlug: slug,
-            userId: validRequested,
-          }).catch(() => null)
-        : null;
-
-      return { workspaceList, memberList, validRequested, actor };
-    },
-    [],
-  );
-
-  const refreshWorkspace = useCallback(async () => {
-    try {
-      const { workspaceList, memberList, validRequested, actor } =
-        await loadWorkspace(tenantSlug, activeUserId);
-      setTenants(workspaceList);
-      setMembers(memberList);
-      setActiveUserIdState(validRequested);
-      setCurrentActor(actor);
-
-      if (
-        workspaceList.length > 0 &&
-        !workspaceList.some((w) => w.slug === tenantSlug)
-      ) {
-        setTenantSlug(workspaceList[0].slug);
-      }
-    } catch {
-      // Keep UI functional even if API is momentarily offline
+  const setTenantSlug = useCallback((slug: string) => {
+    setTenantSlugState(slug);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(STORAGE_KEY, slug);
     }
-  }, [activeUserId, loadWorkspace, setTenantSlug, tenantSlug]);
+  }, []);
+
+  const loadWorkspace = useCallback(async (slug: string) => {
+    const [memberList, actor] = await Promise.all([
+      apiFetch<TenantMember[]>("/api/tenants/members", {
+        tenantSlug: slug,
+      }).catch(() => [] as TenantMember[]),
+      apiFetch<CurrentActor>("/api/organization/me", { tenantSlug: slug }),
+    ]);
+    return { memberList, actor };
+  }, []);
 
   useEffect(() => {
     let active = true;
-    loadWorkspace(tenantSlug, activeUserId)
-      .then(({ workspaceList, memberList, validRequested, actor }) => {
+
+    fetchAuthSession()
+      .then((data) => {
         if (!active) return;
-        setTenants(workspaceList);
-        setMembers(memberList);
-        if (validRequested !== activeUserId) {
-          setActiveUserIdState(validRequested);
-        }
-        setCurrentActor(actor);
+        setSessionUser(data.user);
+        setSession(data.session);
+        setTenants(data.workspaces);
+        setAuthStatus("authenticated");
+
+        const stored = readStoredSlug();
+        const nextSlug =
+          data.workspaces.find((workspace) => workspace.slug === stored)
+            ?.slug ??
+          data.workspaces[0]?.slug ??
+          DEFAULT_TENANT_SLUG;
+        setTenantSlug(nextSlug);
       })
       .catch(() => {
-        // Offline tolerance
+        if (!active) return;
+        setAuthStatus("unauthenticated");
+        setSessionUser(null);
+        setSession(null);
+        setTenants([]);
+        setMembers([]);
+        setCurrentActor(null);
       });
+
     return () => {
       active = false;
     };
-  }, [activeUserId, loadWorkspace, tenantSlug]);
+  }, [setTenantSlug]);
+
+  useEffect(() => {
+    if (authStatus !== "authenticated") return;
+
+    let active = true;
+    loadWorkspace(tenantSlug)
+      .then(({ memberList, actor }) => {
+        if (!active) return;
+        setMembers(memberList);
+        setCurrentActor(actor);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        const status = (error as Partial<ApiError>).status;
+        if (status === 401 || status === 403) {
+          setAuthStatus("unauthenticated");
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authStatus, loadWorkspace, tenantSlug]);
+
+  const refreshWorkspace = useCallback(async () => {
+    const data = await fetchAuthSession();
+    setSessionUser(data.user);
+    setSession(data.session);
+    setTenants(data.workspaces);
+
+    const nextSlug = data.workspaces.some(
+      (workspace) => workspace.slug === tenantSlug,
+    )
+      ? tenantSlug
+      : (data.workspaces[0]?.slug ?? DEFAULT_TENANT_SLUG);
+
+    if (nextSlug !== tenantSlug) {
+      setTenantSlug(nextSlug);
+    }
+
+    const { memberList, actor } = await loadWorkspace(nextSlug);
+    setMembers(memberList);
+    setCurrentActor(actor);
+  }, [loadWorkspace, setTenantSlug, tenantSlug]);
+
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      const result = await signInRequest({ email, password });
+      setSessionUser(result.user);
+      setSession(result.session);
+      setTenants(result.workspaces);
+      setAuthStatus("authenticated");
+      setTenantSlug(result.tenantSlug);
+
+      const { memberList, actor } = await loadWorkspace(result.tenantSlug);
+      setMembers(memberList);
+      setCurrentActor(actor);
+      return result;
+    },
+    [loadWorkspace, setTenantSlug],
+  );
+
+  const signOut = useCallback(async () => {
+    try {
+      await signOutRequest();
+    } finally {
+      setAuthStatus("unauthenticated");
+      setSessionUser(null);
+      setSession(null);
+      setTenants([]);
+      setMembers([]);
+      setCurrentActor(null);
+    }
+  }, []);
 
   const activeTenant = useMemo(
-    () => tenants.find((t) => t.slug === tenantSlug) ?? null,
+    () => tenants.find((tenant) => tenant.slug === tenantSlug) ?? null,
     [tenants, tenantSlug],
   );
 
@@ -224,11 +252,11 @@ export function TenantProvider({ children }: { children: ReactNode }) {
 
   const can = useCallback(
     (permission: string) => {
-      if (!currentActor) return true;
+      if (authStatus !== "authenticated" || !currentActor) return false;
       if (currentActor.baseRole === "OWNER") return true;
       return permissionSet.has(permission);
     },
-    [currentActor, permissionSet],
+    [authStatus, currentActor, permissionSet],
   );
 
   const hasAnyPermission = useCallback(
@@ -242,26 +270,32 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       activeTenant,
       tenants,
       members,
-      activeUserId,
       currentActor,
+      authStatus,
+      sessionUser,
+      session,
       setTenantSlug,
-      setActiveUserId,
       can,
       hasAnyPermission,
       refreshWorkspace,
+      signIn,
+      signOut,
     }),
     [
-      tenantSlug,
       activeTenant,
-      tenants,
-      members,
-      activeUserId,
-      currentActor,
-      setTenantSlug,
-      setActiveUserId,
+      authStatus,
       can,
+      currentActor,
       hasAnyPermission,
+      members,
       refreshWorkspace,
+      session,
+      sessionUser,
+      setTenantSlug,
+      signIn,
+      signOut,
+      tenantSlug,
+      tenants,
     ],
   );
 
@@ -269,7 +303,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     <TenantContext.Provider value={value}>
       <I18nProvider
         orgLocale={activeTenant?.defaultLocale}
-        userLocale={currentActor?.preferredLocale}
+        userLocale={currentActor?.preferredLocale ?? sessionUser?.preferredLocale}
         timezone={activeTenant?.timezone ?? "UTC"}
         currency={activeTenant?.defaultCurrency ?? "USD"}
         dateFormat={activeTenant?.dateFormat ?? "YYYY-MM-DD"}

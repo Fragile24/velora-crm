@@ -58,6 +58,7 @@ function mapFormToApiBody(values: LeadFormValues) {
     firstName: values.firstName.trim() || null,
     lastName: values.lastName.trim(),
     company: values.company.trim(),
+    avatarUrl: values.avatarUrl.trim() || null,
     title: values.title.trim() || null,
     email: values.email.trim() || null,
     secondaryEmail: values.secondaryEmail.trim() || null,
