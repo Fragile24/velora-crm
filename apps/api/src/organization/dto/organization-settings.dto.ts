@@ -2,7 +2,6 @@ import type { TenantPlan, TenantStatus } from '../../generated/prisma/client.js'
 
 export interface UpdateOrganizationSettingsDto {
   name?: string;
-  plan?: TenantPlan;
   defaultLocale?: string;
   timezone?: string;
   defaultCurrency?: string;

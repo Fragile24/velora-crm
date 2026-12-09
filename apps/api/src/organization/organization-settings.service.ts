@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma, TenantPlan } from '../generated/prisma/client.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import type { AuditLogListResponseDto } from './dto/audit-log.dto.js';
 import type {
@@ -21,8 +21,6 @@ import {
   SUPPORTED_WEEK_STARTS,
 } from './organization.constants.js';
 import { OrganizationRepository } from './organization.repository.js';
-
-const VALID_PLANS = new Set<TenantPlan>(['FREE', 'PRO', 'ENTERPRISE']);
 
 @Injectable()
 export class OrganizationSettingsService {
@@ -77,14 +75,6 @@ export class OrganizationSettingsService {
       }
       data.name = name;
       changedFields.push('name');
-    }
-
-    if (input.plan !== undefined) {
-      if (!VALID_PLANS.has(input.plan)) {
-        throw new BadRequestException(`Unsupported plan "${input.plan}"`);
-      }
-      data.plan = input.plan;
-      changedFields.push('plan');
     }
 
     if (input.defaultLocale !== undefined) {

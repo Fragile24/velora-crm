@@ -9,6 +9,7 @@ import { ActivitiesModule } from './activities/activities.module.js';
 import { AccountsModule } from './accounts/accounts.module.js';
 import { AnalyticsModule } from './analytics/analytics.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { BillingModule } from './billing/billing.module.js';
 import { CampaignsModule } from './campaigns/campaigns.module.js';
 import { ContactsModule } from './contacts/contacts.module.js';
 import { DatabaseModule } from './database/database.module.js';
@@ -43,6 +44,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     HistoryModule,
     TenantsModule,
     OrganizationModule,
+    BillingModule,
     LeadsModule,
     AccountsModule,
     ContactsModule,

@@ -3,29 +3,15 @@
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectItemIndicator,
-  SelectTrigger,
-  SelectValue,
-} from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import { Building2Icon, CheckIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
+import { Building2Icon, PlusIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { updateOrganizationSettings } from "../organization.api";
-import type { OrganizationSettings, TenantPlan } from "../organization.types";
+import type { OrganizationSettings } from "../organization.types";
 import { CreateOrganizationDialog } from "./create-organization-dialog";
-
-const PLAN_OPTIONS: { value: TenantPlan; label: string }[] = [
-  { value: "FREE", label: "Free" },
-  { value: "PRO", label: "Pro" },
-  { value: "ENTERPRISE", label: "Enterprise" },
-];
 
 interface GeneralSettingsPanelProps {
   settings: OrganizationSettings;
@@ -41,7 +27,6 @@ export function GeneralSettingsPanel({
   const canEdit = can("organization:update");
 
   const [name, setName] = useState(settings.name);
-  const [plan, setPlan] = useState<TenantPlan>(settings.plan);
   const [industry, setIndustry] = useState(settings.industry ?? "");
   const [website, setWebsite] = useState(settings.website ?? "");
   const [phone, setPhone] = useState(settings.phone ?? "");
@@ -58,7 +43,6 @@ export function GeneralSettingsPanel({
     try {
       const updated = await updateOrganizationSettings(tenantSlug, {
         name: name.trim(),
-        plan,
         industry: industry.trim() || null,
         website: website.trim() || null,
         phone: phone.trim() || null,
@@ -144,41 +128,6 @@ export function GeneralSettingsPanel({
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field>
-              <FieldLabel className="text-xs font-medium text-slate-700">
-                Subscription Plan
-              </FieldLabel>
-              <Select
-                items={PLAN_OPTIONS}
-                value={plan}
-                disabled={!canEdit}
-                onValueChange={(next) => {
-                  if (typeof next === "string" && next) {
-                    setPlan(next as TenantPlan);
-                  }
-                }}
-              >
-                <SelectTrigger className="flex h-9 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 disabled:bg-slate-100">
-                  <SelectValue />
-                  <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                </SelectTrigger>
-                <SelectContent className="rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                  {PLAN_OPTIONS.map((item) => (
-                    <SelectItem
-                      key={item.value}
-                      value={item.value}
-                      className="flex cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
-                    >
-                      {item.label}
-                      <SelectItemIndicator>
-                        <CheckIcon className="h-4 w-4 text-blue-700" aria-hidden="true" />
-                      </SelectItemIndicator>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
                 Industry

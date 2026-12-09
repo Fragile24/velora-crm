@@ -520,6 +520,22 @@ async function main() {
     },
   });
 
+  const subscriptionStart = new Date();
+  const subscriptionEnd = new Date(subscriptionStart);
+  subscriptionEnd.setFullYear(subscriptionEnd.getFullYear() + 1);
+  await prisma.billingSubscription.upsert({
+    where: { tenantId: tenant.id },
+    update: {},
+    create: {
+      tenantId: tenant.id,
+      plan: 'PRO',
+      status: 'ACTIVE',
+      interval: 'YEARLY',
+      currentPeriodStart: subscriptionStart,
+      currentPeriodEnd: subscriptionEnd,
+    },
+  });
+
   const ownerSpecs = [
     {
       email: 'maya.lin@velora.io',

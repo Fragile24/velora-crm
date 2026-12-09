@@ -30,6 +30,18 @@ const ACTION_FILTERS = [
   { value: "ROLE_CREATED", label: "Role created" },
   { value: "ROLE_UPDATED", label: "Role updated" },
   { value: "ROLE_DELETED", label: "Role deleted" },
+  { value: "BILLING_PAYMENT_TRANSFERRED", label: "Transfer reported" },
+  { value: "BILLING_PAYMENT_CONFIRMED", label: "Payment confirmed" },
+  { value: "BILLING_PAYMENT_REJECTED", label: "Payment rejected" },
+  { value: "BILLING_PLAN_CHANGED", label: "Plan changed" },
+  {
+    value: "BILLING_SUBSCRIPTION_CANCELED",
+    label: "Plan cancellation scheduled",
+  },
+  {
+    value: "BILLING_SUBSCRIPTION_RESUMED",
+    label: "Plan renewal resumed",
+  },
 ];
 
 const ACTION_LABELS: Record<string, string> = Object.fromEntries(

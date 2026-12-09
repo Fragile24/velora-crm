@@ -7,6 +7,8 @@ import { TENANT_ID_HEADER, TENANT_SLUG_HEADER } from './tenancy/tenant.guard.js'
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     instrument: ObserveInstrument,
+    // Stripe signs the exact request bytes, so keep the raw body for webhooks.
+    rawBody: true,
   });
 
   app.setGlobalPrefix('api');

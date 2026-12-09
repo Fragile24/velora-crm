@@ -9,6 +9,7 @@ import {
 } from "@ui-sdk/react/tabs";
 import {
   Building2Icon,
+  CreditCardIcon,
   GlobeIcon,
   HistoryIcon,
   MailPlusIcon,
@@ -30,6 +31,7 @@ import type {
   OrganizationSettings,
   PermissionGroup,
 } from "../organization.types";
+import { BillingPanel } from "@/features/billing/components/billing-panel";
 import { AuditLogPanel } from "./audit-log-panel";
 import { GeneralSettingsPanel } from "./general-settings-panel";
 import { InvitationsPanel } from "./invitations-panel";
@@ -42,18 +44,22 @@ const VALID_TABS = new Set([
   "members",
   "invitations",
   "roles",
+  "billing",
   "localization",
   "audit",
 ]);
 
 export function OrganizationWorkspace() {
   const searchParams = useSearchParams();
-  const { tenantSlug, currentActor } = useTenant();
+  const { tenantSlug, currentActor, can } = useTenant();
   const { t, locale } = useI18n();
+  const canReadBilling = can("billing:read");
 
   const initialTab = searchParams.get("tab");
+  const requestedTab =
+    initialTab && VALID_TABS.has(initialTab) ? initialTab : "general";
   const [activeTab, setActiveTab] = useState<string>(
-    initialTab && VALID_TABS.has(initialTab) ? initialTab : "general",
+    requestedTab === "billing" && !canReadBilling ? "general" : requestedTab,
   );
   const [settings, setSettings] = useState<OrganizationSettings | null>(null);
   const [roles, setRoles] = useState<OrganizationRole[]>([]);
@@ -226,6 +232,14 @@ export function OrganizationWorkspace() {
               </TabsTabIcon>
               {t("org.tabs.roles")}
             </TabsTab>
+            {canReadBilling ? (
+              <TabsTab value="billing" className="org-tab">
+                <TabsTabIcon>
+                  <CreditCardIcon className="h-4 w-4" aria-hidden="true" />
+                </TabsTabIcon>
+                {t("org.tabs.billing")}
+              </TabsTab>
+            ) : null}
             <TabsTab value="localization" className="org-tab">
               <TabsTabIcon>
                 <GlobeIcon className="h-4 w-4" aria-hidden="true" />
@@ -269,6 +283,12 @@ export function OrganizationWorkspace() {
               onRefresh={loadOrganization}
             />
           </TabsPanel>
+
+          {canReadBilling ? (
+            <TabsPanel value="billing">
+              <BillingPanel />
+            </TabsPanel>
+          ) : null}
 
           <TabsPanel value="localization">
             <LocalizationPanel

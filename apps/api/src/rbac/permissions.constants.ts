@@ -72,6 +72,9 @@ export const PERMISSIONS = {
   ROLES_MANAGE: 'roles:manage',
 
   AUDIT_READ: 'audit:read',
+
+  BILLING_READ: 'billing:read',
+  BILLING_MANAGE: 'billing:manage',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -321,6 +324,23 @@ export const PERMISSION_CATALOG: readonly PermissionGroupDefinition[] = [
     label: 'Security & Audit Log',
     permissions: [
       { key: PERMISSIONS.AUDIT_READ, action: 'read', label: 'View Audit Log' },
+    ],
+  },
+  {
+    key: 'billing',
+    category: 'organization',
+    label: 'Plan & Billing',
+    permissions: [
+      {
+        key: PERMISSIONS.BILLING_READ,
+        action: 'read',
+        label: 'View Plan & Payments',
+      },
+      {
+        key: PERMISSIONS.BILLING_MANAGE,
+        action: 'manage',
+        label: 'Manage Plan & Payments',
+      },
     ],
   },
 ];

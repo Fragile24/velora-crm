@@ -1,0 +1,710 @@
+import {
+  BadGatewayException,
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import type {
+  BillingInterval,
+  BillingProvider,
+  BillingSubscriptionStatus,
+  Prisma,
+} from '../generated/prisma/client.js';
+import type { ActiveActor } from '../tenancy/tenant-context.service.js';
+import {
+  BILLING_PLANS,
+  PLAN_ORDER,
+  getPlanPrice,
+  isBillingInterval,
+  isBillingProvider,
+  isPaidPlan,
+  makePaymentReference,
+  type PaidPlan,
+} from './billing.constants.js';
+import {
+  describeProviders,
+  getBankConfig,
+  getMomoConfig,
+  getStripeConfig,
+} from './billing.config.js';
+import { BillingRepository } from './billing.repository.js';
+import { asBoolean, asObject, asString, parseStripeEvent, readStripePeriod } from './billing.webhook.util.js';
+import {
+  toBillingPaymentDto,
+  toBillingSubscriptionDto,
+  type BillingCheckoutDto,
+  type BillingCheckoutResponseDto,
+  type BillingOverviewDto,
+  type BillingPlanDto,
+  type BillingPaymentDto,
+} from './dto/billing.dto.js';
+import { buildBankTransferInfo } from './providers/bank.provider.js';
+import {
+  createMomoPayment,
+  decodeMomoExtraData,
+  verifyMomoIpn,
+  type MomoIpnPayload,
+} from './providers/momo.provider.js';
+import {
+  createStripeCheckoutSession,
+  createStripePortalSession,
+  setStripeSubscriptionCancellation,
+} from './providers/stripe.provider.js';
+import { verifyStripeSignature } from './providers/signature.util.js';
+
+type JsonObject = Record<string, unknown>;
+
+@Injectable()
+export class BillingService {
+  constructor(private readonly repository: BillingRepository) {}
+
+  async getOverview(tenantId: string): Promise<BillingOverviewDto> {
+    const [tenant, subscriptionRow, payments] = await Promise.all([
+      this.repository.getTenant(tenantId),
+      this.repository.findSubscription(tenantId),
+      this.repository.listPayments(tenantId),
+    ]);
+
+    const subscription = await this.repository.expireIfNeeded(
+      tenantId,
+      subscriptionRow,
+    );
+
+    const plans: BillingPlanDto[] = PLAN_ORDER.map((id) => {
+      const plan = BILLING_PLANS[id];
+      return {
+        id: plan.id,
+        name: plan.name,
+        summary: plan.summary,
+        features: plan.features,
+        prices: plan.prices,
+      };
+    });
+
+    return {
+      plan: subscription?.plan ?? tenant?.plan ?? 'FREE',
+      subscription: subscription
+        ? toBillingSubscriptionDto(subscription)
+        : null,
+      plans,
+      providers: describeProviders(),
+      payments: payments.map(toBillingPaymentDto),
+    };
+  }
+
+  async createCheckout(input: {
+    tenantId: string;
+    actor: ActiveActor;
+    dto: BillingCheckoutDto;
+  }): Promise<BillingCheckoutResponseDto> {
+    const { tenantId, actor, dto } = input;
+    if (!isPaidPlan(dto.plan)) {
+      throw new BadRequestException('Choose the Pro or Enterprise plan.');
+    }
+    if (!isBillingInterval(dto.interval)) {
+      throw new BadRequestException('Choose a monthly or yearly plan.');
+    }
+    if (!isBillingProvider(dto.provider)) {
+      throw new BadRequestException('Choose a payment method.');
+    }
+
+    const plan: PaidPlan = dto.plan;
+    const interval: BillingInterval = dto.interval;
+    const provider: BillingProvider = dto.provider;
+
+    this.assertProviderAvailable(provider);
+
+    const subscription = await this.repository.findSubscription(tenantId);
+    if (
+      provider === 'STRIPE' &&
+      subscription?.stripeSubscriptionId &&
+      subscription.status !== 'CANCELED'
+    ) {
+      throw new ConflictException(
+        'This workspace already has a card subscription. Use Manage billing to change or cancel it.',
+      );
+    }
+
+    const currency =
+      provider === 'STRIPE' ? getStripeConfig().currency : 'VND';
+    const amount = getPlanPrice(plan, interval, currency);
+    const planName = BILLING_PLANS[plan].name;
+    const payment = await this.createPaymentRow(tenantId, actor, {
+      plan,
+      interval,
+      provider,
+      amount,
+      currency,
+      description: `${planName} plan, ${interval === 'YEARLY' ? 'yearly' : 'monthly'}`,
+    });
+
+    try {
+      const result = await this.startProviderPayment({
+        tenantId,
+        actor,
+        paymentId: payment.id,
+        reference: payment.reference,
+        plan,
+        interval,
+        provider,
+        amount,
+        currency,
+        customerId: subscription?.stripeCustomerId ?? null,
+      });
+
+      await this.repository.recordAudit({
+        tenantId,
+        actorId: actor.userId,
+        action: 'BILLING_PAYMENT_CREATED',
+        targetLabel: `${planName} plan`,
+        metadata: {
+          provider,
+          interval,
+          paymentId: payment.id,
+          reference: payment.reference,
+          amount,
+          currency,
+        },
+      });
+
+      return result;
+    } catch (error) {
+      await this.repository
+        .setPaymentStatus(tenantId, payment.id, 'FAILED')
+        .catch(() => undefined);
+      if (error instanceof BadGatewayException) throw error;
+      throw new BadGatewayException(
+        'The payment could not be started. Please try again.',
+      );
+    }
+  }
+
+  async createPortal(tenantId: string): Promise<{ url: string | null }> {
+    const config = getStripeConfig();
+    if (!config.enabled) {
+      throw new BadRequestException('Card billing is not available yet.');
+    }
+    const subscription = await this.repository.findSubscription(tenantId);
+    if (!subscription?.stripeCustomerId) {
+      throw new BadRequestException('This workspace has no card subscription.');
+    }
+    return createStripePortalSession(subscription.stripeCustomerId);
+  }
+
+  async markTransferred(
+    tenantId: string,
+    actor: ActiveActor,
+    paymentId: string,
+  ): Promise<BillingPaymentDto> {
+    const payment = await this.repository.findPayment(tenantId, paymentId);
+    if (!payment || payment.provider !== 'BANK') {
+      throw new BadRequestException('Bank transfer payment not found.');
+    }
+    if (payment.status === 'PAID') {
+      return toBillingPaymentDto(payment);
+    }
+    const updated = await this.repository.setPaymentStatus(
+      tenantId,
+      payment.id,
+      'AWAITING_REVIEW',
+    );
+    await this.repository.recordAudit({
+      tenantId,
+      actorId: actor.userId,
+      action: 'BILLING_PAYMENT_TRANSFERRED',
+      targetLabel: `${payment.plan} plan`,
+      metadata: { paymentId: payment.id, reference: payment.reference },
+    });
+    return toBillingPaymentDto(updated);
+  }
+
+  async confirmPayment(
+    tenantId: string,
+    actor: ActiveActor,
+    paymentId: string,
+  ): Promise<BillingPaymentDto> {
+    const payment = await this.repository.findPayment(tenantId, paymentId);
+    if (!payment) {
+      throw new BadRequestException('Payment not found.');
+    }
+    if (payment.provider !== 'BANK') {
+      throw new BadRequestException(
+        'Only bank transfers are confirmed manually. Card and MoMo payments confirm automatically.',
+      );
+    }
+    if (payment.status !== 'PENDING' && payment.status !== 'AWAITING_REVIEW') {
+      throw new BadRequestException('This payment is not waiting for review.');
+    }
+    if (!isPaidPlan(payment.plan)) {
+      throw new BadRequestException('Payment is not linked to a paid plan.');
+    }
+
+    const result = await this.repository.activatePayment({
+      tenantId,
+      paymentId: payment.id,
+      plan: payment.plan,
+      interval: payment.interval,
+      provider: 'BANK',
+      actorId: actor.userId,
+      startAtExistingEnd: true,
+      auditAction: 'BILLING_PAYMENT_CONFIRMED',
+    });
+
+    return toBillingPaymentDto(result.payment);
+  }
+
+  async rejectPayment(
+    tenantId: string,
+    actor: ActiveActor,
+    paymentId: string,
+  ): Promise<BillingPaymentDto> {
+    const payment = await this.repository.findPayment(tenantId, paymentId);
+    if (!payment) {
+      throw new BadRequestException('Payment not found.');
+    }
+    if (payment.status === 'PAID') {
+      throw new BadRequestException('A paid transfer cannot be rejected.');
+    }
+    const updated = await this.repository.setPaymentStatus(
+      tenantId,
+      payment.id,
+      'CANCELLED',
+    );
+    await this.repository.recordAudit({
+      tenantId,
+      actorId: actor.userId,
+      action: 'BILLING_PAYMENT_REJECTED',
+      targetLabel: `${payment.plan} plan`,
+      metadata: { paymentId: payment.id, reference: payment.reference },
+    });
+    return toBillingPaymentDto(updated);
+  }
+
+  async cancelSubscription(
+    tenantId: string,
+    actor: ActiveActor,
+  ): Promise<BillingOverviewDto> {
+    const subscription = await this.repository.findSubscription(tenantId);
+    if (!subscription || subscription.plan === 'FREE') {
+      throw new BadRequestException('This workspace is on the Free plan.');
+    }
+    if (!subscription.cancelAtPeriodEnd && subscription.stripeSubscriptionId) {
+      await setStripeSubscriptionCancellation(
+        subscription.stripeSubscriptionId,
+        true,
+      );
+    }
+    await this.repository.setCancelAtPeriodEnd(
+      tenantId,
+      true,
+      actor.userId,
+      'BILLING_SUBSCRIPTION_CANCELED',
+    );
+    return this.getOverview(tenantId);
+  }
+
+  async resumeSubscription(
+    tenantId: string,
+    actor: ActiveActor,
+  ): Promise<BillingOverviewDto> {
+    const subscription = await this.repository.findSubscription(tenantId);
+    if (!subscription || subscription.plan === 'FREE') {
+      throw new BadRequestException('This workspace is on the Free plan.');
+    }
+    if (subscription.stripeSubscriptionId) {
+      await setStripeSubscriptionCancellation(
+        subscription.stripeSubscriptionId,
+        false,
+      );
+    }
+    await this.repository.setCancelAtPeriodEnd(
+      tenantId,
+      false,
+      actor.userId,
+      'BILLING_SUBSCRIPTION_RESUMED',
+    );
+    return this.getOverview(tenantId);
+  }
+
+  async handleStripeWebhook(
+    rawBody: Buffer | undefined,
+    signature: string | undefined,
+  ): Promise<{ received: boolean; duplicate?: boolean }> {
+    const config = getStripeConfig();
+    if (!config.enabled || !config.webhookSecret) {
+      throw new ServiceUnavailableException(
+        'Card billing is not available yet.',
+      );
+    }
+    if (!rawBody) {
+      throw new BadRequestException('Missing request body.');
+    }
+
+    const raw = rawBody.toString('utf8');
+    if (
+      !verifyStripeSignature({
+        rawBody: raw,
+        header: signature,
+        secret: config.webhookSecret,
+      })
+    ) {
+      throw new BadRequestException('Invalid webhook signature.');
+    }
+
+    const event = parseStripeEvent(raw);
+    if (!event) {
+      throw new BadRequestException('Invalid webhook payload.');
+    }
+
+    const metadata = asObject(event.object.metadata);
+    const tenantId = asString(metadata.tenantId);
+    const { event: record, isNew } = await this.repository.beginEvent({
+      provider: 'STRIPE',
+      eventId: event.id,
+      type: event.type,
+      tenantId,
+      payload: event as unknown as Prisma.InputJsonValue,
+    });
+
+    if (!isNew && record.processedAt) {
+      return { received: true, duplicate: true };
+    }
+
+    try {
+      await this.processStripeEvent(event.type, event.object);
+      await this.repository.markEventProcessed(record.id);
+      return { received: true };
+    } catch (error) {
+      await this.repository.markEventFailed(
+        record.id,
+        error instanceof Error ? error.message : 'Unknown webhook error',
+      );
+      throw error;
+    }
+  }
+
+  async handleMomoWebhook(payload: MomoIpnPayload): Promise<void> {
+    const config = getMomoConfig();
+    if (!config.enabled) {
+      throw new ServiceUnavailableException(
+        'MoMo payments are not available yet.',
+      );
+    }
+    if (!verifyMomoIpn(payload)) {
+      throw new BadRequestException('Invalid webhook signature.');
+    }
+
+    const tenantId = decodeMomoExtraData(payload.extraData);
+    const orderId = asString(payload.orderId);
+    if (!tenantId || !orderId) {
+      throw new BadRequestException('Missing payment reference.');
+    }
+
+    const eventId = [
+      payload.transId ?? orderId,
+      payload.responseTime ?? '',
+      payload.resultCode ?? '',
+    ].join(':');
+
+    const { event: record, isNew } = await this.repository.beginEvent({
+      provider: 'MOMO',
+      eventId,
+      type: 'payment.ipn',
+      tenantId,
+      payload: payload as unknown as Prisma.InputJsonValue,
+    });
+
+    if (!isNew && record.processedAt) return;
+
+    try {
+      const payment = await this.repository.findPaymentByProviderRef(
+        tenantId,
+        'MOMO',
+        orderId,
+      );
+      if (!payment) {
+        throw new BadRequestException('Payment not found.');
+      }
+      const paidAmount = Number(payload.amount ?? 0);
+      if (paidAmount !== payment.amount) {
+        throw new BadRequestException('Payment amount does not match.');
+      }
+      if (payment.status === 'PAID') {
+        await this.repository.markEventProcessed(record.id);
+        return;
+      }
+
+      if (Number(payload.resultCode ?? -1) === 0) {
+        if (!isPaidPlan(payment.plan)) {
+          throw new BadRequestException('Payment is not linked to a paid plan.');
+        }
+        await this.repository.activatePayment({
+          tenantId,
+          paymentId: payment.id,
+          plan: payment.plan,
+          interval: payment.interval,
+          provider: 'MOMO',
+          providerRef: orderId,
+          startAtExistingEnd: true,
+          auditAction: 'BILLING_PAYMENT_CONFIRMED',
+        });
+      } else {
+        await this.repository.setPaymentStatus(
+          tenantId,
+          payment.id,
+          'FAILED',
+          { resultCode: payload.resultCode ?? null },
+        );
+      }
+
+      await this.repository.markEventProcessed(record.id);
+    } catch (error) {
+      await this.repository.markEventFailed(
+        record.id,
+        error instanceof Error ? error.message : 'Unknown webhook error',
+      );
+      throw error;
+    }
+  }
+
+  private async processStripeEvent(
+    type: string,
+    object: JsonObject,
+  ): Promise<void> {
+    if (type === 'checkout.session.completed') {
+      await this.handleStripeCheckoutCompleted(object);
+      return;
+    }
+    if (type === 'checkout.session.expired') {
+      await this.handleStripeCheckoutExpired(object);
+      return;
+    }
+    if (
+      type === 'customer.subscription.created' ||
+      type === 'customer.subscription.updated' ||
+      type === 'customer.subscription.deleted'
+    ) {
+      await this.handleStripeSubscriptionChanged(type, object);
+    }
+  }
+
+  private async handleStripeCheckoutCompleted(
+    session: JsonObject,
+  ): Promise<void> {
+    if (asString(session.mode) !== 'subscription') return;
+    const metadata = asObject(session.metadata);
+    const tenantId = asString(metadata.tenantId);
+    const paymentId = asString(metadata.paymentId);
+    const plan = metadata.plan;
+    const interval = metadata.interval;
+
+    if (
+      !tenantId ||
+      !paymentId ||
+      !isPaidPlan(plan) ||
+      !isBillingInterval(interval)
+    ) {
+      return;
+    }
+
+    await this.repository.activatePayment({
+      tenantId,
+      paymentId,
+      plan,
+      interval,
+      provider: 'STRIPE',
+      providerRef: asString(session.id),
+      stripe: {
+        status: 'ACTIVE',
+        customerId: asString(session.customer),
+        subscriptionId: asString(session.subscription),
+      },
+      auditAction: 'BILLING_PAYMENT_CONFIRMED',
+    });
+  }
+
+  private async handleStripeCheckoutExpired(
+    session: JsonObject,
+  ): Promise<void> {
+    const metadata = asObject(session.metadata);
+    const tenantId = asString(metadata.tenantId);
+    const paymentId = asString(metadata.paymentId);
+    if (!tenantId || !paymentId) return;
+    const payment = await this.repository.findPayment(tenantId, paymentId);
+    if (!payment || payment.status === 'PAID') return;
+    await this.repository.setPaymentStatus(tenantId, paymentId, 'EXPIRED');
+  }
+
+  private async handleStripeSubscriptionChanged(
+    type: string,
+    subscription: JsonObject,
+  ): Promise<void> {
+    const metadata = asObject(subscription.metadata);
+    const tenantId = asString(metadata.tenantId);
+    const plan = metadata.plan;
+    const interval = metadata.interval;
+    if (!tenantId || !isPaidPlan(plan) || !isBillingInterval(interval)) {
+      return;
+    }
+
+    const stripeStatus = asString(subscription.status) ?? '';
+    const active = stripeStatus === 'active' || stripeStatus === 'trialing';
+    const pastDue = stripeStatus === 'past_due';
+    const ended =
+      type === 'customer.subscription.deleted' ||
+      stripeStatus === 'canceled' ||
+      stripeStatus === 'unpaid' ||
+      stripeStatus === 'incomplete_expired';
+    const status: BillingSubscriptionStatus = active
+      ? 'ACTIVE'
+      : pastDue
+        ? 'PAST_DUE'
+        : 'CANCELED';
+    const period = readStripePeriod(subscription);
+
+    await this.repository.syncStripeSubscription({
+      tenantId,
+      plan,
+      interval,
+      status,
+      currentPeriodStart: period.start,
+      currentPeriodEnd: period.end,
+      cancelAtPeriodEnd: asBoolean(subscription.cancel_at_period_end),
+      stripeCustomerId: asString(subscription.customer),
+      stripeSubscriptionId: asString(subscription.id),
+      downgrade: ended,
+    });
+  }
+
+  private assertProviderAvailable(provider: BillingProvider): void {
+    if (provider === 'STRIPE' && !getStripeConfig().enabled) {
+      throw new BadRequestException('Card payments are not available yet.');
+    }
+    if (provider === 'MOMO' && !getMomoConfig().enabled) {
+      throw new BadRequestException('MoMo payments are not available yet.');
+    }
+    if (provider === 'BANK' && !getBankConfig().enabled) {
+      throw new BadRequestException('Bank transfer is not available yet.');
+    }
+  }
+
+  private async createPaymentRow(
+    tenantId: string,
+    actor: ActiveActor,
+    input: {
+      plan: PaidPlan;
+      interval: BillingInterval;
+      provider: BillingProvider;
+      amount: number;
+      currency: string;
+      description: string;
+    },
+  ) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await this.repository.createPayment(tenantId, {
+          ...input,
+          reference: makePaymentReference(),
+          createdById: actor.userId,
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code !== 'P2002') throw error;
+      }
+    }
+    throw new ConflictException(
+      'Could not reserve a payment reference. Please try again.',
+    );
+  }
+
+  private async startProviderPayment(input: {
+    tenantId: string;
+    actor: ActiveActor;
+    paymentId: string;
+    reference: string;
+    plan: PaidPlan;
+    interval: BillingInterval;
+    provider: BillingProvider;
+    amount: number;
+    currency: string;
+    customerId: string | null;
+  }): Promise<BillingCheckoutResponseDto> {
+    const planName = BILLING_PLANS[input.plan].name;
+
+    if (input.provider === 'STRIPE') {
+      const session = await createStripeCheckoutSession({
+        paymentId: input.paymentId,
+        tenantId: input.tenantId,
+        plan: input.plan,
+        interval: input.interval,
+        amount: input.amount,
+        currency: input.currency,
+        productName: `Velora CRM ${planName}`,
+        customerEmail: input.actor.email,
+        customerId: input.customerId,
+      });
+      const payment = await this.repository.updatePaymentDetails(
+        input.tenantId,
+        input.paymentId,
+        {
+          providerRef: session.id,
+          checkoutUrl: session.url,
+          metadata: { stripeSessionId: session.id },
+        },
+      );
+      return {
+        payment: toBillingPaymentDto(payment),
+        checkoutUrl: session.url,
+        bank: null,
+      };
+    }
+
+    if (input.provider === 'MOMO') {
+      const result = await createMomoPayment({
+        paymentId: input.paymentId,
+        tenantId: input.tenantId,
+        amount: input.amount,
+        orderInfo: `Velora CRM ${planName}`,
+      });
+      const redirectUrl = result.payUrl ?? result.qrCodeUrl ?? result.deeplink;
+      const payment = await this.repository.updatePaymentDetails(
+        input.tenantId,
+        input.paymentId,
+        {
+          providerRef: result.orderId,
+          providerRequestId: result.requestId,
+          checkoutUrl: redirectUrl,
+          metadata: {
+            momoQrCodeUrl: result.qrCodeUrl,
+            momoDeeplink: result.deeplink,
+          },
+        },
+      );
+      return {
+        payment: toBillingPaymentDto(payment),
+        checkoutUrl: redirectUrl,
+        bank: null,
+      };
+    }
+
+    const bank = buildBankTransferInfo({
+      reference: input.reference,
+      amount: input.amount,
+      currency: input.currency,
+    });
+    const payment = await this.repository.findPayment(
+      input.tenantId,
+      input.paymentId,
+    );
+    if (!payment || !bank) {
+      throw new BadGatewayException(
+        'Bank transfer details are not available yet.',
+      );
+    }
+    return {
+      payment: toBillingPaymentDto(payment),
+      checkoutUrl: null,
+      bank,
+    };
+  }
+}

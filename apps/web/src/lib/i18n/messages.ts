@@ -80,6 +80,7 @@ export interface TranslationDictionary {
   "org.tabs.roles": string;
   "org.tabs.localization": string;
   "org.tabs.audit": string;
+  "org.tabs.billing": string;
   "org.stats.activeMembers": string;
   "org.stats.pendingInvites": string;
   "org.stats.customRoles": string;
@@ -363,6 +364,7 @@ const EN: TranslationDictionary = {
   "org.tabs.roles": "Roles & Permissions",
   "org.tabs.localization": "Language & Regional",
   "org.tabs.audit": "Audit Log",
+  "org.tabs.billing": "Billing",
   "org.stats.activeMembers": "Active Members",
   "org.stats.pendingInvites": "Pending Invites",
   "org.stats.customRoles": "Custom Roles",
@@ -674,6 +676,7 @@ const VI: TranslationDictionary = {
   "org.tabs.roles": "Vai trò & Quyền",
   "org.tabs.localization": "Ngôn ngữ & Khu vực",
   "org.tabs.audit": "Nhật ký",
+  "org.tabs.billing": "Thanh toán",
   "org.stats.activeMembers": "Thành viên hoạt động",
   "org.stats.pendingInvites": "Lời mời đang chờ",
   "org.stats.customRoles": "Vai trò tùy chỉnh",

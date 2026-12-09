@@ -26,7 +26,6 @@ export function updateOrganizationSettings(
   tenantSlug: string,
   payload: Partial<{
     name: string;
-    plan: TenantPlan;
     defaultLocale: string;
     timezone: string;
     defaultCurrency: string;
