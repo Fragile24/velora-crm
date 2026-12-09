@@ -102,8 +102,7 @@ export function CreateRoleDialog({
               Create Custom Role
             </DialogTitle>
             <DialogDescription className="text-sm text-slate-600">
-              Define a custom RBAC role and customize its module permissions in
-              the matrix.
+              Define a custom role and choose its module permissions.
             </DialogDescription>
           </div>
           <DialogClose

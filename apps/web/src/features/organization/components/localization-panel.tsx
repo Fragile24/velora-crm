@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
-import { CheckIcon, ChevronDownIcon, GlobeIcon, PaletteIcon, SparklesIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, GlobeIcon, PaletteIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { ThemeModeSelector } from "@/components/crm/theme-toggle";
 import { useI18n } from "@/lib/i18n/i18n-context";
@@ -490,11 +490,11 @@ export function LocalizationPanel({
 
         <aside className="rounded-xl border border-slate-200 bg-white p-6">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <SparklesIcon className="h-4 w-4 text-blue-700" aria-hidden="true" />
+            <GlobeIcon className="h-4 w-4 text-blue-700" aria-hidden="true" />
             {t("org.localization.previewTitle")}
           </h3>
           <p className="mt-1 text-xs text-slate-600">
-            Real-time formatting sample using{" "}
+            Formatting sample using{" "}
             <span className="font-mono font-medium text-slate-800">
               {previewLocale}
             </span>{" "}

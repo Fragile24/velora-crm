@@ -32,7 +32,6 @@ import {
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PlusIcon,
-  SparklesIcon,
   UserRoundIcon,
   XIcon,
 } from "lucide-react";
@@ -48,6 +47,7 @@ import {
 import { CreateOrganizationDialog } from "@/features/organization/components/create-organization-dialog";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
+import { BrandMark } from "./brand-mark";
 import { CrmAvatar } from "./crm-avatar";
 import { ActiveRouteTitle, SidebarNavList } from "./sidebar-nav";
 import { LanguageSwitcher } from "./language-switcher";
@@ -119,18 +119,11 @@ export function CrmShell({ children }: { children: ReactNode }) {
   if (authStatus !== "authenticated" || !currentActor) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-[var(--surface-canvas)]">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <span className="flex h-10 w-10 animate-pulse items-center justify-center rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]">
-            <SparklesIcon className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <div>
-            <p className="text-sm font-semibold text-[var(--text-primary)]">
-              {t("header.loadingWorkspace")}
-            </p>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
-              {t("header.loadingSession")}
-            </p>
-          </div>
+        <div className="flex items-center gap-3">
+          <BrandMark className="h-9 w-9" />
+          <p className="text-sm font-medium text-[var(--text-muted)]">
+            {t("header.loadingWorkspace")}
+          </p>
         </div>
       </div>
     );
@@ -217,11 +210,10 @@ export function CrmShell({ children }: { children: ReactNode }) {
         >
           <Link
             href="/"
+            aria-label="Velora CRM"
             className="flex min-w-0 items-center gap-2.5 text-sm font-semibold tracking-tight text-[var(--text-primary)]"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs">
-              <SparklesIcon className="h-4 w-4" aria-hidden="true" />
-            </span>
+            <BrandMark className="h-8 w-8" />
             {!collapsed ? <span className="truncate">Velora CRM</span> : null}
           </Link>
 
@@ -313,9 +305,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                 <DrawerContent className="flex h-dvh w-72 max-w-[82vw] flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)] text-[var(--text-primary)] shadow-2xl">
                   <div className="flex h-14 items-center justify-between border-b border-[var(--border-subtle)] px-4">
                     <DrawerTitle className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--accent-foreground)]">
-                        <SparklesIcon className="h-4 w-4" aria-hidden="true" />
-                      </span>
+                      <BrandMark className="h-7 w-7" />
                       Velora CRM
                     </DrawerTitle>
                     <DrawerClose

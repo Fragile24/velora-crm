@@ -54,6 +54,13 @@ const STATUS_BADGE_STYLES: Record<InvitationStatus, string> = {
   REVOKED: "border-slate-200 bg-slate-100 text-slate-600",
 };
 
+const STATUS_LABELS: Record<InvitationStatus, string> = {
+  PENDING: "Pending",
+  ACCEPTED: "Accepted",
+  EXPIRED: "Expired",
+  REVOKED: "Revoked",
+};
+
 interface InvitationsPanelProps {
   roles: OrganizationRole[];
   onDataChanged: () => void;
@@ -289,7 +296,7 @@ export function InvitationsPanel({
                       <span
                         className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${STATUS_BADGE_STYLES[inv.effectiveStatus]}`}
                       >
-                        {inv.effectiveStatus}
+                        {STATUS_LABELS[inv.effectiveStatus]}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">

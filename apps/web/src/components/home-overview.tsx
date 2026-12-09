@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ArrowRightIcon,
   BarChart3Icon,
   BriefcaseBusinessIcon,
   Building2Icon,
@@ -19,21 +18,30 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ApiStatus } from "@/components/api-status";
 import { fetchHomeAnalytics } from "@/features/analytics/analytics.api";
 import { CHART_COLORS, formatMetricValue } from "@/features/analytics/analytics.format";
 import type { HomeAnalyticsData } from "@/features/analytics/analytics.types";
+import {
+  ACTIVITY_MODULE_CONFIG,
+  getActivityPriorityLabel,
+} from "@/features/activities/activities.constants";
+import type { ActivityModuleType, ActivityPriority } from "@/features/activities/activities.types";
+import { getStageLabel } from "@/features/deals/deals.constants";
+import type { DealStage } from "@/features/deals/deals.types";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TranslationKey } from "@/lib/i18n/messages";
 import { useTenant } from "@/lib/tenant-context";
 
-const ANALYTICS_SHORTCUTS = [
-  { slug: "org-overview", label: "Org Overview" },
-  { slug: "lead-analytics", label: "Lead Analytics" },
-  { slug: "deal-insights", label: "Deal Insights" },
-  { slug: "activity-stats", label: "Activity Stats" },
-  { slug: "marketing-metrics", label: "Marketing Metrics" },
-] as const;
+const ANALYTICS_SHORTCUTS: readonly {
+  slug: string;
+  labelKey: TranslationKey;
+}[] = [
+  { slug: "org-overview", labelKey: "home.dashboard.orgOverview" },
+  { slug: "lead-analytics", labelKey: "home.dashboard.leadAnalytics" },
+  { slug: "deal-insights", labelKey: "home.dashboard.dealInsights" },
+  { slug: "activity-stats", labelKey: "home.dashboard.activityStats" },
+  { slug: "marketing-metrics", labelKey: "home.dashboard.marketingMetrics" },
+];
 
 const MODULES: readonly {
   href: string;
@@ -178,7 +186,7 @@ export function HomeOverview() {
         </div>
       </header>
 
-      {/* Zoho-style Home KPI Strip */}
+      {/* Workspace key metrics */}
       <section
         aria-label="Workspace key metrics"
         className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
@@ -258,7 +266,7 @@ export function HomeOverview() {
         </article>
       </section>
 
-      {/* Live Home Analytics Preview Cards */}
+      {/* Home analytics preview cards */}
       {homeData ? (
         <section
           aria-label="Home analytics widgets"
@@ -345,7 +353,8 @@ export function HomeOverview() {
                       {deal.title}
                     </Link>
                     <p className="truncate text-xs text-slate-500">
-                      {deal.accountName ?? t("home.noAccount")} · {deal.stage}
+                      {deal.accountName ?? t("home.noAccount")} ·{" "}
+                      {getStageLabel(deal.stage as DealStage)}
                     </p>
                   </div>
                   <span className="shrink-0 text-sm font-semibold text-slate-900 tabular-nums">
@@ -381,11 +390,15 @@ export function HomeOverview() {
                       {act.subject}
                     </span>
                     <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-                      {act.type}
+                      {ACTIVITY_MODULE_CONFIG[act.type as ActivityModuleType]
+                        ?.singular ?? act.type}
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    {act.ownerName ?? t("home.unassigned")} · {act.priority}
+                    {act.ownerName ?? t("home.unassigned")} ·{" "}
+                    {getActivityPriorityLabel(
+                      act.priority as ActivityPriority,
+                    )}
                   </p>
                 </li>
               ))}
@@ -410,7 +423,7 @@ export function HomeOverview() {
               href={`/analytics?dashboard=${dash.slug}`}
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900"
             >
-              {dash.label}
+              {t(dash.labelKey)}
             </Link>
           ))}
         </div>
@@ -420,47 +433,38 @@ export function HomeOverview() {
         aria-labelledby="crm-modules-heading"
         className="rounded-xl border border-slate-200 bg-white p-6"
       >
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h2
-              id="crm-modules-heading"
-              className="text-base font-semibold text-slate-900"
-            >
-              {t("home.modulesHeading")}
-            </h2>
-            <p className="mt-0.5 text-sm text-slate-600">
-              {t("home.modulesSubheading")}
-            </p>
-          </div>
-          <Link
-            href="/leads/new"
-            className="text-sm font-medium text-blue-700 hover:underline"
+        <div className="mb-4">
+          <h2
+            id="crm-modules-heading"
+            className="text-base font-semibold text-slate-900"
           >
-            {t("home.createLead")}
-          </Link>
+            {t("home.modulesHeading")}
+          </h2>
+          <p className="mt-0.5 text-sm text-slate-600">
+            {t("home.modulesSubheading")}
+          </p>
         </div>
 
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <ul className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
           {MODULES.map((item) => {
             const Icon = item.icon;
             return (
-              <li key={item.href}>
+              <li key={item.href} className="border-b border-slate-100">
                 <Link
                   href={item.href}
-                  className="crm-card-link group flex h-full flex-col gap-2 rounded-lg border border-slate-200 bg-white p-4 hover:border-blue-300 hover:bg-blue-50/50"
+                  className="group flex items-start gap-3 rounded-sm py-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
-                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-700 group-hover:bg-blue-100">
-                    <Icon className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <span className="flex items-center gap-1 text-sm font-semibold text-slate-900">
-                    {t(item.labelKey)}
-                    <ArrowRightIcon
-                      className="h-3.5 w-3.5 text-slate-400 transition-transform duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-blue-700"
-                      aria-hidden="true"
-                    />
-                  </span>
-                  <span className="text-xs leading-relaxed text-slate-600">
-                    {t(item.descriptionKey)}
+                  <Icon
+                    className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 group-hover:text-blue-700"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-slate-900 group-hover:text-blue-700">
+                      {t(item.labelKey)}
+                    </span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">
+                      {t(item.descriptionKey)}
+                    </span>
                   </span>
                 </Link>
               </li>
@@ -493,27 +497,26 @@ export function HomeOverview() {
           </Link>
         </div>
 
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <ul className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-4">
           {ORG_SHORTCUTS.map((item) => {
             const Icon = item.icon;
             return (
-              <li key={item.href}>
+              <li key={item.href} className="border-b border-slate-100">
                 <Link
                   href={item.href}
-                  className="crm-card-link group flex h-full flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50/60 p-4 hover:border-blue-300 hover:bg-blue-50/50"
+                  className="group flex items-start gap-3 rounded-sm py-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
-                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-blue-700 shadow-xs">
-                    <Icon className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <span className="flex items-center gap-1 text-sm font-semibold text-slate-900">
-                    {t(item.labelKey)}
-                    <ArrowRightIcon
-                      className="h-3.5 w-3.5 text-slate-400 transition-transform duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-blue-700"
-                      aria-hidden="true"
-                    />
-                  </span>
-                  <span className="text-xs leading-relaxed text-slate-600">
-                    {t(item.descriptionKey)}
+                  <Icon
+                    className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 group-hover:text-blue-700"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-slate-900 group-hover:text-blue-700">
+                      {t(item.labelKey)}
+                    </span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">
+                      {t(item.descriptionKey)}
+                    </span>
                   </span>
                 </Link>
               </li>
@@ -521,8 +524,6 @@ export function HomeOverview() {
           })}
         </ul>
       </section>
-
-      <ApiStatus />
     </div>
   );
 }

@@ -15,7 +15,10 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { colSpanToGridClass } from "../analytics.format";
-import type { AnalyticsWidgetRecord } from "../analytics.types";
+import type {
+  AnalyticsModule,
+  AnalyticsWidgetRecord,
+} from "../analytics.types";
 import { ChartWidget } from "./renderers/chart-widget";
 import { CohortWidget, QuadrantWidget } from "./renderers/cohort-quadrant-widget";
 import { ComparatorWidget } from "./renderers/comparator-widget";
@@ -42,6 +45,15 @@ const WIDTH_OPTIONS = [
   { span: 12, label: "Full width (12/12)" },
 ] as const;
 
+const MODULE_LABELS: Record<AnalyticsModule, string> = {
+  LEADS: "Leads",
+  DEALS: "Deals",
+  CONTACTS: "Contacts",
+  ACCOUNTS: "Accounts",
+  ACTIVITIES: "Activities",
+  CAMPAIGNS: "Campaigns",
+};
+
 export function WidgetCard({
   widget,
   canManage,
@@ -62,8 +74,8 @@ export function WidgetCard({
             <h3 className="truncate text-sm font-semibold text-slate-900">
               {widget.title}
             </h3>
-            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-600">
-              {widget.module}
+            <span className="text-[11px] text-slate-500">
+              {MODULE_LABELS[widget.module]}
             </span>
           </div>
           {widget.subtitle ? (

@@ -273,7 +273,7 @@ export function RolesRbacPanel({
                     onGroupChange={updateGroupPermissions}
                   />
                   <PermissionSection
-                    title="Organization & Governance Permissions"
+                    title="Organization Permissions"
                     groups={orgGroups}
                     selectedPermissions={draftPermissions}
                     disabled={!roleIsEditable}
@@ -339,7 +339,7 @@ function PermissionSection({
 
   return (
     <div className="space-y-2.5">
-      <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+      <h4 className="text-xs font-semibold text-slate-500">
         {title}
       </h4>
       <div className="space-y-2">

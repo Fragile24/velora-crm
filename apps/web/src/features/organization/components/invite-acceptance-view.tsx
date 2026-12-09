@@ -19,11 +19,11 @@ import {
   ChevronDownIcon,
   LockKeyholeIcon,
   ShieldCheckIcon,
-  SparklesIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import { BrandMark } from "@/components/crm/brand-mark";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { SUPPORTED_LOCALES } from "@/lib/i18n/locales";
 import {
@@ -128,9 +128,7 @@ export function InviteAcceptanceView({ token }: { token: string }) {
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
         <div className="flex items-center gap-2.5 text-sm font-semibold text-slate-900">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-700 text-white">
-            <SparklesIcon className="h-4 w-4" aria-hidden="true" />
-          </span>
+          <BrandMark className="h-8 w-8" />
           <span>Velora CRM</span>
         </div>
 
@@ -178,10 +176,7 @@ export function InviteAcceptanceView({ token }: { token: string }) {
           </div>
         ) : (
           <div className="mt-6">
-            <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-              {t("invite.title")}
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
               {invite.organization.name}
             </h1>
             <p className="mt-1 text-sm text-slate-600">{t("invite.subtitle")}</p>

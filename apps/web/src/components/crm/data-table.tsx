@@ -127,7 +127,7 @@ export function DataTable<T extends { id: string }>({
                       {column.sortKey ? (
                         <button
                           type="button"
-                          aria-description="Sortable"
+                          aria-label={`Sort by ${column.header}`}
                           onClick={() => onSortChange(column.sortKey!)}
                           className={
                             column.align === "right" ? "justify-end" : ""

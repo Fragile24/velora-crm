@@ -263,13 +263,7 @@ input[type="search"]::-webkit-search-decoration {
 [data-slot="menu-item"] {
   transition:
     background-color var(--dur-fast) var(--ease-snappy),
-    color var(--dur-fast) var(--ease-snappy),
-    transform var(--dur-fast) var(--ease-snappy);
-}
-
-[data-slot="select-item"][data-highlighted],
-[data-slot="menu-item"][data-highlighted] {
-  transform: translateX(2px);
+    color var(--dur-fast) var(--ease-snappy);
 }
 
 [data-slot="dialog-backdrop"],
@@ -356,18 +350,12 @@ input[type="search"]::-webkit-search-decoration {
   color: var(--text-muted);
   transition:
     background-color var(--dur-fast) var(--ease-snappy),
-    color var(--dur-fast) var(--ease-snappy),
-    transform var(--dur-fast) var(--ease-snappy);
+    color var(--dur-fast) var(--ease-snappy);
 }
 
 .crm-nav-item:hover {
   background: var(--surface-hover);
   color: var(--text-primary);
-  transform: translateX(2px);
-}
-
-.crm-nav-item:active {
-  transform: scale(0.98);
 }
 
 .crm-nav-item:focus-visible {
@@ -395,17 +383,11 @@ input[type="search"]::-webkit-search-decoration {
   transition:
     background-color var(--dur-fast) var(--ease-snappy),
     border-color var(--dur-fast) var(--ease-snappy),
-    box-shadow var(--dur-base) var(--ease-snappy),
-    transform var(--dur-base) var(--ease-snappy);
+    box-shadow var(--dur-base) var(--ease-snappy);
 }
 
 .crm-card-link:hover {
-  transform: translateY(-2px);
   box-shadow: var(--shadow-card-hover);
-}
-
-.crm-card-link:active {
-  transform: translateY(0) scale(0.99);
 }
 
 .theme-seg-indicator {

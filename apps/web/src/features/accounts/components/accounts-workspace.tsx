@@ -207,8 +207,7 @@ export function AccountsWorkspace() {
             Accounts
           </h1>
           <p className="text-sm text-slate-500">
-            Manage accounts, relationships, and linked contacts and deals across
-            tenant-isolated CRM accounts.
+            Companies you sell to and partner with.
           </p>
         </div>
 

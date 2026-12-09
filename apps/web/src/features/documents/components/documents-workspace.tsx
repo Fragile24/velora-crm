@@ -157,8 +157,8 @@ export function DocumentsWorkspace() {
             Documents
           </h1>
           <p className="text-sm text-slate-500">
-            Every file attached to leads, contacts, accounts, deals, campaigns,
-            and activities.
+            Files attached to leads, contacts, accounts, deals, campaigns, and
+            activities.
           </p>
         </div>
 

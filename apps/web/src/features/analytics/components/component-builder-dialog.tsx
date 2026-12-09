@@ -230,7 +230,7 @@ export function ComponentBuilderDialog({
               {editing ? "Edit Dashboard Component" : "Add Component"}
             </DialogTitle>
             <DialogDescription className="mt-1 text-sm text-slate-500">
-              Choose a Zoho-style component type, visualization style, and live CRM data source.
+              Choose a component type, visualization style, and data source.
             </DialogDescription>
           </div>
           <DialogClose
@@ -244,7 +244,7 @@ export function ComponentBuilderDialog({
         <form onSubmit={handleSubmit} className="mt-5 space-y-5">
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium text-slate-700">
-              1. Component Type
+              Component Type
             </legend>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {WIDGET_TYPE_ORDER.map((widgetType) => {
@@ -303,7 +303,7 @@ export function ComponentBuilderDialog({
               <Input
                 value={subtitle}
                 onValueChange={setSubtitle}
-                placeholder="Live distribution across active stages"
+                placeholder="Distribution across active stages"
                 className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900"
               />
             </Field>

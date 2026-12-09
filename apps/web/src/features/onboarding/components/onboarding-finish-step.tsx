@@ -5,7 +5,6 @@ import {
   CheckCircle2Icon,
   ContactIcon,
   ListTodoIcon,
-  SparklesIcon,
   UsersRoundIcon,
 } from "lucide-react";
 
@@ -28,10 +27,9 @@ export function OnboardingFinishStep({
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-        <p className="flex items-center gap-2 text-sm font-semibold text-emerald-900">
-          <SparklesIcon className="h-4 w-4" aria-hidden="true" />
-          <span>Welcome aboard, {firstName}.</span>
+      <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4">
+        <p className="text-sm font-semibold text-emerald-900">
+          You&apos;re all set, {firstName}.
         </p>
         <ul className="mt-3 space-y-2 text-sm text-emerald-900">
           <li className="flex items-center gap-2">
@@ -73,83 +71,69 @@ export function OnboardingFinishStep({
       <div>
         <h3 className="text-sm font-semibold text-slate-900">Start here</h3>
         <p className="mt-1 text-sm text-slate-500">
-          Jump straight into the work that matters most.
+          Add your first records, or go straight to the workspace.
         </p>
 
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <button
-            type="button"
+        <div className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200">
+          <ShortcutRow
+            icon={UsersRoundIcon}
+            label="Add your first lead"
+            description="Capture a prospect and start qualifying."
             onClick={() => onLaunch("/leads/new")}
-            className="group flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-blue-200 hover:bg-blue-50/40"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
-              <UsersRoundIcon className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <span>
-              <span className="block text-sm font-semibold text-slate-900">
-                Add your first lead
-              </span>
-              <span className="mt-0.5 block text-xs leading-5 text-slate-500">
-                Capture a prospect and start qualifying.
-              </span>
-            </span>
-          </button>
-
-          <button
-            type="button"
+          />
+          <ShortcutRow
+            icon={BriefcaseBusinessIcon}
+            label="Open a deal"
+            description="Track value, stage, and the next close date."
             onClick={() => onLaunch("/deals/new")}
-            className="group flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-blue-200 hover:bg-blue-50/40"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
-              <BriefcaseBusinessIcon className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <span>
-              <span className="block text-sm font-semibold text-slate-900">
-                Open a deal
-              </span>
-              <span className="mt-0.5 block text-xs leading-5 text-slate-500">
-                Track value, stage, and the next close date.
-              </span>
-            </span>
-          </button>
-
-          <button
-            type="button"
+          />
+          <ShortcutRow
+            icon={ContactIcon}
+            label="Add a contact"
+            description="Keep the people behind each account close."
             onClick={() => onLaunch("/contacts/new")}
-            className="group flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-blue-200 hover:bg-blue-50/40"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700">
-              <ContactIcon className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <span>
-              <span className="block text-sm font-semibold text-slate-900">
-                Add a contact
-              </span>
-              <span className="mt-0.5 block text-xs leading-5 text-slate-500">
-                Keep the people behind each account close.
-              </span>
-            </span>
-          </button>
-
-          <button
-            type="button"
+          />
+          <ShortcutRow
+            icon={ListTodoIcon}
+            label="Plan a follow-up"
+            description="Turn the next conversation into a task."
             onClick={() => onLaunch("/tasks/new")}
-            className="group flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-blue-200 hover:bg-blue-50/40"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-800">
-              <ListTodoIcon className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <span>
-              <span className="block text-sm font-semibold text-slate-900">
-                Plan a follow-up
-              </span>
-              <span className="mt-0.5 block text-xs leading-5 text-slate-500">
-                Turn the next conversation into a task.
-              </span>
-            </span>
-          </button>
+          />
         </div>
       </div>
     </div>
+  );
+}
+
+function ShortcutRow({
+  icon: Icon,
+  label,
+  description,
+  onClick,
+}: {
+  icon: typeof UsersRoundIcon;
+  label: string;
+  description: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-start gap-3 px-4 py-3 text-left first:rounded-t-lg last:rounded-b-lg hover:bg-slate-50"
+    >
+      <Icon
+        className="mt-0.5 h-4 w-4 shrink-0 text-slate-400"
+        aria-hidden="true"
+      />
+      <span className="min-w-0">
+        <span className="block text-sm font-medium text-slate-900">
+          {label}
+        </span>
+        <span className="mt-0.5 block text-xs leading-5 text-slate-500">
+          {description}
+        </span>
+      </span>
+    </button>
   );
 }

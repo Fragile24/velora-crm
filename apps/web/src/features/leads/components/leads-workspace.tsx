@@ -206,8 +206,7 @@ export function LeadsWorkspace() {
             Leads
           </h1>
           <p className="text-sm text-slate-500">
-            Manage, qualify, filter, and run bulk actions across tenant-isolated
-            CRM leads.
+            Capture, qualify, and convert prospective customers.
           </p>
         </div>
 

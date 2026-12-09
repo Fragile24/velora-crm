@@ -22,9 +22,7 @@ export interface TranslationDictionary {
   "header.language": string;
   "header.languageUpdateFailed": string;
   "header.loadingWorkspace": string;
-  "header.loadingSession": string;
   "header.signedInAs": string;
-  "home.kicker": string;
   "home.title": string;
   "home.subtitle": string;
   "home.modulesHeading": string;
@@ -56,6 +54,11 @@ export interface TranslationDictionary {
   "home.myOpenActivitiesSubtitle": string;
   "home.stats": string;
   "home.analyticsDashboards": string;
+  "home.dashboard.orgOverview": string;
+  "home.dashboard.leadAnalytics": string;
+  "home.dashboard.dealInsights": string;
+  "home.dashboard.activityStats": string;
+  "home.dashboard.marketingMetrics": string;
   "home.moduleDesc.analytics": string;
   "home.moduleDesc.leads": string;
   "home.moduleDesc.contacts": string;
@@ -114,7 +117,6 @@ export interface TranslationDictionary {
   "org.audit.title": string;
   "org.audit.subtitle": string;
   "org.audit.empty": string;
-  "invite.title": string;
   "invite.subtitle": string;
   "invite.acceptCta": string;
   "invite.joining": string;
@@ -122,7 +124,6 @@ export interface TranslationDictionary {
   "invite.revokedTitle": string;
   "invite.acceptedTitle": string;
   "invite.backToWorkspace": string;
-  "auth.eyebrow": string;
   "auth.title": string;
   "auth.subtitle": string;
   "auth.email": string;
@@ -137,24 +138,16 @@ export interface TranslationDictionary {
   "auth.signInFailed": string;
   "auth.sessionEnded": string;
   "auth.invitationReady": string;
-  "auth.oneDeviceTitle": string;
   "auth.oneDeviceBody": string;
   "auth.demoTitle": string;
   "auth.fillDemo": string;
   "auth.needAccess": string;
-  "auth.heroTitle": string;
-  "auth.heroSubtitle": string;
-  "auth.heroPointAudit": string;
-  "auth.heroPointSession": string;
-  "auth.heroPointDevice": string;
-  "auth.heroFooter": string;
   "auth.redirecting": string;
   "auth.welcomeBack": string;
   "auth.replacedSession": string;
   "auth.orContinueWith": string;
   "auth.signInWithGoogle": string;
   "auth.signInWithMicrosoft": string;
-  "auth.providersNotConfigured": string;
   "auth.redirectingProvider": string;
   "auth.oauth.notConfigured": string;
   "auth.oauth.denied": string;
@@ -195,7 +188,6 @@ export interface TranslationDictionary {
   "account.password.note": string;
   "account.session.title": string;
   "account.session.subtitle": string;
-  "account.session.active": string;
   "account.session.device": string;
   "account.session.ip": string;
   "account.session.signedIn": string;
@@ -297,19 +289,17 @@ const EN: TranslationDictionary = {
   "header.language": "Language",
   "header.languageUpdateFailed": "Could not change the language.",
   "header.loadingWorkspace": "Loading your workspace",
-  "header.loadingSession": "Checking your secure session…",
   "header.signedInAs": "Signed in as",
-  "home.kicker": "Multi-Tenant PostgreSQL RLS · Next.js · NestJS · ui-sdk · Bun",
   "home.title": "Velora CRM Workspace",
   "home.subtitle":
-    "A full CRM covering sales, relationships, activities, marketing, and organization governance across tenant-isolated workspaces.",
+    "Open a module to work its records, or review the pipeline and your open activities.",
   "home.modulesHeading": "CRM Modules",
   "home.modulesSubheading":
-    "Open any module to filter, sort, bulk update, export, or print its records.",
+    "Open a module to filter, sort, update, export, or print its records.",
   "home.createLead": "Create a lead",
-  "home.orgHeading": "Organization & Access Control",
+  "home.orgHeading": "Organization & Access",
   "home.orgSubheading":
-    "Manage member invitations, granular RBAC roles, workspace language, regional formatting, and security audit trails.",
+    "Manage invitations, roles, language settings, and the audit log.",
   "home.openOrg": "Open Organization Settings",
   "home.welcome": "Welcome, {name}",
   "home.openAnalytics": "Open Analytics",
@@ -325,15 +315,20 @@ const EN: TranslationDictionary = {
   "home.noAccount": "No account",
   "home.unassigned": "Unassigned",
   "home.pipelineByStage": "Pipeline by Stage",
-  "home.pipelineByStageSubtitle": "Live deal value across sales stages",
-  "home.dealInsights": "Deal Insights →",
+  "home.pipelineByStageSubtitle": "Deal value by sales stage",
+  "home.dealInsights": "Deal Insights",
   "home.topOpenDeals": "Top Open Deals",
   "home.topOpenDealsSubtitle": "Highest-value active opportunities",
-  "home.allDeals": "All Deals →",
+  "home.allDeals": "All Deals",
   "home.myOpenActivities": "My Open Activities",
   "home.myOpenActivitiesSubtitle": "Upcoming tasks, meetings & calls",
-  "home.stats": "Stats →",
+  "home.stats": "Stats",
   "home.analyticsDashboards": "Analytics Dashboards",
+  "home.dashboard.orgOverview": "Org Overview",
+  "home.dashboard.leadAnalytics": "Lead Analytics",
+  "home.dashboard.dealInsights": "Deal Insights",
+  "home.dashboard.activityStats": "Activity Stats",
+  "home.dashboard.marketingMetrics": "Marketing Metrics",
   "home.moduleDesc.analytics":
     "Dashboards, KPIs, target meters, funnels, cohorts, and quadrants.",
   "home.moduleDesc.leads":
@@ -361,11 +356,11 @@ const EN: TranslationDictionary = {
     "Review security events, role changes, and team activity.",
   "org.title": "Organization Settings",
   "org.subtitle":
-    "Configure workspace identity, team invitations, role-based access control, language preferences, and audit history.",
+    "Workspace details, team access, language settings, and audit history.",
   "org.tabs.general": "General",
   "org.tabs.members": "Members",
   "org.tabs.invitations": "Invitations",
-  "org.tabs.roles": "Roles & RBAC",
+  "org.tabs.roles": "Roles & Permissions",
   "org.tabs.localization": "Language & Regional",
   "org.tabs.audit": "Audit Log",
   "org.stats.activeMembers": "Active Members",
@@ -376,12 +371,12 @@ const EN: TranslationDictionary = {
     "You are viewing this section in read-only mode based on your current role permissions.",
   "org.general.title": "Organization Profile",
   "org.general.subtitle":
-    "Workspace identity and contact metadata visible across your tenant.",
+    "The name, website, and contact details shown across this workspace.",
   "org.general.save": "Save Profile",
   "org.general.createOrg": "Create Organization",
   "org.members.title": "Team Members",
   "org.members.subtitle":
-    "Assign system or custom RBAC roles, update titles, suspend accounts, or transfer ownership.",
+    "Assign roles, update titles, suspend accounts, or transfer ownership.",
   "org.members.searchPlaceholder": "Search by name, email, title, or department…",
   "org.members.transferOwnership": "Transfer Ownership",
   "org.invites.title": "Member Invitations",
@@ -393,9 +388,9 @@ const EN: TranslationDictionary = {
   "org.invites.copied": "Copied",
   "org.invites.resend": "Resend",
   "org.invites.revoke": "Revoke",
-  "org.roles.title": "Roles & Permission Matrix",
+  "org.roles.title": "Roles & Permissions",
   "org.roles.subtitle":
-    "Inspect built-in system roles or create custom roles with granular CRM and governance permissions.",
+    "Review built-in roles or create custom roles with specific CRM and organization permissions.",
   "org.roles.createRole": "New Custom Role",
   "org.roles.savePermissions": "Save Permissions",
   "org.roles.systemBadge": "System",
@@ -407,25 +402,22 @@ const EN: TranslationDictionary = {
   "org.localization.orgTitle": "Organization Language & Regional Defaults",
   "org.localization.orgSubtitle":
     "Apply language, timezone, currency, date and time formatting, and fiscal year defaults to the whole workspace.",
-  "org.localization.previewTitle": "Live Formatting Preview",
+  "org.localization.previewTitle": "Formatting Preview",
   "org.localization.save": "Save Language Settings",
   "org.audit.title": "Security & Audit Log",
   "org.audit.subtitle":
     "History of role changes, invitations, member status, and organization configuration.",
   "org.audit.empty": "No events have been recorded yet.",
-  "invite.title": "You are invited to join",
   "invite.subtitle":
-    "Confirm your personal details to activate access to the workspace.",
+    "Confirm your details to join this workspace.",
   "invite.acceptCta": "Accept invitation & join",
   "invite.joining": "Joining…",
   "invite.expiredTitle": "Invitation expired",
   "invite.revokedTitle": "Invitation revoked",
   "invite.acceptedTitle": "Invitation accepted",
   "invite.backToWorkspace": "Go to workspace",
-  "auth.eyebrow": "Account access",
-  "auth.title": "Sign in to your workspace",
-  "auth.subtitle":
-    "Use the email address and password attached to your organization account.",
+  "auth.title": "Sign in",
+  "auth.subtitle": "Use your work email and password.",
   "auth.email": "Email address",
   "auth.emailPlaceholder": "you@company.com",
   "auth.password": "Password",
@@ -437,26 +429,15 @@ const EN: TranslationDictionary = {
   "auth.invalidCredentials": "Invalid email or password.",
   "auth.signInFailed": "Could not sign in. Please try again.",
   "auth.sessionEnded":
-    "This account is only online on one device at a time. Your session ended because it signed in somewhere else. Sign in again here to take over this device.",
+    "This account signed in on another device, so this session ended. Sign in again to continue here.",
   "auth.invitationReady":
     "Your invitation is accepted. Sign in with the password you just created.",
-  "auth.oneDeviceTitle": "One-device policy",
   "auth.oneDeviceBody":
-    "Signing in on a new device immediately ends this account's session everywhere else.",
+    "Signing in here ends the session on any other device.",
   "auth.demoTitle": "Demo account",
   "auth.fillDemo": "Fill demo",
   "auth.needAccess":
-    "Need access? Ask an organization owner for an invitation.",
-  "auth.heroTitle": "The workspace your revenue team remembers.",
-  "auth.heroSubtitle":
-    "Contacts, deals, activity, and change history in one tenant-safe workspace.",
-  "auth.heroPointAudit":
-    "Every record change is audited with the person behind it.",
-  "auth.heroPointSession":
-    "One active session per account, across every device.",
-  "auth.heroPointDevice":
-    "Your session ends the moment another device signs in.",
-  "auth.heroFooter": "Secure account access · Tenant-isolated data",
+    "Need an account? Ask an organization owner for an invitation.",
   "auth.redirecting": "Taking you to your workspace…",
   "auth.welcomeBack": "Welcome back",
   "auth.replacedSession":
@@ -464,11 +445,9 @@ const EN: TranslationDictionary = {
   "auth.orContinueWith": "Or continue with",
   "auth.signInWithGoogle": "Sign in with Google",
   "auth.signInWithMicrosoft": "Sign in with Microsoft",
-  "auth.providersNotConfigured":
-    "Some providers are not configured on this server yet.",
   "auth.redirectingProvider": "Redirecting…",
   "auth.oauth.notConfigured":
-    "This sign-in method is not configured on this server yet.",
+    "This sign-in method is not available right now.",
   "auth.oauth.denied": "Sign-in was cancelled.",
   "auth.oauth.expired": "That sign-in attempt expired. Please try again.",
   "auth.oauth.emailUnverified":
@@ -516,7 +495,6 @@ const EN: TranslationDictionary = {
   "account.session.title": "Active session",
   "account.session.subtitle":
     "This account can be online on one device at a time.",
-  "account.session.active": "Active now",
   "account.session.device": "Device",
   "account.session.ip": "IP address",
   "account.session.signedIn": "Signed in",
@@ -619,19 +597,17 @@ const VI: TranslationDictionary = {
   "header.language": "Ngôn ngữ",
   "header.languageUpdateFailed": "Không thể đổi ngôn ngữ.",
   "header.loadingWorkspace": "Đang tải không gian làm việc",
-  "header.loadingSession": "Đang kiểm tra phiên đăng nhập an toàn…",
   "header.signedInAs": "Đăng nhập với",
-  "home.kicker": "PostgreSQL RLS Đa Tổ Chức · Next.js · NestJS · ui-sdk · Bun",
   "home.title": "Không gian làm việc Velora CRM",
   "home.subtitle":
-    "Hệ thống CRM toàn diện quản lý bán hàng, quan hệ khách hàng, hoạt động, tiếp thị và phân quyền tổ chức tách biệt dữ liệu.",
+    "Mở một phân hệ để làm việc với dữ liệu, hoặc xem cơ hội bán hàng và hoạt động đang mở.",
   "home.modulesHeading": "Các phân hệ CRM",
   "home.modulesSubheading":
-    "Mở từng phân hệ để lọc, sắp xếp, cập nhật hàng loạt, xuất dữ liệu hoặc in danh sách.",
+    "Mở phân hệ để lọc, sắp xếp, cập nhật, xuất dữ liệu hoặc in danh sách.",
   "home.createLead": "Tạo khách hàng tiềm năng",
-  "home.orgHeading": "Quản trị Tổ chức & Phân quyền",
+  "home.orgHeading": "Tổ chức & Truy cập",
   "home.orgSubheading":
-    "Quản lý lời mời tham gia, vai trò RBAC chi tiết, ngôn ngữ hiển thị, định dạng khu vực và nhật ký bảo mật.",
+    "Quản lý lời mời, vai trò, ngôn ngữ và nhật ký hoạt động.",
   "home.openOrg": "Mở Cài đặt Tổ chức",
   "home.welcome": "Chào mừng, {name}",
   "home.openAnalytics": "Mở Phân tích",
@@ -648,16 +624,21 @@ const VI: TranslationDictionary = {
   "home.unassigned": "Chưa phân công",
   "home.pipelineByStage": "Cơ hội theo giai đoạn",
   "home.pipelineByStageSubtitle":
-    "Giá trị cơ hội trực tiếp theo từng giai đoạn bán hàng",
-  "home.dealInsights": "Phân tích cơ hội →",
+    "Giá trị cơ hội theo từng giai đoạn bán hàng",
+  "home.dealInsights": "Phân tích cơ hội",
   "home.topOpenDeals": "Cơ hội mở giá trị cao",
   "home.topOpenDealsSubtitle": "Các cơ hội đang hoạt động có giá trị lớn nhất",
-  "home.allDeals": "Tất cả cơ hội →",
+  "home.allDeals": "Tất cả cơ hội",
   "home.myOpenActivities": "Hoạt động đang mở của tôi",
   "home.myOpenActivitiesSubtitle":
     "Công việc, cuộc họp và cuộc gọi sắp tới",
-  "home.stats": "Thống kê →",
+  "home.stats": "Thống kê",
   "home.analyticsDashboards": "Bảng điều khiển phân tích",
+  "home.dashboard.orgOverview": "Tổng quan tổ chức",
+  "home.dashboard.leadAnalytics": "Phân tích khách hàng tiềm năng",
+  "home.dashboard.dealInsights": "Phân tích cơ hội",
+  "home.dashboard.activityStats": "Thống kê hoạt động",
+  "home.dashboard.marketingMetrics": "Chỉ số tiếp thị",
   "home.moduleDesc.analytics":
     "Bảng điều khiển, KPI, chỉ tiêu, phễu, nhóm và ma trận.",
   "home.moduleDesc.leads":
@@ -686,11 +667,11 @@ const VI: TranslationDictionary = {
     "Xem sự kiện bảo mật, thay đổi vai trò và hoạt động nhóm.",
   "org.title": "Cài đặt Tổ chức",
   "org.subtitle":
-    "Cấu hình hồ sơ tổ chức, lời mời thành viên, phân quyền RBAC, cài đặt ngôn ngữ và nhật ký kiểm toán.",
+    "Thông tin không gian làm việc, quyền truy cập của nhóm, ngôn ngữ và nhật ký hoạt động.",
   "org.tabs.general": "Chung",
   "org.tabs.members": "Thành viên",
   "org.tabs.invitations": "Lời mời",
-  "org.tabs.roles": "Vai trò & RBAC",
+  "org.tabs.roles": "Vai trò & Quyền",
   "org.tabs.localization": "Ngôn ngữ & Khu vực",
   "org.tabs.audit": "Nhật ký",
   "org.stats.activeMembers": "Thành viên hoạt động",
@@ -701,12 +682,12 @@ const VI: TranslationDictionary = {
     "Bạn đang xem mục này ở chế độ chỉ đọc theo quyền của vai trò hiện tại.",
   "org.general.title": "Hồ sơ Tổ chức",
   "org.general.subtitle":
-    "Thông tin nhận diện và liên hệ của không gian làm việc.",
+    "Tên, website và thông tin liên hệ hiển thị trong không gian làm việc.",
   "org.general.save": "Lưu hồ sơ",
   "org.general.createOrg": "Tạo tổ chức mới",
   "org.members.title": "Thành viên trong tổ chức",
   "org.members.subtitle":
-    "Gán vai trò hệ thống hoặc tùy chỉnh, cập nhật chức danh, tạm ngưng hoặc chuyển quyền sở hữu.",
+    "Gán vai trò, cập nhật chức danh, tạm ngưng hoặc chuyển quyền sở hữu.",
   "org.members.searchPlaceholder": "Tìm theo tên, email, chức danh hoặc phòng ban…",
   "org.members.transferOwnership": "Chuyển quyền sở hữu",
   "org.invites.title": "Lời mời tham gia",
@@ -718,9 +699,9 @@ const VI: TranslationDictionary = {
   "org.invites.copied": "Đã sao chép",
   "org.invites.resend": "Gửi lại",
   "org.invites.revoke": "Thu hồi",
-  "org.roles.title": "Vai trò & Ma trận Phân quyền",
+  "org.roles.title": "Vai trò & Quyền",
   "org.roles.subtitle":
-    "Xem vai trò mặc định hoặc tạo vai trò tùy chỉnh với quyền chi tiết trên từng phân hệ CRM.",
+    "Xem vai trò mặc định hoặc tạo vai trò tùy chỉnh với quyền cụ thể trên từng phân hệ CRM.",
   "org.roles.createRole": "Tạo vai trò mới",
   "org.roles.savePermissions": "Lưu phân quyền",
   "org.roles.systemBadge": "Hệ thống",
@@ -732,24 +713,21 @@ const VI: TranslationDictionary = {
   "org.localization.orgTitle": "Ngôn ngữ & Khu vực Mặc định của Tổ chức",
   "org.localization.orgSubtitle":
     "Áp dụng ngôn ngữ, múi giờ, tiền tệ, định dạng ngày giờ và năm tài chính cho toàn không gian.",
-  "org.localization.previewTitle": "Xem trước Định dạng Trực tiếp",
+  "org.localization.previewTitle": "Xem trước Định dạng",
   "org.localization.save": "Lưu cài đặt ngôn ngữ",
   "org.audit.title": "Nhật ký Bảo mật & Kiểm toán",
   "org.audit.subtitle":
     "Lịch sử thay đổi vai trò, lời mời tham gia, trạng thái thành viên và cấu hình tổ chức.",
   "org.audit.empty": "Chưa có sự kiện nào được ghi nhận.",
-  "invite.title": "Bạn được mời tham gia",
-  "invite.subtitle": "Xác nhận thông tin cá nhân để kích hoạt quyền truy cập không gian làm việc.",
+  "invite.subtitle": "Xác nhận thông tin của bạn để tham gia không gian làm việc.",
   "invite.acceptCta": "Chấp nhận lời mời & Tham gia",
   "invite.joining": "Đang tham gia…",
   "invite.expiredTitle": "Lời mời đã hết hạn",
   "invite.revokedTitle": "Lời mời đã bị thu hồi",
   "invite.acceptedTitle": "Lời mời đã được chấp nhận",
   "invite.backToWorkspace": "Đi tới không gian làm việc",
-  "auth.eyebrow": "Truy cập tài khoản",
-  "auth.title": "Đăng nhập vào không gian làm việc",
-  "auth.subtitle":
-    "Sử dụng địa chỉ email và mật khẩu gắn với tài khoản tổ chức của bạn.",
+  "auth.title": "Đăng nhập",
+  "auth.subtitle": "Sử dụng email công việc và mật khẩu.",
   "auth.email": "Địa chỉ email",
   "auth.emailPlaceholder": "ban@congty.com",
   "auth.password": "Mật khẩu",
@@ -761,26 +739,15 @@ const VI: TranslationDictionary = {
   "auth.invalidCredentials": "Email hoặc mật khẩu không đúng.",
   "auth.signInFailed": "Không thể đăng nhập. Vui lòng thử lại.",
   "auth.sessionEnded":
-    "Mỗi tài khoản chỉ có thể online trên một thiết bị tại một thời điểm. Phiên của bạn đã kết thúc vì tài khoản đăng nhập ở nơi khác. Hãy đăng nhập lại tại đây để tiếp tục trên thiết bị này.",
+    "Tài khoản này đã đăng nhập trên thiết bị khác nên phiên hiện tại đã kết thúc. Hãy đăng nhập lại để tiếp tục tại đây.",
   "auth.invitationReady":
     "Lời mời đã được chấp nhận. Hãy đăng nhập bằng mật khẩu bạn vừa tạo.",
-  "auth.oneDeviceTitle": "Chính sách một thiết bị",
   "auth.oneDeviceBody":
-    "Khi đăng nhập trên thiết bị mới, phiên của tài khoản trên tất cả thiết bị khác sẽ kết thúc ngay lập tức.",
+    "Đăng nhập tại đây sẽ kết thúc phiên trên mọi thiết bị khác.",
   "auth.demoTitle": "Tài khoản dùng thử",
   "auth.fillDemo": "Điền tài khoản mẫu",
   "auth.needAccess":
-    "Chưa có quyền truy cập? Hãy yêu cầu chủ sở hữu tổ chức gửi lời mời.",
-  "auth.heroTitle": "Không gian làm việc mà đội ngũ doanh thu luôn ghi nhớ.",
-  "auth.heroSubtitle":
-    "Liên hệ, cơ hội, hoạt động và lịch sử thay đổi trong một không gian an toàn theo tổ chức.",
-  "auth.heroPointAudit":
-    "Mọi thay đổi hồ sơ đều được ghi nhật ký kèm người thực hiện.",
-  "auth.heroPointSession":
-    "Mỗi tài khoản chỉ có một phiên hoạt động trên mọi thiết bị.",
-  "auth.heroPointDevice":
-    "Phiên của bạn kết thúc ngay khi thiết bị khác đăng nhập.",
-  "auth.heroFooter": "Truy cập tài khoản an toàn · Dữ liệu tách biệt theo tổ chức",
+    "Cần tài khoản? Hãy yêu cầu chủ sở hữu tổ chức gửi lời mời.",
   "auth.redirecting": "Đang đưa bạn vào không gian làm việc…",
   "auth.welcomeBack": "Chào mừng trở lại",
   "auth.replacedSession":
@@ -788,11 +755,9 @@ const VI: TranslationDictionary = {
   "auth.orContinueWith": "Hoặc tiếp tục với",
   "auth.signInWithGoogle": "Đăng nhập bằng Google",
   "auth.signInWithMicrosoft": "Đăng nhập bằng Microsoft",
-  "auth.providersNotConfigured":
-    "Một số nhà cung cấp đăng nhập chưa được cấu hình trên máy chủ này.",
   "auth.redirectingProvider": "Đang chuyển hướng…",
   "auth.oauth.notConfigured":
-    "Phương thức đăng nhập này chưa được cấu hình trên máy chủ.",
+    "Phương thức đăng nhập này hiện không khả dụng.",
   "auth.oauth.denied": "Đã hủy đăng nhập.",
   "auth.oauth.expired": "Lần đăng nhập đó đã hết hạn. Vui lòng thử lại.",
   "auth.oauth.emailUnverified":
@@ -840,7 +805,6 @@ const VI: TranslationDictionary = {
   "account.session.title": "Phiên hoạt động",
   "account.session.subtitle":
     "Tài khoản này chỉ có thể online trên một thiết bị tại một thời điểm.",
-  "account.session.active": "Đang hoạt động",
   "account.session.device": "Thiết bị",
   "account.session.ip": "Địa chỉ IP",
   "account.session.signedIn": "Đăng nhập lúc",

@@ -209,8 +209,7 @@ export function ContactsWorkspace() {
             Contacts
           </h1>
           <p className="text-sm text-slate-500">
-            Manage, filter, and run bulk actions across tenant-isolated CRM
-            contacts.
+            People you work with, their accounts, and how to reach them.
           </p>
         </div>
 

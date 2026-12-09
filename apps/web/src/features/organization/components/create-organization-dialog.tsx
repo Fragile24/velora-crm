@@ -114,8 +114,7 @@ export function CreateOrganizationDialog({
               Create New Organization
             </DialogTitle>
             <DialogDescription className="text-sm text-slate-600">
-              Provision a dedicated PostgreSQL RLS-isolated workspace with
-              default RBAC roles and regional settings.
+              Create a workspace with default roles and regional settings.
             </DialogDescription>
           </div>
           <DialogClose

@@ -6,7 +6,6 @@ import {
   ArrowRightIcon,
   CheckIcon,
   LogOutIcon,
-  SparklesIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
@@ -16,6 +15,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { BrandMark } from "@/components/crm/brand-mark";
 import { CrmAvatar } from "@/components/crm/crm-avatar";
 import {
   completeAccountOnboarding,
@@ -97,9 +97,8 @@ export function OnboardingWizard() {
       {
         key: "profile",
         label: "Profile",
-        title: "Make it yours",
-        description:
-          "Confirm your name, add a photo, and tell the team what you do.",
+        title: "Your profile",
+        description: "Your name, photo, and role on the team.",
       },
     ];
 
@@ -107,9 +106,9 @@ export function OnboardingWizard() {
       list.push({
         key: "workspace",
         label: "Workspace",
-        title: "Set up your workspace",
+        title: "Workspace defaults",
         description:
-          "Choose the defaults your team sees for dates, money, and time.",
+          "Set the date, currency, and time formats your team sees.",
       });
     }
 
@@ -117,18 +116,18 @@ export function OnboardingWizard() {
       list.push({
         key: "team",
         label: "Team",
-        title: "Bring your team along",
+        title: "Invite your team",
         description:
-          "Invite the people who should be working these relationships with you.",
+          "Add the people who will work these accounts with you.",
       });
     }
 
     list.push({
       key: "finish",
       label: "Ready",
-      title: "You're ready to go",
+      title: "You're set up",
       description:
-        "Your workspace is set up. Pick a starting point or head straight in.",
+        "Your workspace is ready. Choose where to start, or go straight in.",
     });
 
     return list;
@@ -357,15 +356,10 @@ export function OnboardingWizard() {
   ) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-[var(--surface-canvas)] px-4">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent)] text-[var(--accent-foreground)] shadow-lg">
-            <SparklesIcon className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <p className="text-sm font-semibold text-[var(--text-primary)]">
+        <div className="flex items-center gap-3">
+          <BrandMark className="h-9 w-9" />
+          <p className="text-sm font-medium text-[var(--text-muted)]">
             Preparing your workspace…
-          </p>
-          <p className="text-xs text-[var(--text-muted)]">
-            This will only take a moment.
           </p>
         </div>
       </div>
@@ -381,20 +375,10 @@ export function OnboardingWizard() {
   return (
     <div className="relative min-h-dvh overflow-hidden bg-[var(--surface-canvas)]">
       <h1 className="visually-hidden">Get started with Velora CRM</h1>
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -left-40 -top-24 h-[28rem] w-[28rem] rounded-full bg-blue-600/10 blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-32 -right-24 h-[30rem] w-[30rem] rounded-full bg-cyan-500/10 blur-3xl"
-      />
 
       <header className="relative z-10 mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5 sm:px-6">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-950 text-white">
-            <SparklesIcon className="h-4 w-4" aria-hidden="true" />
-          </span>
+          <BrandMark className="h-9 w-9" />
           <div>
             <p className="text-sm font-semibold tracking-tight text-slate-900">
               Velora CRM
@@ -437,11 +421,10 @@ export function OnboardingWizard() {
         <aside className="hidden flex-col gap-8 pt-4 lg:flex">
           <div>
             <h2 className="text-3xl font-semibold leading-tight tracking-tight text-slate-900">
-              Welcome to {activeTenant?.name ?? "your workspace"}
+              Set up {activeTenant?.name ?? "your workspace"}
             </h2>
             <p className="mt-3 text-sm leading-6 text-slate-500">
-              A few quick steps to make Velora yours. Everything here can be
-              changed later.
+              A few steps to get started. You can change any of this later.
             </p>
           </div>
 
@@ -493,16 +476,6 @@ export function OnboardingWizard() {
               })}
             </ol>
           </nav>
-
-          <div className="mt-auto rounded-xl border border-slate-200 bg-white/70 p-4">
-            <p className="text-sm font-medium text-slate-900">
-              Nothing is permanent
-            </p>
-            <p className="mt-1 text-xs leading-5 text-slate-500">
-              Update your profile in Account settings and workspace defaults in
-              Organization settings whenever you need to.
-            </p>
-          </div>
         </aside>
 
         <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[var(--shadow-dialog)]">

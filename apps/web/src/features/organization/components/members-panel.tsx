@@ -326,7 +326,7 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
               <tr>
                 <th className="px-4 py-2.5">Member</th>
                 <th className="px-4 py-2.5">Title & Department</th>
-                <th className="px-4 py-2.5">RBAC Role</th>
+                <th className="px-4 py-2.5">Role</th>
                 <th className="px-4 py-2.5">Status</th>
                 <th className="px-4 py-2.5">Joined</th>
                 <th className="px-4 py-2.5 text-right">Actions</th>
@@ -452,21 +452,17 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
                       </td>
 
                       <td className="px-4 py-3">
-                        <span
-                          className={
-                            member.status === "ACTIVE"
-                              ? "inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800"
-                              : "inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700"
-                          }
-                        >
-                          {member.status === "SUSPENDED" ? (
+                        {member.status === "SUSPENDED" ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700">
                             <ShieldAlertIcon
                               className="h-3 w-3"
                               aria-hidden="true"
                             />
-                          ) : null}
-                          {member.status}
-                        </span>
+                            Suspended
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-600">Active</span>
+                        )}
                       </td>
 
                       <td className="px-4 py-3 text-xs text-slate-600">

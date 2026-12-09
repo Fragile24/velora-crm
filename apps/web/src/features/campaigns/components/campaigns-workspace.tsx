@@ -207,7 +207,7 @@ export function CampaignsWorkspace() {
             Campaigns
           </h1>
           <p className="text-sm text-slate-500">
-            Plan, run, and measure marketing campaigns across the workspace.
+            Plan campaigns and track their budgets and results.
           </p>
         </div>
 

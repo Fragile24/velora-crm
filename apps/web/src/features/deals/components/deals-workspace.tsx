@@ -208,8 +208,7 @@ export function DealsWorkspace() {
             Deals
           </h1>
           <p className="text-sm text-slate-500">
-            Track pipeline, stages, values, and close dates across
-            tenant-isolated CRM deals.
+            Track value, stage, and expected close date for each opportunity.
           </p>
         </div>
 

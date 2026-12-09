@@ -18,7 +18,6 @@ import {
   CheckIcon,
   ChevronDownIcon,
   KeyRoundIcon,
-  LaptopIcon,
   LogOutIcon,
   MapPinIcon,
   ShieldCheckIcon,
@@ -504,24 +503,13 @@ function SessionCard({
 
   return (
     <section className={CRM_FORM_SECTION_CLASS}>
-      <div className="mb-5 flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
-            <LaptopIcon className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div>
-            <h2 className="text-base font-semibold tracking-tight text-slate-900">
-              {t("account.session.title")}
-            </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              {t("account.session.subtitle")}
-            </p>
-          </div>
-        </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-          {t("account.session.active")}
-        </span>
+      <div className="mb-5">
+        <h2 className="text-base font-semibold tracking-tight text-slate-900">
+          {t("account.session.title")}
+        </h2>
+        <p className="mt-1 text-sm text-slate-500">
+          {t("account.session.subtitle")}
+        </p>
       </div>
 
       {session ? (

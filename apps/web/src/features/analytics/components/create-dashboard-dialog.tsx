@@ -51,7 +51,7 @@ const VISIBILITY_OPTIONS: readonly {
   {
     value: "CUSTOM",
     label: "Selected Roles",
-    description: "Share only with specific RBAC roles.",
+    description: "Share with specific roles.",
     icon: UsersIcon,
   },
 ];

@@ -17,7 +17,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Velora CRM",
   description:
-    "Multi-tenant CRM powered by Next.js, NestJS, Prisma, PostgreSQL RLS, and ui-sdk",
+    "Track leads, contacts, accounts, deals, tasks, and campaigns in one workspace.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -156,7 +156,7 @@ export function InviteMemberDialog({
             </DialogTitle>
             <DialogDescription className="text-sm text-slate-600">
               {mode === "single"
-                ? "Generate a secure, expiring join link with a pre-assigned RBAC role."
+                ? "Generate an expiring join link with a pre-assigned role."
                 : "Paste multiple email addresses separated by commas or new lines (up to 50)."}
             </DialogDescription>
           </div>

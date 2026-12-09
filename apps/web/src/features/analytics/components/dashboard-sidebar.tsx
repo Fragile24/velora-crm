@@ -143,7 +143,7 @@ function DashboardGroup({
 }) {
   return (
     <section className="space-y-1">
-      <h3 className="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+      <h3 className="px-2 text-xs font-medium text-slate-500">
         {title}
       </h3>
       {items.length === 0 && emptyLabel ? (
