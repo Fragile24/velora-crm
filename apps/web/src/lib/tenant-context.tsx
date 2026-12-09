@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -23,6 +24,7 @@ import type {
 import {
   apiFetch,
   DEFAULT_TENANT_SLUG,
+  invalidateApiCache,
   type ApiError,
 } from "./api-client";
 import { I18nProvider } from "./i18n/i18n-context";
@@ -126,17 +128,57 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     const [memberList, actor] = await Promise.all([
       apiFetch<TenantMember[]>("/api/tenants/members", {
         tenantSlug: slug,
+        skipAuthRedirect: true,
       }).catch(() => [] as TenantMember[]),
-      apiFetch<CurrentActor>("/api/organization/me", { tenantSlug: slug }),
+      apiFetch<CurrentActor>("/api/organization/me", {
+        tenantSlug: slug,
+        skipAuthRedirect: true,
+      }),
     ]);
     return { memberList, actor };
   }, []);
 
+  const loadedWorkspaceSlugRef = useRef<string | null>(null);
+  const pendingWorkspaceRef = useRef<{
+    slug: string;
+    promise: Promise<{ memberList: TenantMember[]; actor: CurrentActor }>;
+  } | null>(null);
+
+  const requestWorkspace = useCallback(
+    (slug: string) => {
+      if (pendingWorkspaceRef.current?.slug === slug) {
+        return pendingWorkspaceRef.current.promise;
+      }
+      const promise = loadWorkspace(slug).finally(() => {
+        if (pendingWorkspaceRef.current?.slug === slug) {
+          pendingWorkspaceRef.current = null;
+        }
+      });
+      pendingWorkspaceRef.current = { slug, promise };
+      return promise;
+    },
+    [loadWorkspace],
+  );
+
+  const applyWorkspace = useCallback(
+    (slug: string, workspace: { memberList: TenantMember[]; actor: CurrentActor }) => {
+      setMembers(workspace.memberList);
+      setCurrentActor(workspace.actor);
+      loadedWorkspaceSlugRef.current = slug;
+    },
+    [],
+  );
+
   useEffect(() => {
     let active = true;
+    const initialSlug = readStoredSlug();
+
+    // Start the workspace request alongside the session check so first paint
+    // waits for one round trip instead of two sequential ones.
+    const earlyWorkspace = requestWorkspace(initialSlug).catch(() => null);
 
     fetchAuthSession()
-      .then((data) => {
+      .then(async (data) => {
         if (!active) return;
         setSessionUser(data.user);
         setSession(data.session);
@@ -150,6 +192,13 @@ export function TenantProvider({ children }: { children: ReactNode }) {
           data.workspaces[0]?.slug ??
           DEFAULT_TENANT_SLUG;
         setTenantSlug(nextSlug);
+
+        if (nextSlug === initialSlug) {
+          const workspace = await earlyWorkspace;
+          if (active && workspace) {
+            applyWorkspace(initialSlug, workspace);
+          }
+        }
       })
       .catch(() => {
         if (!active) return;
@@ -164,17 +213,17 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [setTenantSlug]);
+  }, [applyWorkspace, requestWorkspace, setTenantSlug]);
 
   useEffect(() => {
     if (authStatus !== "authenticated") return;
+    if (loadedWorkspaceSlugRef.current === tenantSlug) return;
 
     let active = true;
-    loadWorkspace(tenantSlug)
-      .then(({ memberList, actor }) => {
+    requestWorkspace(tenantSlug)
+      .then((workspace) => {
         if (!active) return;
-        setMembers(memberList);
-        setCurrentActor(actor);
+        applyWorkspace(tenantSlug, workspace);
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -187,9 +236,10 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [authStatus, loadWorkspace, tenantSlug]);
+  }, [applyWorkspace, authStatus, requestWorkspace, tenantSlug]);
 
   const refreshWorkspace = useCallback(async () => {
+    invalidateApiCache();
     const data = await fetchAuthSession();
     setSessionUser(data.user);
     setSession(data.session);
@@ -205,10 +255,9 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       setTenantSlug(nextSlug);
     }
 
-    const { memberList, actor } = await loadWorkspace(nextSlug);
-    setMembers(memberList);
-    setCurrentActor(actor);
-  }, [loadWorkspace, setTenantSlug, tenantSlug]);
+    const workspace = await loadWorkspace(nextSlug);
+    applyWorkspace(nextSlug, workspace);
+  }, [applyWorkspace, loadWorkspace, setTenantSlug, tenantSlug]);
 
   const signIn = useCallback(
     async (email: string, password: string) => {
@@ -219,18 +268,19 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       setAuthStatus("authenticated");
       setTenantSlug(result.tenantSlug);
 
-      const { memberList, actor } = await loadWorkspace(result.tenantSlug);
-      setMembers(memberList);
-      setCurrentActor(actor);
+      const workspace = await loadWorkspace(result.tenantSlug);
+      applyWorkspace(result.tenantSlug, workspace);
       return result;
     },
-    [loadWorkspace, setTenantSlug],
+    [applyWorkspace, loadWorkspace, setTenantSlug],
   );
 
   const signOut = useCallback(async () => {
     try {
       await signOutRequest();
     } finally {
+      invalidateApiCache();
+      loadedWorkspaceSlugRef.current = null;
       setAuthStatus("unauthenticated");
       setSessionUser(null);
       setSession(null);

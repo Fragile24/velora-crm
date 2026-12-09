@@ -37,6 +37,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import { fetchOrganizationRoles } from "@/features/organization/organization.api";
 import type { OrganizationRole } from "@/features/organization/organization.types";
+import { invalidateApiCache } from "@/lib/api-client";
 import { useTenant } from "@/lib/tenant-context";
 import {
   addDashboardWidget,
@@ -454,6 +455,7 @@ export function AnalyticsWorkspace() {
                     type="button"
                     onClick={() => {
                       setLoadingDetail(true);
+                      invalidateApiCache();
                       setRefreshTick((n) => n + 1);
                     }}
                     aria-label="Refresh dashboard data"

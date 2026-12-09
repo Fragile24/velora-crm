@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
+import { invalidateApiCache } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
@@ -93,6 +94,7 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
   const [refreshTick, setRefreshTick] = useState(0);
 
   const load = useCallback(async () => {
+    invalidateApiCache();
     setRefreshTick((n) => n + 1);
   }, []);
 

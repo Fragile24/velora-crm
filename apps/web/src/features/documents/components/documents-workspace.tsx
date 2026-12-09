@@ -22,10 +22,11 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import type { SortOrder } from "@/components/crm/data-table";
 import { PaginationBar } from "@/components/crm/pagination-bar";
+import { invalidateApiCache } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
@@ -78,11 +79,16 @@ export function DocumentsWorkspace() {
     [entityType, page, pageSize, search, sortBy, sortOrder],
   );
 
+  const lastSearchRef = useRef(search);
+
   useEffect(() => {
     if (!canRead) return;
 
     let active = true;
     const controller = new AbortController();
+    // Debounce typing only; pagination and filter clicks fetch immediately.
+    const searchChanged = lastSearchRef.current !== search;
+    lastSearchRef.current = search;
     const timer = window.setTimeout(() => {
       listDocuments(queryState, tenantSlug, controller.signal)
         .then((response) => {
@@ -99,14 +105,14 @@ export function DocumentsWorkspace() {
           );
           setLoading(false);
         });
-    }, 150);
+    }, searchChanged ? 150 : 0);
 
     return () => {
       active = false;
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [canRead, queryState, refreshTick, tenantSlug]);
+  }, [canRead, queryState, refreshTick, search, tenantSlug]);
 
   const handleSortChange = (nextSortBy: string) => {
     if (nextSortBy === sortBy) {
@@ -165,6 +171,7 @@ export function DocumentsWorkspace() {
         <Button
           onClick={() => {
             setLoading(true);
+            invalidateApiCache();
             setRefreshTick((tick) => tick + 1);
           }}
           aria-label="Refresh documents"

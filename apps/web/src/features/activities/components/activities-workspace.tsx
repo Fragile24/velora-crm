@@ -21,11 +21,12 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BulkActionBar } from "@/components/crm/bulk-action-bar";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import type { SortOrder } from "@/components/crm/data-table";
 import { PaginationBar } from "@/components/crm/pagination-bar";
+import { invalidateApiCache } from "@/lib/api-client";
 import { useTenant } from "@/lib/tenant-context";
 import {
   buildActivitySearchParams,
@@ -90,8 +91,11 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
   );
 
   const triggerRefresh = useCallback(() => {
+    invalidateApiCache();
     setRefreshTick((tick) => tick + 1);
   }, []);
+
+  const lastSearchRef = useRef(filters.search);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -105,6 +109,9 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
 
   useEffect(() => {
     const controller = new AbortController();
+    // Debounce typing only; pagination, sorting, and filter clicks fetch now.
+    const searchChanged = lastSearchRef.current !== filters.search;
+    lastSearchRef.current = filters.search;
     const timer = window.setTimeout(() => {
       listActivities(moduleType, queryState, tenantSlug, controller.signal)
         .then((response) => {
@@ -120,13 +127,13 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
           );
           setLoading(false);
         });
-    }, 120);
+    }, searchChanged ? 140 : 0);
 
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [moduleType, queryState, tenantSlug, refreshTick]);
+  }, [filters.search, moduleType, queryState, tenantSlug, refreshTick]);
 
   const clearSelection = useCallback(() => {
     setSelectedIds([]);

@@ -6,7 +6,7 @@ import {
   CheckboxIndicator,
 } from "@ui-sdk/react/checkbox";
 import { ArrowUpIcon, CheckIcon, MinusIcon } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useCallback, useId, useMemo, type ReactNode } from "react";
 
 export type SortOrder = "asc" | "desc";
 
@@ -51,13 +51,26 @@ export function DataTable<T extends { id: string }>({
   selectable = true,
 }: DataTableProps<T>) {
   const captionId = useId();
-  const pageIds = rows.map((row) => row.id);
-  const selectedOnPage = selectedIds.filter((id) => pageIds.includes(id));
+  const pageIds = useMemo(() => rows.map((row) => row.id), [rows]);
+  const pageIdSet = useMemo(() => new Set(pageIds), [pageIds]);
+  const selectedOnPage = useMemo(
+    () => selectedIds.filter((id) => pageIdSet.has(id)),
+    [selectedIds, pageIdSet],
+  );
+  const selectedSet = useMemo(
+    () => new Set(selectedOnPage),
+    [selectedOnPage],
+  );
 
-  const handleGroupChange = (nextPageSelected: string[]) => {
-    const otherPageSelected = selectedIds.filter((id) => !pageIds.includes(id));
-    onSelectedIdsChange([...otherPageSelected, ...nextPageSelected]);
-  };
+  const handleGroupChange = useCallback(
+    (nextPageSelected: string[]) => {
+      const otherPageSelected = selectedIds.filter(
+        (id) => !pageIdSet.has(id),
+      );
+      onSelectedIdsChange([...otherPageSelected, ...nextPageSelected]);
+    },
+    [onSelectedIdsChange, pageIdSet, selectedIds],
+  );
 
   const activeColumn = columns.find((col) => col.sortKey === sortBy);
   const sortAnnouncement = activeColumn
@@ -187,7 +200,7 @@ export function DataTable<T extends { id: string }>({
                 </tr>
               ) : (
                 rows.map((row) => {
-                  const isSelected = selectedOnPage.includes(row.id);
+                  const isSelected = selectedSet.has(row.id);
                   return (
                     <tr key={row.id} data-selected={isSelected || undefined}>
                       {selectable ? (

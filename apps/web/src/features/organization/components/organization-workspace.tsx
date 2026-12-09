@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { invalidateApiCache } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { SUPPORTED_LOCALES } from "@/lib/i18n/locales";
 import { useTenant } from "@/lib/tenant-context";
@@ -62,6 +63,7 @@ export function OrganizationWorkspace() {
   const [refreshTick, setRefreshTick] = useState(0);
 
   const loadOrganization = useCallback(async () => {
+    invalidateApiCache();
     setRefreshTick((n) => n + 1);
   }, []);
 

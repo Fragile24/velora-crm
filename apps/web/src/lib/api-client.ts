@@ -19,6 +19,22 @@ export interface ApiFetchOptions extends Omit<RequestInit, "body"> {
   body?: unknown;
   skipTenantHeader?: boolean;
   skipAuthRedirect?: boolean;
+  /** Always hit the network and refresh the cached value for this path. */
+  bypassCache?: boolean;
+}
+
+/**
+ * Short-lived, in-memory read cache. CRM screens re-mount often (list <-> detail
+ * <-> edit), and every mount used to refetch. Reusing a recent response makes
+ * those transitions paint instantly while keeping staleness bounded.
+ */
+const READ_CACHE_TTL_MS = 15_000;
+const readCache = new Map<string, { expiresAt: number; value: unknown }>();
+const inflightReads = new Map<string, Promise<unknown>>();
+
+/** Drop cached reads, e.g. after an explicit refresh or a sign-out. */
+export function invalidateApiCache(): void {
+  readCache.clear();
 }
 
 function extractError(payload: unknown, fallback: string): {
@@ -49,7 +65,7 @@ function redirectToSignIn(reason: string): void {
   window.location.assign(url.toString());
 }
 
-export async function apiFetch<T>(
+export function apiFetch<T>(
   path: string,
   options: ApiFetchOptions = {},
 ): Promise<T> {
@@ -58,48 +74,92 @@ export async function apiFetch<T>(
     body,
     skipTenantHeader,
     skipAuthRedirect,
+    bypassCache,
     headers: customHeaders,
     ...rest
   } = options;
 
-  const headers = new Headers(customHeaders);
-  if (body !== undefined && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
-  if (!skipTenantHeader && tenantSlug) {
-    headers.set("x-tenant-slug", tenantSlug);
-  }
+  const method = (rest.method ?? "GET").toUpperCase();
+  const cacheable = method === "GET" && !bypassCache;
+  const cacheKey = `${tenantSlug}|${path}`;
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...rest,
-    headers,
-    credentials: "include",
-    cache: "no-store",
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-
-  if (!response.ok) {
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch {
-      payload = null;
+  if (cacheable) {
+    const cached = readCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return Promise.resolve(cached.value as T);
     }
-    const error = extractError(
-      payload,
-      `Request failed (${response.status})`,
-    );
-    if (response.status === 401 && !skipAuthRedirect) {
-      redirectToSignIn("session-ended");
+    if (!rest.signal) {
+      const pending = inflightReads.get(cacheKey);
+      if (pending) return pending as Promise<T>;
     }
-    throw new ApiError(error.message, response.status, error.code);
   }
 
-  if (response.status === 204) {
-    return undefined as T;
+  const request = (async (): Promise<T> => {
+    const headers = new Headers(customHeaders);
+    if (body !== undefined && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+    if (!skipTenantHeader && tenantSlug) {
+      headers.set("x-tenant-slug", tenantSlug);
+    }
+
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      ...rest,
+      headers,
+      credentials: "include",
+      cache: "no-store",
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+
+    if (!response.ok) {
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        payload = null;
+      }
+      const error = extractError(
+        payload,
+        `Request failed (${response.status})`,
+      );
+      if (response.status === 401 && !skipAuthRedirect) {
+        redirectToSignIn("session-ended");
+      }
+      throw new ApiError(error.message, response.status, error.code);
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    return (await response.json()) as T;
+  })();
+
+  if (cacheable) {
+    if (!rest.signal) inflightReads.set(cacheKey, request as Promise<unknown>);
+    request
+      .then((value) => {
+        readCache.set(cacheKey, {
+          expiresAt: Date.now() + READ_CACHE_TTL_MS,
+          value,
+        });
+      })
+      .catch(() => {
+        // Failed reads are never cached.
+      })
+      .finally(() => {
+        if (!rest.signal && inflightReads.get(cacheKey) === request) {
+          inflightReads.delete(cacheKey);
+        }
+      });
+  } else if (method !== "GET") {
+    // Any mutation can invalidate any read; clearing is cheap and predictable.
+    request.then(invalidateApiCache).catch(() => {
+      // A failed mutation leaves the cache untouched.
+    });
   }
 
-  return (await response.json()) as T;
+  return request;
 }
 
 export async function apiUpload<T>(
@@ -136,6 +196,7 @@ export async function apiUpload<T>(
     throw new ApiError(error.message, response.status, error.code);
   }
 
+  invalidateApiCache();
   return (await response.json()) as T;
 }
 
