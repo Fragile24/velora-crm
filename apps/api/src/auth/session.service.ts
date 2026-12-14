@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
 import { SESSION_TOUCH_INTERVAL_MS, SESSION_TTL_MS } from './auth.constants.js';
 import type {
   AuthRequestMeta,
@@ -125,7 +126,10 @@ export class SessionService {
         revokedAt: session.revokedAt,
         revokedReason: session.revokedReason,
       },
-      user: session.user,
+      user: {
+        ...session.user,
+        isPlatformAdmin: isPlatformAdmin(session.user.email),
+      },
     };
   }
 

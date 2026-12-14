@@ -7,6 +7,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { apiFetch } from "@/lib/api-client";
@@ -44,6 +45,7 @@ interface I18nContextValue {
   dateFormat: string;
   timeFormat: string;
   t: (key: TranslationKey, params?: TranslationParams) => string;
+  tr: (en: string, vi: string) => string;
   formatDate: (value: Date | string) => string;
   formatDateTime: (value: Date | string) => string;
   formatCurrency: (amount: number, currencyOverride?: string) => string;
@@ -51,8 +53,67 @@ interface I18nContextValue {
   setPreviewLocale: (next: LocaleCode | null) => void;
 }
 
+export function localizeText(locale: LocaleCode, en: string, vi: string): string {
+  return locale === "vi" ? vi : en;
+}
+
 const I18nContext = createContext<I18nContextValue | null>(null);
 const LOCAL_LOCALE_KEY = "velora:locale-preview";
+const localeListeners = new Set<() => void>();
+let hydratedSavedLocale: LocaleCode | null = null;
+let hasHydratedLocale = false;
+
+function subscribeSavedLocale(listener: () => void): () => void {
+  localeListeners.add(listener);
+  return () => localeListeners.delete(listener);
+}
+
+function readSavedLocale(): LocaleCode | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_LOCALE_KEY);
+    return isSupportedLocale(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function getClientSavedLocale(): LocaleCode | null {
+  return hasHydratedLocale ? hydratedSavedLocale : null;
+}
+
+function getServerSavedLocale(): LocaleCode | null {
+  return null;
+}
+
+function hydrateSavedLocaleOnce(): void {
+  if (hasHydratedLocale || typeof window === "undefined") return;
+  hasHydratedLocale = true;
+  hydratedSavedLocale = readSavedLocale();
+  if (hydratedSavedLocale !== null) {
+    for (const listener of localeListeners) {
+      listener();
+    }
+  }
+}
+
+function persistSavedLocale(next: LocaleCode | null): void {
+  hasHydratedLocale = true;
+  hydratedSavedLocale = next;
+  if (typeof window === "undefined") return;
+  try {
+    if (next) {
+      window.localStorage.setItem(LOCAL_LOCALE_KEY, next);
+    } else {
+      window.localStorage.removeItem(LOCAL_LOCALE_KEY);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  for (const listener of localeListeners) {
+    listener();
+  }
+}
 
 export function I18nProvider({
   orgLocale: rawOrgLocale,
@@ -70,6 +131,15 @@ export function I18nProvider({
     scopeKey: string;
     value: LocaleCode | null;
   } | null>(null);
+  const savedGuestLocale = useSyncExternalStore(
+    subscribeSavedLocale,
+    getClientSavedLocale,
+    getServerSavedLocale,
+  );
+
+  useEffect(() => {
+    hydrateSavedLocaleOnce();
+  }, []);
 
   const orgLocale: LocaleCode = isSupportedLocale(rawOrgLocale)
     ? rawOrgLocale
@@ -82,16 +152,17 @@ export function I18nProvider({
         ? rawUserLocale
         : null;
 
-  const locale: LocaleCode = resolvedUserLocale ?? orgLocale;
+  const locale: LocaleCode =
+    resolvedUserLocale ??
+    (rawUserLocale === undefined && savedGuestLocale
+      ? savedGuestLocale
+      : orgLocale);
 
   useEffect(() => {
     const meta = SUPPORTED_LOCALES.find((item) => item.code === locale);
     if (typeof document !== "undefined") {
       document.documentElement.lang = locale;
       document.documentElement.dir = meta?.dir ?? "ltr";
-    }
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(LOCAL_LOCALE_KEY, locale);
     }
   }, [locale]);
 
@@ -103,6 +174,11 @@ export function I18nProvider({
         params[name] !== undefined ? String(params[name]) : match,
       );
     },
+    [locale],
+  );
+
+  const tr = useCallback(
+    (en: string, vi: string) => (locale === "vi" ? vi : en),
     [locale],
   );
 
@@ -133,6 +209,7 @@ export function I18nProvider({
   const setPreviewLocale = useCallback(
     (next: LocaleCode | null) => {
       setOptimistic({ scopeKey, value: next });
+      persistSavedLocale(next);
     },
     [scopeKey],
   );
@@ -140,6 +217,7 @@ export function I18nProvider({
   const setPersonalLocale = useCallback(
     async (next: LocaleCode | null) => {
       setOptimistic({ scopeKey, value: next });
+      persistSavedLocale(next);
       await apiFetch("/api/organization/me/preferences", {
         method: "PATCH",
         tenantSlug,
@@ -160,6 +238,7 @@ export function I18nProvider({
       dateFormat,
       timeFormat,
       t,
+      tr,
       formatDate,
       formatDateTime,
       formatCurrency,
@@ -175,6 +254,7 @@ export function I18nProvider({
       dateFormat,
       timeFormat,
       t,
+      tr,
       formatDate,
       formatDateTime,
       formatCurrency,

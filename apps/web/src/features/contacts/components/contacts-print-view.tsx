@@ -6,8 +6,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
-import { getStatusLabel } from "../contacts.constants";
+import { getDepartmentLabel, getStatusLabel } from "../contacts.constants";
 import type {
   ContactRecord,
   PaginatedContactsResponse,
@@ -16,6 +17,7 @@ import type {
 export function ContactsPrintView() {
   const searchParams = useSearchParams();
   const { tenantSlug, activeTenant } = useTenant();
+  const { tr, locale, formatDateTime } = useI18n();
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,13 +56,16 @@ export function ContactsPrintView() {
         setError(
           err instanceof Error
             ? err.message
-            : "Unable to load printable contacts",
+            : tr(
+                "Unable to load printable contacts",
+                "Không thể tải danh sách liên hệ để in",
+              ),
         );
         setLoading(false);
       });
 
     return () => controller.abort();
-  }, [idsParam, queryString, tenantSlug]);
+  }, [idsParam, queryString, tenantSlug, tr]);
 
   return (
     <div className="mx-auto w-full max-w-6xl bg-white p-6 sm:p-8">
@@ -70,7 +75,7 @@ export function ContactsPrintView() {
           className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
         >
           <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
-          <span>Back to Contacts</span>
+          <span>{tr("Back to Contacts", "Quay lại danh sách liên hệ")}</span>
         </Button>
 
         <Button
@@ -78,22 +83,26 @@ export function ContactsPrintView() {
           className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800"
         >
           <PrinterIcon className="h-4 w-4" aria-hidden="true" />
-          <span>Print / Save as PDF</span>
+          <span>{tr("Print / Save as PDF", "In / Lưu thành PDF")}</span>
         </Button>
       </div>
 
       <header className="mb-6 flex flex-wrap items-end justify-between gap-2 border-b border-slate-300 pb-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            Velora CRM — Contacts Print View
+            {tr(
+              "Velora CRM — Contacts Print View",
+              "Velora CRM — Bản in danh sách liên hệ",
+            )}
           </h1>
           <p className="text-xs text-slate-600">
-            Workspace: {activeTenant?.name ?? tenantSlug} · {contacts.length}{" "}
-            contact(s)
+            {tr("Workspace", "Không gian làm việc")}:{" "}
+            {activeTenant?.name ?? tenantSlug} ·{" "}
+            {tr(`${contacts.length} contact(s)`, `${contacts.length} liên hệ`)}
           </p>
         </div>
         <p className="text-xs text-slate-500">
-          Generated {new Date().toLocaleString()}
+          {tr("Generated", "Tạo lúc")} {formatDateTime(new Date())}
         </p>
       </header>
 
@@ -102,20 +111,35 @@ export function ContactsPrintView() {
           {error}
         </p>
       ) : loading ? (
-        <p className="text-sm text-slate-500">Loading contacts for print…</p>
+        <p className="text-sm text-slate-500">
+          {tr(
+            "Loading contacts for print…",
+            "Đang tải danh sách liên hệ để in…",
+          )}
+        </p>
       ) : (
         <table className="print-table w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-slate-300 bg-slate-100 text-slate-700">
-              <th className="p-2 font-semibold">Contact Name</th>
-              <th className="p-2 font-semibold">Account</th>
-              <th className="p-2 font-semibold">Title</th>
-              <th className="p-2 font-semibold">Department</th>
-              <th className="p-2 font-semibold">Email</th>
-              <th className="p-2 font-semibold">Phone</th>
-              <th className="p-2 font-semibold">Status</th>
-              <th className="p-2 font-semibold">Location</th>
-              <th className="p-2 font-semibold">Owner</th>
+              <th className="p-2 font-semibold">
+                {tr("Contact Name", "Tên liên hệ")}
+              </th>
+              <th className="p-2 font-semibold">{tr("Account", "Công ty")}</th>
+              <th className="p-2 font-semibold">{tr("Title", "Chức danh")}</th>
+              <th className="p-2 font-semibold">
+                {tr("Department", "Phòng ban")}
+              </th>
+              <th className="p-2 font-semibold">{tr("Email", "Email")}</th>
+              <th className="p-2 font-semibold">{tr("Phone", "Điện thoại")}</th>
+              <th className="p-2 font-semibold">
+                {tr("Status", "Trạng thái")}
+              </th>
+              <th className="p-2 font-semibold">
+                {tr("Location", "Địa điểm")}
+              </th>
+              <th className="p-2 font-semibold">
+                {tr("Owner", "Người phụ trách")}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -126,16 +150,22 @@ export function ContactsPrintView() {
                 </td>
                 <td className="p-2">{contact.accountName ?? "—"}</td>
                 <td className="p-2">{contact.title ?? "—"}</td>
-                <td className="p-2">{contact.department ?? "—"}</td>
+                <td className="p-2">
+                  {contact.department
+                    ? getDepartmentLabel(contact.department, locale)
+                    : "—"}
+                </td>
                 <td className="p-2">{contact.email ?? "—"}</td>
                 <td className="p-2">{contact.phone ?? contact.mobile ?? "—"}</td>
-                <td className="p-2">{getStatusLabel(contact.status)}</td>
+                <td className="p-2">{getStatusLabel(contact.status, locale)}</td>
                 <td className="p-2">
                   {[contact.city, contact.state, contact.country]
                     .filter(Boolean)
                     .join(", ") || "—"}
                 </td>
-                <td className="p-2">{contact.owner?.name ?? "Unassigned"}</td>
+                <td className="p-2">
+                  {contact.owner?.name ?? tr("Unassigned", "Chưa phân công")}
+                </td>
               </tr>
             ))}
           </tbody>

@@ -1,3 +1,4 @@
+import type { LocaleCode } from "@/lib/i18n/locales";
 import type { DocumentEntityType } from "./documents.types";
 
 export const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
@@ -22,6 +23,33 @@ export const DOCUMENT_ENTITY_LABELS: Record<DocumentEntityType, string> = {
   CAMPAIGN: "Campaign",
   ACTIVITY: "Activity",
 };
+
+const DOCUMENT_ENTITY_LABELS_VI: Record<DocumentEntityType, string> = {
+  LEAD: "Khách hàng tiềm năng",
+  CONTACT: "Liên hệ",
+  ACCOUNT: "Tổ chức",
+  DEAL: "Cơ hội",
+  CAMPAIGN: "Chiến dịch",
+  ACTIVITY: "Hoạt động",
+};
+
+export function getDocumentEntityLabel(
+  entityType: DocumentEntityType,
+  locale: LocaleCode = "en",
+): string {
+  return locale === "vi"
+    ? DOCUMENT_ENTITY_LABELS_VI[entityType]
+    : DOCUMENT_ENTITY_LABELS[entityType];
+}
+
+export function getDocumentEntityOptions(
+  locale: LocaleCode = "en",
+): { value: DocumentEntityType; label: string }[] {
+  return DOCUMENT_ENTITY_OPTIONS.map((option) => ({
+    value: option.value,
+    label: getDocumentEntityLabel(option.value, locale),
+  }));
+}
 
 export function formatDocumentSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

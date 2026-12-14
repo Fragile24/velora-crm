@@ -4,16 +4,15 @@ import { Button } from "@ui-sdk/react/button";
 import { ArrowLeftIcon, PrinterIcon } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
-  ACTIVITY_MODULE_CONFIG,
-  formatActivityDate,
-  formatActivityDateTime,
   getActivityPriorityLabel,
   getActivityStatusLabel,
   getCallDirectionLabel,
+  getLocalizedActivityModuleConfig,
 } from "../activities.constants";
 import type {
   ActivityModuleType,
@@ -26,9 +25,13 @@ export function ActivitiesPrintView({
 }: {
   moduleType: ActivityModuleType;
 }) {
-  const config = ACTIVITY_MODULE_CONFIG[moduleType];
   const searchParams = useSearchParams();
   const { tenantSlug, activeTenant } = useTenant();
+  const { tr, locale, formatDate, formatDateTime } = useI18n();
+  const config = useMemo(
+    () => getLocalizedActivityModuleConfig(moduleType, locale),
+    [moduleType, locale],
+  );
   const [activities, setActivities] = useState<ActivityRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -65,13 +68,18 @@ export function ActivitiesPrintView({
       .catch((err) => {
         if (controller.signal.aborted) return;
         setError(
-          err instanceof Error ? err.message : "Unable to load printable data",
+          err instanceof Error ? err.message : "__load_printable_failed__",
         );
         setLoading(false);
       });
 
     return () => controller.abort();
   }, [config.basePath, idsParam, queryString, tenantSlug]);
+
+  const resolvedError =
+    error === "__load_printable_failed__"
+      ? tr("Unable to load printable data", "Không thể tải dữ liệu in")
+      : error;
 
   return (
     <div className="mx-auto w-full max-w-6xl bg-white p-6 sm:p-8">
@@ -81,7 +89,12 @@ export function ActivitiesPrintView({
           className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
         >
           <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
-          <span>Back to {config.plural}</span>
+          <span>
+            {tr(
+              `Back to ${config.plural}`,
+              `Quay lại ${config.plural.toLowerCase()}`,
+            )}
+          </span>
         </Button>
 
         <Button
@@ -89,62 +102,92 @@ export function ActivitiesPrintView({
           className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800"
         >
           <PrinterIcon className="h-4 w-4" aria-hidden="true" />
-          <span>Print / Save as PDF</span>
+          <span>{tr("Print / Save as PDF", "In / Lưu thành PDF")}</span>
         </Button>
       </div>
 
       <header className="mb-6 flex flex-wrap items-end justify-between gap-2 border-b border-slate-300 pb-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            Velora CRM — {config.plural} Print View
+            {tr(
+              `Velora CRM — ${config.plural} Print View`,
+              `Velora CRM — Bản in ${config.plural.toLowerCase()}`,
+            )}
           </h1>
           <p className="text-xs text-slate-600">
-            Workspace: {activeTenant?.name ?? tenantSlug} · {activities.length}{" "}
-            {activities.length === 1
-              ? config.singular.toLowerCase()
-              : config.plural.toLowerCase()}
+            {tr("Workspace", "Không gian làm việc")}:{" "}
+            {activeTenant?.name ?? tenantSlug} · {activities.length}{" "}
+            {locale === "vi"
+              ? config.plural.toLowerCase()
+              : activities.length === 1
+                ? config.singular.toLowerCase()
+                : config.plural.toLowerCase()}
           </p>
         </div>
         <p className="text-xs text-slate-500">
-          Generated {new Date().toLocaleString()}
+          {tr("Generated", "Tạo lúc")} {formatDateTime(new Date())}
         </p>
       </header>
 
-      {error ? (
+      {resolvedError ? (
         <p role="alert" className="text-sm text-red-600">
-          {error}
+          {resolvedError}
         </p>
       ) : loading ? (
-        <p className="text-sm text-slate-500">Loading printable data…</p>
+        <p className="text-sm text-slate-500">
+          {tr("Loading printable data…", "Đang tải dữ liệu in…")}
+        </p>
       ) : (
         <table className="print-table w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-slate-300 bg-slate-100 text-slate-700">
               <th className="p-2 font-semibold">{config.subjectLabel}</th>
-              <th className="p-2 font-semibold">Account</th>
-              <th className="p-2 font-semibold">Contact</th>
-              <th className="p-2 font-semibold">Deal</th>
-              <th className="p-2 font-semibold">Status</th>
-              <th className="p-2 font-semibold">Priority</th>
+              <th className="p-2 font-semibold">{tr("Account", "Công ty")}</th>
+              <th className="p-2 font-semibold">{tr("Contact", "Liên hệ")}</th>
+              <th className="p-2 font-semibold">{tr("Deal", "Cơ hội")}</th>
+              <th className="p-2 font-semibold">
+                {tr("Status", "Trạng thái")}
+              </th>
+              <th className="p-2 font-semibold">
+                {tr("Priority", "Mức ưu tiên")}
+              </th>
               {moduleType === "TASK" ? (
-                <th className="p-2 font-semibold">Due Date</th>
+                <th className="p-2 font-semibold">
+                  {tr("Due Date", "Hạn hoàn thành")}
+                </th>
               ) : null}
               {moduleType === "MEETING" ? (
                 <>
-                  <th className="p-2 font-semibold">Start</th>
-                  <th className="p-2 font-semibold">End</th>
-                  <th className="p-2 font-semibold">Location</th>
+                  <th className="p-2 font-semibold">
+                    {tr("Start", "Bắt đầu")}
+                  </th>
+                  <th className="p-2 font-semibold">
+                    {tr("End", "Kết thúc")}
+                  </th>
+                  <th className="p-2 font-semibold">
+                    {tr("Location", "Địa điểm")}
+                  </th>
                 </>
               ) : null}
               {moduleType === "CALL" ? (
                 <>
-                  <th className="p-2 font-semibold">Call Start</th>
-                  <th className="p-2 text-right font-semibold">Duration</th>
-                  <th className="p-2 font-semibold">Direction</th>
-                  <th className="p-2 font-semibold">Result</th>
+                  <th className="p-2 font-semibold">
+                    {tr("Call Start", "Thời điểm gọi")}
+                  </th>
+                  <th className="p-2 text-right font-semibold">
+                    {tr("Duration", "Thời lượng")}
+                  </th>
+                  <th className="p-2 font-semibold">
+                    {tr("Direction", "Hướng gọi")}
+                  </th>
+                  <th className="p-2 font-semibold">
+                    {tr("Result", "Kết quả")}
+                  </th>
                 </>
               ) : null}
-              <th className="p-2 font-semibold">Assigned To</th>
+              <th className="p-2 font-semibold">
+                {tr("Assigned To", "Người phụ trách")}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -157,23 +200,23 @@ export function ActivitiesPrintView({
                 <td className="p-2">{activity.contactName ?? "—"}</td>
                 <td className="p-2">{activity.dealTitle ?? "—"}</td>
                 <td className="p-2">
-                  {getActivityStatusLabel(activity.status)}
+                  {getActivityStatusLabel(activity.status, locale)}
                 </td>
                 <td className="p-2">
-                  {getActivityPriorityLabel(activity.priority)}
+                  {getActivityPriorityLabel(activity.priority, locale)}
                 </td>
                 {moduleType === "TASK" ? (
                   <td className="p-2">
-                    {formatActivityDate(activity.dueAt)}
+                    {activity.dueAt ? formatDate(activity.dueAt) : "—"}
                   </td>
                 ) : null}
                 {moduleType === "MEETING" ? (
                   <>
                     <td className="p-2">
-                      {formatActivityDateTime(activity.startAt)}
+                      {activity.startAt ? formatDateTime(activity.startAt) : "—"}
                     </td>
                     <td className="p-2">
-                      {formatActivityDateTime(activity.endAt)}
+                      {activity.endAt ? formatDateTime(activity.endAt) : "—"}
                     </td>
                     <td className="p-2">{activity.location ?? "—"}</td>
                   </>
@@ -181,21 +224,24 @@ export function ActivitiesPrintView({
                 {moduleType === "CALL" ? (
                   <>
                     <td className="p-2">
-                      {formatActivityDateTime(activity.startAt)}
+                      {activity.startAt ? formatDateTime(activity.startAt) : "—"}
                     </td>
                     <td className="p-2 text-right">
                       {activity.durationMinutes !== null
-                        ? `${activity.durationMinutes} min`
+                        ? tr(
+                            `${activity.durationMinutes} min`,
+                            `${activity.durationMinutes} phút`,
+                          )
                         : "—"}
                     </td>
                     <td className="p-2">
-                      {getCallDirectionLabel(activity.callDirection)}
+                      {getCallDirectionLabel(activity.callDirection, locale)}
                     </td>
                     <td className="p-2">{activity.callResult ?? "—"}</td>
                   </>
                 ) : null}
                 <td className="p-2">
-                  {activity.owner?.name ?? "Unassigned"}
+                  {activity.owner?.name ?? tr("Unassigned", "Chưa phân công")}
                 </td>
               </tr>
             ))}

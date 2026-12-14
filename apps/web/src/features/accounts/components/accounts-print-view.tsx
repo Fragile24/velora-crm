@@ -6,10 +6,12 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   formatAccountRevenue,
   getAccountTypeLabel,
+  getIndustryLabel,
 } from "../accounts.constants";
 import type {
   AccountRecord,
@@ -19,6 +21,8 @@ import type {
 export function AccountsPrintView() {
   const searchParams = useSearchParams();
   const { tenantSlug, activeTenant } = useTenant();
+  const { tr, locale, formatDateTime } = useI18n();
+  const numberLocale = locale === "vi" ? "vi-VN" : "en-US";
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,9 +62,9 @@ export function AccountsPrintView() {
       .catch((err) => {
         if (controller.signal.aborted) return;
         setError(
-          err instanceof Error
+          err instanceof Error && err.message
             ? err.message
-            : "Unable to load printable accounts",
+            : "__load_failed__",
         );
         setLoading(false);
       });
@@ -76,7 +80,7 @@ export function AccountsPrintView() {
           className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
         >
           <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
-          <span>Back to Accounts</span>
+          <span>{tr("Back to Accounts", "Quay lại danh sách công ty")}</span>
         </Button>
 
         <Button
@@ -84,46 +88,83 @@ export function AccountsPrintView() {
           className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800"
         >
           <PrinterIcon className="h-4 w-4" aria-hidden="true" />
-          <span>Print / Save as PDF</span>
+          <span>{tr("Print / Save as PDF", "In / Lưu thành PDF")}</span>
         </Button>
       </div>
 
       <header className="mb-6 flex flex-wrap items-end justify-between gap-2 border-b border-slate-300 pb-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            Velora CRM — Accounts Print View
+            {tr(
+              "Velora CRM — Accounts Print View",
+              "Velora CRM — Bản in danh sách công ty",
+            )}
           </h1>
           <p className="text-xs text-slate-600">
-            Workspace: {activeTenant?.name ?? tenantSlug} · {accounts.length}{" "}
-            {accounts.length === 1 ? "account" : "accounts"}
+            {tr("Workspace", "Không gian làm việc")}:{" "}
+            {activeTenant?.name ?? tenantSlug} ·{" "}
+            {tr(
+              `${accounts.length} ${
+                accounts.length === 1 ? "account" : "accounts"
+              }`,
+              `${accounts.length} công ty`,
+            )}
           </p>
         </div>
         <p className="text-xs text-slate-500">
-          Generated {new Date().toLocaleString()}
+          {tr("Generated", "Tạo lúc")} {formatDateTime(new Date())}
         </p>
       </header>
 
       {error ? (
         <p role="alert" className="text-sm text-red-600">
-          {error}
+          {error === "__load_failed__"
+            ? tr(
+                "Unable to load printable accounts",
+                "Không thể tải danh sách công ty để in",
+              )
+            : error}
         </p>
       ) : loading ? (
-        <p className="text-sm text-slate-500">Loading accounts for print…</p>
+        <p className="text-sm text-slate-500">
+          {tr(
+            "Loading accounts for print…",
+            "Đang tải danh sách công ty để in…",
+          )}
+        </p>
       ) : (
         <table className="print-table w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-slate-300 bg-slate-100 text-slate-700">
-              <th className="p-2 font-semibold">Account Name</th>
-              <th className="p-2 font-semibold">Type</th>
-              <th className="p-2 font-semibold">Industry</th>
-              <th className="p-2 font-semibold">Website</th>
-              <th className="p-2 font-semibold">Phone</th>
-              <th className="p-2 text-right font-semibold">Employees</th>
-              <th className="p-2 text-right font-semibold">Annual Revenue</th>
-              <th className="p-2 text-right font-semibold">Contacts</th>
-              <th className="p-2 text-right font-semibold">Deals</th>
-              <th className="p-2 font-semibold">Location</th>
-              <th className="p-2 font-semibold">Owner</th>
+              <th className="p-2 font-semibold">
+                {tr("Account Name", "Tên công ty")}
+              </th>
+              <th className="p-2 font-semibold">{tr("Type", "Loại")}</th>
+              <th className="p-2 font-semibold">
+                {tr("Industry", "Ngành nghề")}
+              </th>
+              <th className="p-2 font-semibold">{tr("Website", "Website")}</th>
+              <th className="p-2 font-semibold">
+                {tr("Phone", "Điện thoại")}
+              </th>
+              <th className="p-2 text-right font-semibold">
+                {tr("Employees", "Nhân viên")}
+              </th>
+              <th className="p-2 text-right font-semibold">
+                {tr("Annual Revenue", "Doanh thu năm")}
+              </th>
+              <th className="p-2 text-right font-semibold">
+                {tr("Contacts", "Liên hệ")}
+              </th>
+              <th className="p-2 text-right font-semibold">
+                {tr("Deals", "Cơ hội")}
+              </th>
+              <th className="p-2 font-semibold">
+                {tr("Location", "Địa điểm")}
+              </th>
+              <th className="p-2 font-semibold">
+                {tr("Owner", "Người phụ trách")}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -132,17 +173,23 @@ export function AccountsPrintView() {
                 <td className="p-2 font-medium text-slate-900">
                   {account.name}
                 </td>
-                <td className="p-2">{getAccountTypeLabel(account.type)}</td>
-                <td className="p-2">{account.industry ?? "—"}</td>
+                <td className="p-2">
+                  {getAccountTypeLabel(account.type, locale)}
+                </td>
+                <td className="p-2">
+                  {account.industry
+                    ? getIndustryLabel(account.industry, locale)
+                    : "—"}
+                </td>
                 <td className="p-2">{account.website ?? "—"}</td>
                 <td className="p-2">{account.phone ?? "—"}</td>
                 <td className="p-2 text-right font-mono">
                   {account.noOfEmployees !== null
-                    ? account.noOfEmployees.toLocaleString()
+                    ? account.noOfEmployees.toLocaleString(numberLocale)
                     : "—"}
                 </td>
                 <td className="p-2 text-right font-mono">
-                  {formatAccountRevenue(account.annualRevenue)}
+                  {formatAccountRevenue(account.annualRevenue, locale)}
                 </td>
                 <td className="p-2 text-right">{account.contactCount}</td>
                 <td className="p-2 text-right">{account.dealCount}</td>
@@ -151,7 +198,9 @@ export function AccountsPrintView() {
                     .filter(Boolean)
                     .join(", ") || "—"}
                 </td>
-                <td className="p-2">{account.owner?.name ?? "Unassigned"}</td>
+                <td className="p-2">
+                  {account.owner?.name ?? tr("Unassigned", "Chưa phân công")}
+                </td>
               </tr>
             ))}
           </tbody>

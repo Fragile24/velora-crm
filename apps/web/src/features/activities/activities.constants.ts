@@ -1,3 +1,4 @@
+import { getLocaleTag, type LocaleCode } from "@/lib/i18n/locales";
 import type {
   ActivityFilters,
   ActivityFormValues,
@@ -38,6 +39,57 @@ export const CALL_DIRECTION_OPTIONS: {
   { value: "OUTBOUND", label: "Outbound" },
   { value: "INBOUND", label: "Inbound" },
 ];
+
+const ACTIVITY_STATUS_VI: Record<ActivityStatus, string> = {
+  NOT_STARTED: "Chưa bắt đầu",
+  IN_PROGRESS: "Đang thực hiện",
+  COMPLETED: "Hoàn thành",
+  WAITING: "Đang chờ",
+  DEFERRED: "Tạm hoãn",
+  CANCELLED: "Đã hủy",
+};
+
+const ACTIVITY_PRIORITY_VI: Record<ActivityPriority, string> = {
+  LOW: "Thấp",
+  NORMAL: "Bình thường",
+  HIGH: "Cao",
+  URGENT: "Khẩn cấp",
+};
+
+const CALL_DIRECTION_VI: Record<CallDirection, string> = {
+  OUTBOUND: "Gọi đi",
+  INBOUND: "Gọi đến",
+};
+
+export function getLocalizedActivityStatusOptions(
+  locale: LocaleCode,
+): { value: ActivityStatus; label: string }[] {
+  if (locale !== "vi") return ACTIVITY_STATUS_OPTIONS;
+  return ACTIVITY_STATUS_OPTIONS.map((item) => ({
+    value: item.value,
+    label: ACTIVITY_STATUS_VI[item.value] ?? item.label,
+  }));
+}
+
+export function getLocalizedActivityPriorityOptions(
+  locale: LocaleCode,
+): { value: ActivityPriority; label: string }[] {
+  if (locale !== "vi") return ACTIVITY_PRIORITY_OPTIONS;
+  return ACTIVITY_PRIORITY_OPTIONS.map((item) => ({
+    value: item.value,
+    label: ACTIVITY_PRIORITY_VI[item.value] ?? item.label,
+  }));
+}
+
+export function getLocalizedCallDirectionOptions(
+  locale: LocaleCode,
+): { value: CallDirection; label: string }[] {
+  if (locale !== "vi") return CALL_DIRECTION_OPTIONS;
+  return CALL_DIRECTION_OPTIONS.map((item) => ({
+    value: item.value,
+    label: CALL_DIRECTION_VI[item.value] ?? item.label,
+  }));
+}
 
 export interface ActivityExportColumn {
   key: string;
@@ -178,6 +230,96 @@ export const ACTIVITY_MODULE_CONFIG: Record<
   },
 };
 
+const COMMON_EXPORT_COLUMNS_VI: ActivityExportColumn[] = [
+  { key: "ownerName", label: "Người phụ trách" },
+  { key: "subject", label: "Tiêu đề" },
+  { key: "status", label: "Trạng thái" },
+  { key: "priority", label: "Mức ưu tiên" },
+  { key: "accountName", label: "Công ty" },
+  { key: "contactName", label: "Liên hệ" },
+  { key: "dealTitle", label: "Cơ hội" },
+  { key: "description", label: "Mô tả" },
+  { key: "createdAt", label: "Ngày tạo" },
+];
+
+const ACTIVITY_MODULE_CONFIG_VI: Record<
+  ActivityModuleType,
+  ActivityModuleConfig
+> = {
+  TASK: {
+    ...ACTIVITY_MODULE_CONFIG.TASK,
+    singular: "Công việc",
+    plural: "Công việc",
+    subjectLabel: "Tiêu đề",
+    description:
+      "Theo dõi công việc, việc cần làm và các hành động với công ty.",
+    dateFilterLabel: "Hạn hoàn thành",
+    exportColumns: [
+      ...COMMON_EXPORT_COLUMNS_VI,
+      { key: "dueAt", label: "Hạn hoàn thành" },
+    ],
+    massUpdateFields: [
+      { value: "status", label: "Trạng thái" },
+      { value: "priority", label: "Mức ưu tiên" },
+      { value: "ownerId", label: "Người phụ trách" },
+      { value: "dueAt", label: "Hạn hoàn thành" },
+    ],
+  },
+  MEETING: {
+    ...ACTIVITY_MODULE_CONFIG.MEETING,
+    singular: "Cuộc họp",
+    plural: "Cuộc họp",
+    subjectLabel: "Tiêu đề",
+    description:
+      "Lên lịch và theo dõi các cuộc họp với khách hàng và công ty.",
+    dateFilterLabel: "Ngày bắt đầu",
+    exportColumns: [
+      ...COMMON_EXPORT_COLUMNS_VI,
+      { key: "startAt", label: "Bắt đầu" },
+      { key: "endAt", label: "Kết thúc" },
+      { key: "location", label: "Địa điểm" },
+    ],
+    massUpdateFields: [
+      { value: "status", label: "Trạng thái" },
+      { value: "priority", label: "Mức ưu tiên" },
+      { value: "ownerId", label: "Người phụ trách" },
+      { value: "startAt", label: "Bắt đầu" },
+      { value: "location", label: "Địa điểm" },
+    ],
+  },
+  CALL: {
+    ...ACTIVITY_MODULE_CONFIG.CALL,
+    singular: "Cuộc gọi",
+    plural: "Cuộc gọi",
+    subjectLabel: "Tiêu đề",
+    description: "Ghi nhận các cuộc gọi đi, gọi đến và kết quả.",
+    dateFilterLabel: "Ngày gọi",
+    exportColumns: [
+      ...COMMON_EXPORT_COLUMNS_VI,
+      { key: "startAt", label: "Thời điểm gọi" },
+      { key: "durationMinutes", label: "Thời lượng (phút)" },
+      { key: "callDirection", label: "Hướng gọi" },
+      { key: "callResult", label: "Kết quả cuộc gọi" },
+    ],
+    massUpdateFields: [
+      { value: "status", label: "Trạng thái" },
+      { value: "priority", label: "Mức ưu tiên" },
+      { value: "ownerId", label: "Người phụ trách" },
+      { value: "startAt", label: "Thời điểm gọi" },
+      { value: "callResult", label: "Kết quả cuộc gọi" },
+    ],
+  },
+};
+
+export function getLocalizedActivityModuleConfig(
+  moduleType: ActivityModuleType,
+  locale: LocaleCode,
+): ActivityModuleConfig {
+  return locale === "vi"
+    ? ACTIVITY_MODULE_CONFIG_VI[moduleType]
+    : ACTIVITY_MODULE_CONFIG[moduleType];
+}
+
 export const EMPTY_ACTIVITY_FILTERS: ActivityFilters = {
   search: "",
   status: [],
@@ -244,14 +386,26 @@ export function activityToFormValues(
   };
 }
 
-export function getActivityStatusLabel(status: ActivityStatus): string {
+export function getActivityStatusLabel(
+  status: ActivityStatus,
+  locale: LocaleCode = "en",
+): string {
+  if (locale === "vi") {
+    return ACTIVITY_STATUS_VI[status] ?? status;
+  }
   return (
     ACTIVITY_STATUS_OPTIONS.find((item) => item.value === status)?.label ??
     status
   );
 }
 
-export function getActivityPriorityLabel(priority: ActivityPriority): string {
+export function getActivityPriorityLabel(
+  priority: ActivityPriority,
+  locale: LocaleCode = "en",
+): string {
+  if (locale === "vi") {
+    return ACTIVITY_PRIORITY_VI[priority] ?? priority;
+  }
   return (
     ACTIVITY_PRIORITY_OPTIONS.find((item) => item.value === priority)?.label ??
     priority
@@ -260,8 +414,12 @@ export function getActivityPriorityLabel(priority: ActivityPriority): string {
 
 export function getCallDirectionLabel(
   direction: CallDirection | null,
+  locale: LocaleCode = "en",
 ): string {
   if (!direction) return "—";
+  if (locale === "vi") {
+    return CALL_DIRECTION_VI[direction] ?? direction;
+  }
   return (
     CALL_DIRECTION_OPTIONS.find((item) => item.value === direction)?.label ??
     direction
@@ -284,14 +442,20 @@ export const PRIORITY_BADGE_CLASSES: Record<ActivityPriority, string> = {
   URGENT: "bg-rose-50 text-rose-700 border-rose-200",
 };
 
-export function formatActivityDate(value: string | null): string {
+export function formatActivityDate(
+  value: string | null,
+  locale: LocaleCode = "en",
+): string {
   if (!value) return "—";
-  return new Date(value).toLocaleDateString();
+  return new Date(value).toLocaleDateString(getLocaleTag(locale));
 }
 
-export function formatActivityDateTime(value: string | null): string {
+export function formatActivityDateTime(
+  value: string | null,
+  locale: LocaleCode = "en",
+): string {
   if (!value) return "—";
-  return new Date(value).toLocaleString();
+  return new Date(value).toLocaleString(getLocaleTag(locale));
 }
 
 export function countActiveFilters(

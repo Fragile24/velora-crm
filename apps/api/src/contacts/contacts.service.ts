@@ -2,7 +2,9 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import {
   buildPaginatedResponse,
   type PaginatedResponse,
@@ -44,7 +46,10 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 @Injectable()
 export class ContactsService {
-  constructor(private readonly contactsRepository: ContactsRepository) {}
+  constructor(
+    private readonly contactsRepository: ContactsRepository,
+    @Optional() private readonly entitlements?: PlanEntitlementsService,
+  ) {}
 
   async findAll(
     rawQuery: Record<string, string | string[] | undefined>,
@@ -70,9 +75,14 @@ export class ContactsService {
 
   async create(input: CreateContactDto): Promise<ContactResponseDto> {
     const normalized = this.normalizeContactPayload(input, true);
-    const contact = await this.contactsRepository.create(
-      normalized as CreateContactDto,
-    );
+    const run = async () => {
+      await this.entitlements?.assertRecordCapacity(1);
+      return this.contactsRepository.create(normalized as CreateContactDto);
+    };
+    const contact =
+      typeof this.entitlements?.runWithQuotaLock === 'function'
+        ? await this.entitlements.runWithQuotaLock('records', run)
+        : await run();
     return toContactResponse(contact);
   }
 

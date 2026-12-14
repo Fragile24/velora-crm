@@ -2,7 +2,9 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import {
   buildPaginatedResponse,
   type PaginatedResponse,
@@ -37,7 +39,10 @@ function isMissingFile(
 
 @Injectable()
 export class DocumentsService {
-  constructor(private readonly documentsRepository: DocumentsRepository) {}
+  constructor(
+    private readonly documentsRepository: DocumentsRepository,
+    @Optional() private readonly entitlements?: PlanEntitlementsService,
+  ) {}
 
   async findAll(
     rawQuery: Record<string, string | string[] | undefined>,
@@ -64,22 +69,35 @@ export class DocumentsService {
     if (isMissingFile(file)) {
       throw new BadRequestException('Choose a file to upload');
     }
-    if (file.size > MAX_DOCUMENT_BYTES) {
+    const actualSize = Math.max(file.size, file.buffer.byteLength);
+    if (!Number.isFinite(actualSize) || actualSize <= 0) {
+      throw new BadRequestException('Choose a file to upload');
+    }
+    if (actualSize > MAX_DOCUMENT_BYTES) {
       throw new BadRequestException('Documents must be 5 MB or smaller');
     }
 
-    const data = new Uint8Array(file.buffer.byteLength);
-    data.set(file.buffer);
+    const createDocument = async () => {
+      await this.entitlements?.assertStorageCapacity(actualSize);
 
-    const document = await this.documentsRepository.create({
-      entityType,
-      entityId,
-      name: normalizeFileName(file.originalname),
-      mimeType: (file.mimetype || 'application/octet-stream').slice(0, 255),
-      sizeBytes: file.size,
-      data,
-      uploadedById: actor.userId,
-    });
+      const data = new Uint8Array(file.buffer.byteLength);
+      data.set(file.buffer);
+
+      return this.documentsRepository.create({
+        entityType,
+        entityId,
+        name: normalizeFileName(file.originalname),
+        mimeType: (file.mimetype || 'application/octet-stream').slice(0, 255),
+        sizeBytes: actualSize,
+        data,
+        uploadedById: actor.userId,
+      });
+    };
+
+    const document =
+      typeof this.entitlements?.runWithQuotaLock === 'function'
+        ? await this.entitlements.runWithQuotaLock('storage', createDocument)
+        : await createDocument();
 
     return toDocumentResponse(document);
   }

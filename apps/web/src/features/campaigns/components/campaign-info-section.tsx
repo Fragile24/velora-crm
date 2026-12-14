@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@ui-sdk/react/select";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import type { RefObject } from "react";
+import { useMemo, type RefObject } from "react";
 import {
   CRM_FORM_ERROR_CLASS,
   CRM_FORM_GRID_CLASS,
@@ -34,10 +34,11 @@ import {
   CRM_FORM_SELECT_ITEM_CLASS,
   CRM_FORM_SELECT_TRIGGER_CLASS,
 } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TenantMember } from "@/lib/tenant-context";
 import {
-  CAMPAIGN_STATUS_OPTIONS,
-  CAMPAIGN_TYPE_OPTIONS,
+  getCampaignStatusOptions,
+  getCampaignTypeOptions,
 } from "../campaigns.constants";
 import type {
   CampaignFormValues,
@@ -61,24 +62,34 @@ export function CampaignInfoSection({
   onChange,
   nameRef,
 }: CampaignInfoSectionProps) {
-  const ownerOptions = [
-    { value: "__none__", label: "Unassigned" },
-    ...members.map((member) => ({
-      value: member.userId,
-      label: member.name,
-    })),
-  ];
+  const { tr, locale } = useI18n();
+
+  const typeOptions = useMemo(() => getCampaignTypeOptions(locale), [locale]);
+  const statusOptions = useMemo(
+    () => getCampaignStatusOptions(locale),
+    [locale],
+  );
+  const ownerOptions = useMemo(
+    () => [
+      { value: "__none__", label: tr("Unassigned", "Chưa phân công") },
+      ...members.map((member) => ({
+        value: member.userId,
+        label: member.name,
+      })),
+    ],
+    [members, tr],
+  );
 
   return (
     <FieldSet className={CRM_FORM_SECTION_CLASS}>
       <FieldLegend className={CRM_FORM_LEGEND_CLASS}>
-        Campaign Information
+        {tr("Campaign Information", "Thông tin chiến dịch")}
       </FieldLegend>
 
       <div className={CRM_FORM_GRID_CLASS}>
         <Field name="name">
           <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-            Campaign Name{" "}
+            {tr("Campaign Name", "Tên chiến dịch")}{" "}
             <span className="text-red-600" aria-hidden="true">
               *
             </span>
@@ -88,16 +99,21 @@ export function CampaignInfoSection({
             required
             value={values.name}
             onValueChange={(value) => onChange("name", value)}
-            placeholder="Q1 Manufacturing Summit"
+            placeholder={tr(
+              "Q1 Manufacturing Summit",
+              "Hội nghị Sản xuất Quý 1",
+            )}
             className={CRM_FORM_INPUT_CLASS}
           />
           <FieldError match="valueMissing" className={CRM_FORM_ERROR_CLASS}>
-            Campaign Name is required.
+            {tr("Campaign Name is required.", "Tên chiến dịch là bắt buộc.")}
           </FieldError>
         </Field>
 
         <Field name="ownerId">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Campaign Owner</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Campaign Owner", "Người phụ trách")}
+          </FieldLabel>
           <Select
             items={ownerOptions}
             value={values.ownerId || "__none__"}
@@ -133,9 +149,11 @@ export function CampaignInfoSection({
         </Field>
 
         <Field name="type">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Type</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Type", "Loại")}
+          </FieldLabel>
           <Select
-            items={CAMPAIGN_TYPE_OPTIONS}
+            items={typeOptions}
             value={values.type}
             onValueChange={(next) => {
               if (typeof next === "string" && next) {
@@ -151,7 +169,7 @@ export function CampaignInfoSection({
               />
             </SelectTrigger>
             <SelectContent className={CRM_FORM_SELECT_CONTENT_CLASS}>
-              {CAMPAIGN_TYPE_OPTIONS.map((option) => (
+              {typeOptions.map((option) => (
                 <SelectItem
                   key={option.value}
                   value={option.value}
@@ -171,9 +189,11 @@ export function CampaignInfoSection({
         </Field>
 
         <Field name="status">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Status</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Status", "Trạng thái")}
+          </FieldLabel>
           <Select
-            items={CAMPAIGN_STATUS_OPTIONS}
+            items={statusOptions}
             value={values.status}
             onValueChange={(next) => {
               if (typeof next === "string" && next) {
@@ -189,7 +209,7 @@ export function CampaignInfoSection({
               />
             </SelectTrigger>
             <SelectContent className={CRM_FORM_SELECT_CONTENT_CLASS}>
-              {CAMPAIGN_STATUS_OPTIONS.map((option) => (
+              {statusOptions.map((option) => (
                 <SelectItem
                   key={option.value}
                   value={option.value}
@@ -209,7 +229,9 @@ export function CampaignInfoSection({
         </Field>
 
         <Field name="startDate">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Start Date</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Start Date", "Ngày bắt đầu")}
+          </FieldLabel>
           <Input
             type="date"
             value={values.startDate}
@@ -219,7 +241,9 @@ export function CampaignInfoSection({
         </Field>
 
         <Field name="endDate">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>End Date</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("End Date", "Ngày kết thúc")}
+          </FieldLabel>
           <Input
             type="date"
             value={values.endDate}
@@ -229,7 +253,9 @@ export function CampaignInfoSection({
         </Field>
 
         <Field name="budget">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Budget</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Budget", "Ngân sách")}
+          </FieldLabel>
           <NumberInput
             value={values.budget}
             onValueChange={(next) => onChange("budget", next)}
@@ -248,7 +274,7 @@ export function CampaignInfoSection({
 
         <Field name="expectedRevenue">
           <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-            Expected Revenue
+            {tr("Expected Revenue", "Doanh thu dự kiến")}
           </FieldLabel>
           <NumberInput
             value={values.expectedRevenue}

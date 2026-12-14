@@ -1,7 +1,13 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import type { BillingRepository } from './billing.repository.js';
 import { BillingService } from './billing.service.js';
+import { hmacSha256Hex } from './providers/signature.util.js';
 
 const ACTOR: ActiveActor = {
   userId: 'user_1',
@@ -24,6 +30,7 @@ function makeService() {
     getTenant: vi.fn(),
     findSubscription: vi.fn(),
     listPayments: vi.fn(),
+    countOpenBankPayments: vi.fn().mockResolvedValue(0),
     createPayment: vi.fn(),
     findPayment: vi.fn(),
     findPaymentByProviderRef: vi.fn(),
@@ -50,6 +57,9 @@ const ENV_KEYS = [
   'BILLING_MOMO_PARTNER_CODE',
   'BILLING_MOMO_ACCESS_KEY',
   'BILLING_MOMO_SECRET_KEY',
+  'BILLING_BANK_BIN',
+  'BILLING_BANK_ACCOUNT_NUMBER',
+  'BILLING_ADMIN_EMAILS',
 ] as const;
 
 describe('BillingService', () => {
@@ -93,7 +103,7 @@ describe('BillingService', () => {
           provider: 'BANK',
         },
       }),
-    ).rejects.toThrow('Choose the Pro or Enterprise plan.');
+    ).rejects.toThrow('Choose the Growth or Scale plan.');
     expect(repository.createPayment).not.toHaveBeenCalled();
   });
 
@@ -125,5 +135,211 @@ describe('BillingService', () => {
         signature: 'not-a-signature',
       }),
     ).rejects.toThrow('Invalid webhook signature.');
+  });
+
+  it('blocks workspace owners from self-confirming or rejecting bank transfers', async () => {
+    const { service, repository } = makeService();
+
+    await expect(
+      service.confirmPayment('tenant_1', ACTOR, 'pay_1'),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.rejectPayment('tenant_1', ACTOR, 'pay_1'),
+    ).rejects.toThrow(ForbiddenException);
+    expect(repository.findPayment).not.toHaveBeenCalled();
+    expect(repository.activatePayment).not.toHaveBeenCalled();
+  });
+
+  it('allows configured platform billing reviewers to confirm pending bank transfers', async () => {
+    process.env.BILLING_ADMIN_EMAILS = 'ops@velora.test, owner@example.com';
+    const { service, repository } = makeService();
+    const pendingBank = {
+      id: 'pay_1',
+      reference: 'VL12345',
+      provider: 'BANK',
+      status: 'AWAITING_REVIEW',
+      plan: 'PRO',
+      interval: 'MONTHLY',
+      amount: 690_000,
+      currency: 'VND',
+      description: 'Growth plan, monthly',
+      checkoutUrl: null,
+      paidAt: null,
+      periodEnd: null,
+      createdAt: new Date(),
+    };
+    repository.findPayment.mockResolvedValue(pendingBank);
+    repository.activatePayment.mockResolvedValue({
+      payment: { ...pendingBank, status: 'PAID' },
+    });
+
+    const result = await service.confirmPayment('tenant_1', ACTOR, 'pay_1');
+    expect(result.status).toBe('PAID');
+    expect(repository.activatePayment).toHaveBeenCalledTimes(1);
+  });
+
+  it('prevents resurrecting a cancelled or failed bank transfer via markTransferred', async () => {
+    const { service, repository } = makeService();
+    repository.findPayment.mockResolvedValue({
+      id: 'pay_closed',
+      provider: 'BANK',
+      status: 'CANCELLED',
+      plan: 'ENTERPRISE',
+    });
+
+    await expect(
+      service.markTransferred('tenant_1', ACTOR, 'pay_closed'),
+    ).rejects.toThrow(BadRequestException);
+    expect(repository.setPaymentStatus).not.toHaveBeenCalled();
+  });
+
+  it('caps open pending bank transfer requests per workspace', async () => {
+    process.env.BILLING_BANK_BIN = '970415';
+    process.env.BILLING_BANK_ACCOUNT_NUMBER = '1234567890';
+    const { service, repository } = makeService();
+    repository.findSubscription.mockResolvedValue(null);
+    repository.countOpenBankPayments.mockResolvedValue(3);
+
+    await expect(
+      service.createCheckout({
+        tenantId: 'tenant_1',
+        actor: ACTOR,
+        dto: { plan: 'PRO', interval: 'MONTHLY', provider: 'BANK' },
+      }),
+    ).rejects.toThrow(ConflictException);
+    expect(repository.createPayment).not.toHaveBeenCalled();
+  });
+
+  it('blocks buying a lower paid tier while a higher paid tier is still active', async () => {
+    process.env.BILLING_BANK_BIN = '970415';
+    process.env.BILLING_BANK_ACCOUNT_NUMBER = '1234567890';
+    const { service, repository } = makeService();
+    repository.findSubscription.mockResolvedValue({
+      plan: 'ENTERPRISE',
+      status: 'ACTIVE',
+      stripeSubscriptionId: null,
+      currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    });
+
+    await expect(
+      service.createCheckout({
+        tenantId: 'tenant_1',
+        actor: ACTOR,
+        dto: { plan: 'PRO', interval: 'MONTHLY', provider: 'BANK' },
+      }),
+    ).rejects.toThrow(ConflictException);
+    expect(repository.createPayment).not.toHaveBeenCalled();
+  });
+
+  it('ignores unpaid Stripe checkout sessions and rejects amount mismatches', async () => {
+    process.env.BILLING_STRIPE_SECRET_KEY = 'sk_test';
+    process.env.BILLING_STRIPE_WEBHOOK_SECRET = 'whsec_test';
+    const { service, repository } = makeService();
+    repository.beginEvent.mockResolvedValue({
+      event: { id: 'be_1', processedAt: null },
+      isNew: true,
+    });
+
+    const sign = (body: string) => {
+      const ts = Math.floor(Date.now() / 1000);
+      const sig = hmacSha256Hex('whsec_test', `${ts}.${body}`);
+      return `t=${ts},v1=${sig}`;
+    };
+
+    const unpaidBody = JSON.stringify({
+      id: 'evt_unpaid',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_1',
+          mode: 'subscription',
+          payment_status: 'unpaid',
+          amount_total: 2900,
+          metadata: {
+            tenantId: 'tenant_1',
+            paymentId: 'pay_1',
+            plan: 'PRO',
+            interval: 'MONTHLY',
+          },
+        },
+      },
+    });
+
+    await service.handleStripeWebhook(
+      Buffer.from(unpaidBody),
+      sign(unpaidBody),
+    );
+    expect(repository.activatePayment).not.toHaveBeenCalled();
+
+    repository.findPayment.mockResolvedValue({
+      id: 'pay_1',
+      provider: 'STRIPE',
+      plan: 'ENTERPRISE',
+      interval: 'MONTHLY',
+      amount: 9900,
+      status: 'PENDING',
+    });
+
+    const tamperedBody = JSON.stringify({
+      id: 'evt_tampered',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_2',
+          mode: 'subscription',
+          payment_status: 'paid',
+          amount_total: 100,
+          metadata: {
+            tenantId: 'tenant_1',
+            paymentId: 'pay_1',
+            plan: 'ENTERPRISE',
+            interval: 'MONTHLY',
+          },
+        },
+      },
+    });
+
+    await expect(
+      service.handleStripeWebhook(
+        Buffer.from(tamperedBody),
+        sign(tamperedBody),
+      ),
+    ).rejects.toThrow('Stripe checkout amount does not match.');
+    expect(repository.activatePayment).not.toHaveBeenCalled();
+  });
+
+  it('downgrades incomplete or paused Stripe subscriptions to Starter', async () => {
+    process.env.BILLING_STRIPE_SECRET_KEY = 'sk_test';
+    process.env.BILLING_STRIPE_WEBHOOK_SECRET = 'whsec_test';
+    const { service, repository } = makeService();
+    repository.beginEvent.mockResolvedValue({
+      event: { id: 'be_2', processedAt: null },
+      isNew: true,
+    });
+
+    const body = JSON.stringify({
+      id: 'evt_incomplete',
+      type: 'customer.subscription.updated',
+      data: {
+        object: {
+          id: 'sub_1',
+          customer: 'cus_1',
+          status: 'incomplete',
+          cancel_at_period_end: false,
+          metadata: {
+            tenantId: 'tenant_1',
+            plan: 'ENTERPRISE',
+            interval: 'MONTHLY',
+          },
+        },
+      },
+    });
+    const ts = Math.floor(Date.now() / 1000);
+    const sig = hmacSha256Hex('whsec_test', `${ts}.${body}`);
+
+    await service.handleStripeWebhook(Buffer.from(body), `t=${ts},v1=${sig}`);
+    expect(repository.syncStripeSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({ downgrade: true, status: 'CANCELED' }),
+    );
   });
 });

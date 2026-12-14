@@ -1,3 +1,4 @@
+import { getLocaleTag, type LocaleCode } from "@/lib/i18n/locales";
 import type {
   CampaignFilters,
   CampaignFormValues,
@@ -93,15 +94,89 @@ export function campaignToFormValues(
   };
 }
 
-export function getCampaignTypeLabel(type: CampaignType): string {
+const CAMPAIGN_TYPE_VI_LABELS: Record<CampaignType, string> = {
+  EMAIL: "Email",
+  SOCIAL: "Mạng xã hội",
+  WEBINAR: "Hội thảo trực tuyến",
+  EVENT: "Sự kiện",
+  DIRECT_MAIL: "Thư trực tiếp",
+  TELEMARKETING: "Tiếp thị qua điện thoại",
+  OTHER: "Khác",
+};
+
+const CAMPAIGN_STATUS_VI_LABELS: Record<CampaignStatus, string> = {
+  PLANNED: "Đã lên kế hoạch",
+  IN_PROGRESS: "Đang triển khai",
+  COMPLETED: "Hoàn thành",
+  CANCELLED: "Đã hủy",
+};
+
+const EXPORT_COLUMN_VI_LABELS: Record<
+  (typeof EXPORT_COLUMNS)[number]["key"],
+  string
+> = {
+  ownerName: "Người phụ trách",
+  name: "Tên chiến dịch",
+  type: "Loại",
+  status: "Trạng thái",
+  startDate: "Ngày bắt đầu",
+  endDate: "Ngày kết thúc",
+  budget: "Ngân sách",
+  expectedRevenue: "Doanh thu dự kiến",
+  description: "Mô tả",
+  createdAt: "Ngày tạo",
+  updatedAt: "Cập nhật lần cuối",
+};
+
+export function getCampaignTypeLabel(
+  type: CampaignType,
+  locale: LocaleCode = "en",
+): string {
+  if (locale === "vi") {
+    return CAMPAIGN_TYPE_VI_LABELS[type] ?? type;
+  }
   return CAMPAIGN_TYPE_OPTIONS.find((item) => item.value === type)?.label ?? type;
 }
 
-export function getCampaignStatusLabel(status: CampaignStatus): string {
+export function getCampaignStatusLabel(
+  status: CampaignStatus,
+  locale: LocaleCode = "en",
+): string {
+  if (locale === "vi") {
+    return CAMPAIGN_STATUS_VI_LABELS[status] ?? status;
+  }
   return (
     CAMPAIGN_STATUS_OPTIONS.find((item) => item.value === status)?.label ??
     status
   );
+}
+
+export function getCampaignTypeOptions(
+  locale: LocaleCode,
+): { value: CampaignType; label: string }[] {
+  return CAMPAIGN_TYPE_OPTIONS.map((item) => ({
+    value: item.value,
+    label: getCampaignTypeLabel(item.value, locale),
+  }));
+}
+
+export function getCampaignStatusOptions(
+  locale: LocaleCode,
+): { value: CampaignStatus; label: string }[] {
+  return CAMPAIGN_STATUS_OPTIONS.map((item) => ({
+    value: item.value,
+    label: getCampaignStatusLabel(item.value, locale),
+  }));
+}
+
+export function getCampaignExportColumns(locale: LocaleCode): {
+  key: (typeof EXPORT_COLUMNS)[number]["key"];
+  label: string;
+}[] {
+  return EXPORT_COLUMNS.map((column) => ({
+    key: column.key,
+    label: locale === "vi" ? EXPORT_COLUMN_VI_LABELS[column.key] : column.label,
+  }));
 }
 
 export const TYPE_BADGE_CLASSES: Record<CampaignType, string> = {
@@ -127,14 +202,25 @@ const moneyFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 });
 
-export function formatCampaignMoney(value: number | null): string {
+export function formatCampaignMoney(
+  value: number | null,
+  locale: LocaleCode = "en",
+): string {
   if (value === null || Number.isNaN(value)) return "—";
-  return moneyFormatter.format(value);
+  if (locale === "en") return moneyFormatter.format(value);
+  return new Intl.NumberFormat(getLocaleTag(locale), {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }).format(value);
 }
 
-export function formatCampaignDate(value: string | null): string {
+export function formatCampaignDate(
+  value: string | null,
+  locale: LocaleCode = "en",
+): string {
   if (!value) return "—";
-  return new Date(value).toLocaleDateString();
+  return new Date(value).toLocaleDateString(getLocaleTag(locale));
 }
 
 export function countActiveFilters(filters: CampaignFilters): number {

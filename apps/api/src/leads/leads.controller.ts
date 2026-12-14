@@ -12,6 +12,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { RequirePlanFeature } from '../billing/require-plan-feature.decorator.js';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
 import type {
@@ -43,6 +44,7 @@ export class LeadsController {
 
   @Patch('mass-update')
   @RequirePermissions(PERMISSIONS.LEADS_BULK)
+  @RequirePlanFeature('bulkActions')
   massUpdate(@Body() body: MassUpdateLeadsDto) {
     return this.leadsService.massUpdate(body);
   }
@@ -50,6 +52,7 @@ export class LeadsController {
   @Post('mass-delete')
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.LEADS_DELETE, PERMISSIONS.LEADS_BULK)
+  @RequirePlanFeature('bulkActions')
   massDelete(@Body() body: MassDeleteLeadsDto) {
     return this.leadsService.massDelete(body);
   }
@@ -57,6 +60,7 @@ export class LeadsController {
   @Post('mass-email')
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.LEADS_BULK)
+  @RequirePlanFeature('massEmail')
   massEmail(@Body() body: MassEmailLeadsDto) {
     return this.leadsService.massEmail(body);
   }
@@ -65,6 +69,7 @@ export class LeadsController {
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   @RequirePermissions(PERMISSIONS.LEADS_EXPORT)
+  @RequirePlanFeature('dataExport')
   async exportLeads(
     @Body() body: ExportLeadsDto,
     @Res({ passthrough: true }) res: Response,
@@ -85,12 +90,14 @@ export class LeadsController {
   @Post(':id/campaigns')
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.LEADS_UPDATE)
+  @RequirePlanFeature('campaigns')
   linkCampaign(@Param('id') id: string, @Body() body: LinkCampaignToLeadDto) {
     return this.recordLinksService.linkCampaignToLead(id, body);
   }
 
   @Delete(':id/campaigns/:campaignId')
   @RequirePermissions(PERMISSIONS.LEADS_UPDATE)
+  @RequirePlanFeature('campaigns')
   unlinkCampaign(
     @Param('id') id: string,
     @Param('campaignId') campaignId: string,

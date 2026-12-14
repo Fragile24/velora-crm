@@ -18,7 +18,7 @@ import {
   SelectValue,
 } from "@ui-sdk/react/select";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import type { RefObject } from "react";
+import { useMemo, type RefObject } from "react";
 import { AvatarUploadField } from "@/components/crm/avatar-upload-field";
 import {
   CRM_FORM_CHECKBOX_CLASS,
@@ -32,10 +32,11 @@ import {
   CRM_FORM_SELECT_ITEM_CLASS,
   CRM_FORM_SELECT_TRIGGER_CLASS,
 } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TenantMember } from "@/lib/tenant-context";
 import {
-  CONTACT_STATUS_OPTIONS,
-  DEPARTMENT_OPTIONS,
+  getLocalizedContactStatusOptions,
+  getLocalizedDepartmentOptions,
 } from "../contacts.constants";
 import type {
   AccountOption,
@@ -61,40 +62,53 @@ export function ContactInfoSection({
   onChange,
   firstNameRef,
 }: ContactInfoSectionProps) {
-  const ownerOptions = [
-    { value: "__none__", label: "Unassigned" },
-    ...members.map((member) => ({
-      value: member.userId,
-      label: member.name,
-    })),
-  ];
+  const { tr, locale } = useI18n();
 
-  const accountSelectOptions = [
-    { value: "__none__", label: "— None —" },
-    ...accountOptions.map((account) => ({
-      value: account.id,
-      label: account.name,
-    })),
-  ];
+  const statusOptions = useMemo(
+    () => getLocalizedContactStatusOptions(locale),
+    [locale],
+  );
 
-  const departmentOptions = [
-    { value: "__none__", label: "— None —" },
-    ...DEPARTMENT_OPTIONS.map((department) => ({
-      value: department,
-      label: department,
-    })),
-  ];
+  const ownerOptions = useMemo(
+    () => [
+      { value: "__none__", label: tr("Unassigned", "Chưa phân công") },
+      ...members.map((member) => ({
+        value: member.userId,
+        label: member.name,
+      })),
+    ],
+    [members, tr],
+  );
+
+  const accountSelectOptions = useMemo(
+    () => [
+      { value: "__none__", label: tr("— None —", "— Không chọn —") },
+      ...accountOptions.map((account) => ({
+        value: account.id,
+        label: account.name,
+      })),
+    ],
+    [accountOptions, tr],
+  );
+
+  const departmentOptions = useMemo(
+    () => [
+      { value: "__none__", label: tr("— None —", "— Không chọn —") },
+      ...getLocalizedDepartmentOptions(locale),
+    ],
+    [locale, tr],
+  );
 
   return (
     <FieldSet className={CRM_FORM_SECTION_CLASS}>
       <FieldLegend className={CRM_FORM_LEGEND_CLASS}>
-        Contact Information
+        {tr("Contact Information", "Thông tin liên hệ")}
       </FieldLegend>
 
       <div className={CRM_FORM_GRID_CLASS}>
         <Field name="firstName">
           <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-            First Name{" "}
+            {tr("First Name", "Tên")}{" "}
             <span className="text-red-600" aria-hidden="true">
               *
             </span>
@@ -105,17 +119,17 @@ export function ContactInfoSection({
             value={values.firstName}
             onValueChange={(value) => onChange("firstName", value)}
             autoComplete="given-name"
-            placeholder="Elena"
+            placeholder={tr("Elena", "Minh")}
             className={CRM_FORM_INPUT_CLASS}
           />
           <FieldError match="valueMissing" className={CRM_FORM_ERROR_CLASS}>
-            First Name is required.
+            {tr("First Name is required.", "Vui lòng nhập tên.")}
           </FieldError>
         </Field>
 
         <Field name="lastName">
           <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-            Last Name{" "}
+            {tr("Last Name", "Họ")}{" "}
             <span className="text-red-600" aria-hidden="true">
               *
             </span>
@@ -125,11 +139,11 @@ export function ContactInfoSection({
             value={values.lastName}
             onValueChange={(value) => onChange("lastName", value)}
             autoComplete="family-name"
-            placeholder="Vance"
+            placeholder={tr("Vance", "Nguyễn")}
             className={CRM_FORM_INPUT_CLASS}
           />
           <FieldError match="valueMissing" className={CRM_FORM_ERROR_CLASS}>
-            Last Name is required.
+            {tr("Last Name is required.", "Vui lòng nhập họ.")}
           </FieldError>
         </Field>
 
@@ -141,7 +155,7 @@ export function ContactInfoSection({
 
         <Field name="email">
           <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-            Email{" "}
+            {tr("Email", "Email")}{" "}
             <span className="text-red-600" aria-hidden="true">
               *
             </span>
@@ -155,19 +169,24 @@ export function ContactInfoSection({
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="elena.vance@account.com"
+            placeholder={tr("elena.vance@account.com", "minh.nguyen@congty.vn")}
             className={CRM_FORM_INPUT_CLASS}
           />
           <FieldError match="valueMissing" className={CRM_FORM_ERROR_CLASS}>
-            Email is required.
+            {tr("Email is required.", "Vui lòng nhập email.")}
           </FieldError>
           <FieldError match="typeMismatch" className={CRM_FORM_ERROR_CLASS}>
-            Enter a valid email address.
+            {tr(
+              "Enter a valid email address.",
+              "Vui lòng nhập địa chỉ email hợp lệ.",
+            )}
           </FieldError>
         </Field>
 
         <Field name="ownerId">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Contact Owner</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Contact Owner", "Người phụ trách")}
+          </FieldLabel>
           <Select
             items={ownerOptions}
             value={values.ownerId || "__none__"}
@@ -203,7 +222,9 @@ export function ContactInfoSection({
         </Field>
 
         <Field name="accountId">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Account</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Account", "Công ty")}
+          </FieldLabel>
           <Select
             items={accountSelectOptions}
             value={values.accountId || "__none__"}
@@ -239,9 +260,11 @@ export function ContactInfoSection({
         </Field>
 
         <Field name="status">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Contact Status</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Contact Status", "Trạng thái liên hệ")}
+          </FieldLabel>
           <Select
-            items={CONTACT_STATUS_OPTIONS}
+            items={statusOptions}
             value={values.status}
             onValueChange={(next) => {
               if (typeof next === "string" && next) {
@@ -257,7 +280,7 @@ export function ContactInfoSection({
               />
             </SelectTrigger>
             <SelectContent className={CRM_FORM_SELECT_CONTENT_CLASS}>
-              {CONTACT_STATUS_OPTIONS.map((option) => (
+              {statusOptions.map((option) => (
                 <SelectItem
                   key={option.value}
                   value={option.value}
@@ -277,18 +300,22 @@ export function ContactInfoSection({
         </Field>
 
         <Field name="title">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Title</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Title", "Chức danh")}
+          </FieldLabel>
           <Input
             value={values.title}
             onValueChange={(value) => onChange("title", value)}
             autoComplete="organization-title"
-            placeholder="VP of Operations"
+            placeholder={tr("VP of Operations", "Giám đốc vận hành")}
             className={CRM_FORM_INPUT_CLASS}
           />
         </Field>
 
         <Field name="department">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Department</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Department", "Phòng ban")}
+          </FieldLabel>
           <Select
             items={departmentOptions}
             value={values.department || "__none__"}
@@ -324,7 +351,9 @@ export function ContactInfoSection({
         </Field>
 
         <Field name="phone">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Phone</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Phone", "Điện thoại")}
+          </FieldLabel>
           <Input
             type="tel"
             value={values.phone}
@@ -336,7 +365,9 @@ export function ContactInfoSection({
         </Field>
 
         <Field name="mobile">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Mobile</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Mobile", "Di động")}
+          </FieldLabel>
           <Input
             type="tel"
             value={values.mobile}
@@ -349,7 +380,7 @@ export function ContactInfoSection({
 
         <Field name="secondaryEmail">
           <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-            Secondary Email
+            {tr("Secondary Email", "Email phụ")}
           </FieldLabel>
           <Input
             type="email"
@@ -359,16 +390,21 @@ export function ContactInfoSection({
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="alternate@account.com"
+            placeholder={tr("alternate@account.com", "email.phu@congty.vn")}
             className={CRM_FORM_INPUT_CLASS}
           />
           <FieldError match="typeMismatch" className={CRM_FORM_ERROR_CLASS}>
-            Enter a valid email address.
+            {tr(
+              "Enter a valid email address.",
+              "Vui lòng nhập địa chỉ email hợp lệ.",
+            )}
           </FieldError>
         </Field>
 
         <Field name="fax">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Fax</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Fax", "Fax")}
+          </FieldLabel>
           <Input
             type="tel"
             value={values.fax}
@@ -379,7 +415,9 @@ export function ContactInfoSection({
         </Field>
 
         <Field name="website">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Website</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Website", "Trang web")}
+          </FieldLabel>
           <Input
             type="url"
             value={values.website}
@@ -388,16 +426,21 @@ export function ContactInfoSection({
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="https://account.com"
+            placeholder={tr("https://account.com", "https://congty.vn")}
             className={CRM_FORM_INPUT_CLASS}
           />
           <FieldError match="typeMismatch" className={CRM_FORM_ERROR_CLASS}>
-            Enter a full URL starting with https:// or http://.
+            {tr(
+              "Enter a full URL starting with https:// or http://.",
+              "Vui lòng nhập URL đầy đủ bắt đầu bằng https:// hoặc http://.",
+            )}
           </FieldError>
         </Field>
 
         <Field name="skypeId">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Skype ID</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Skype ID", "Skype ID")}
+          </FieldLabel>
           <Input
             value={values.skypeId}
             onValueChange={(value) => onChange("skypeId", value)}
@@ -410,7 +453,9 @@ export function ContactInfoSection({
         </Field>
 
         <Field name="twitter">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Twitter</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Twitter", "Twitter")}
+          </FieldLabel>
           <Input
             value={values.twitter}
             onValueChange={(value) => onChange("twitter", value)}
@@ -435,7 +480,9 @@ export function ContactInfoSection({
               <CheckIcon className="h-3.5 w-3.5" aria-hidden="true" />
             </CheckboxIndicator>
           </Checkbox>
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Email Opt Out</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Email Opt Out", "Từ chối nhận email")}
+          </FieldLabel>
         </Field>
       </div>
     </FieldSet>

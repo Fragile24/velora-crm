@@ -14,6 +14,7 @@ import {
   PencilIcon,
   Trash2Icon,
 } from "lucide-react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { colSpanToGridClass } from "../analytics.format";
 import type {
   AnalyticsModule,
@@ -38,20 +39,20 @@ interface WidgetCardProps {
 }
 
 const WIDTH_OPTIONS = [
-  { span: 3, label: "Quarter width (3/12)" },
-  { span: 4, label: "One-third width (4/12)" },
-  { span: 6, label: "Half width (6/12)" },
-  { span: 8, label: "Two-thirds width (8/12)" },
-  { span: 12, label: "Full width (12/12)" },
+  { span: 3, en: "Quarter width (3/12)", vi: "Một phần tư chiều rộng (3/12)" },
+  { span: 4, en: "One-third width (4/12)", vi: "Một phần ba chiều rộng (4/12)" },
+  { span: 6, en: "Half width (6/12)", vi: "Nửa chiều rộng (6/12)" },
+  { span: 8, en: "Two-thirds width (8/12)", vi: "Hai phần ba chiều rộng (8/12)" },
+  { span: 12, en: "Full width (12/12)", vi: "Toàn chiều rộng (12/12)" },
 ] as const;
 
-const MODULE_LABELS: Record<AnalyticsModule, string> = {
-  LEADS: "Leads",
-  DEALS: "Deals",
-  CONTACTS: "Contacts",
-  ACCOUNTS: "Accounts",
-  ACTIVITIES: "Activities",
-  CAMPAIGNS: "Campaigns",
+const MODULE_LABELS: Record<AnalyticsModule, { en: string; vi: string }> = {
+  LEADS: { en: "Leads", vi: "Khách hàng tiềm năng" },
+  DEALS: { en: "Deals", vi: "Cơ hội" },
+  CONTACTS: { en: "Contacts", vi: "Liên hệ" },
+  ACCOUNTS: { en: "Accounts", vi: "Công ty" },
+  ACTIVITIES: { en: "Activities", vi: "Hoạt động" },
+  CAMPAIGNS: { en: "Campaigns", vi: "Chiến dịch" },
 };
 
 export function WidgetCard({
@@ -64,6 +65,9 @@ export function WidgetCard({
   onMove,
   onDelete,
 }: WidgetCardProps) {
+  const { tr, locale } = useI18n();
+  const moduleLabel = MODULE_LABELS[widget.module];
+
   return (
     <article
       className={`analytics-widget-card crm-surface-enter flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 ${colSpanToGridClass(widget.colSpan)}`}
@@ -75,7 +79,7 @@ export function WidgetCard({
               {widget.title}
             </h3>
             <span className="text-[11px] text-slate-500">
-              {MODULE_LABELS[widget.module]}
+              {tr(moduleLabel.en, moduleLabel.vi)}
             </span>
           </div>
           {widget.subtitle ? (
@@ -86,7 +90,11 @@ export function WidgetCard({
         {canManage ? (
           <Menu>
             <MenuTrigger
-              aria-label={`Component actions for ${widget.title}`}
+              aria-label={
+                locale === "vi"
+                  ? `Thao tác cho thành phần ${widget.title}`
+                  : `Component actions for ${widget.title}`
+              }
               className="no-print inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
             >
               <MoreHorizontalIcon className="h-4 w-4" aria-hidden="true" />
@@ -101,7 +109,7 @@ export function WidgetCard({
                 className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-slate-700 data-highlighted:bg-slate-100"
               >
                 <PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                Edit Component
+                {tr("Edit Component", "Chỉnh sửa thành phần")}
               </MenuItem>
               {canMoveLeft ? (
                 <MenuItem
@@ -109,7 +117,7 @@ export function WidgetCard({
                   className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-slate-700 data-highlighted:bg-slate-100"
                 >
                   <ArrowLeftIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                  Move Earlier
+                  {tr("Move Earlier", "Chuyển lên trước")}
                 </MenuItem>
               ) : null}
               {canMoveRight ? (
@@ -118,7 +126,7 @@ export function WidgetCard({
                   className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-slate-700 data-highlighted:bg-slate-100"
                 >
                   <ArrowRightIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                  Move Later
+                  {tr("Move Later", "Chuyển ra sau")}
                 </MenuItem>
               ) : null}
 
@@ -133,7 +141,7 @@ export function WidgetCard({
                       : "text-slate-600"
                   }`}
                 >
-                  <span>{opt.label}</span>
+                  <span>{tr(opt.en, opt.vi)}</span>
                   {widget.colSpan === opt.span ? <span>•</span> : null}
                 </MenuItem>
               ))}
@@ -144,7 +152,7 @@ export function WidgetCard({
                 className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-red-600 data-highlighted:bg-red-50"
               >
                 <Trash2Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                Remove Component
+                {tr("Remove Component", "Xóa thành phần")}
               </MenuItem>
             </MenuContent>
           </Menu>

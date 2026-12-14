@@ -5,6 +5,7 @@ export interface AuthUser {
   avatarUrl: string | null;
   preferredLocale: string | null;
   onboardingCompletedAt: string | null;
+  isPlatformAdmin?: boolean;
 }
 
 export interface AuthWorkspace {
@@ -37,6 +38,15 @@ export interface AuthSessionResponse {
 export interface SignInResponse extends AuthSessionResponse {
   tenantSlug: string;
   replacedExistingSession: boolean;
+}
+
+export interface SignUpPayload {
+  name: string;
+  email: string;
+  password: string;
+  workspaceName: string;
+  locale?: string;
+  timezone?: string;
 }
 
 export type OAuthProvider = "google" | "microsoft";

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
 import type {
@@ -12,7 +12,8 @@ import type {
   Prisma,
   TenantPlan,
 } from '../generated/prisma/client.js';
-import { addInterval, type PaidPlan } from './billing.constants.js';
+import { STRIPE_PAST_DUE_GRACE_MS } from './billing.config.js';
+import { addInterval, getPlanLabel, type PaidPlan } from './billing.constants.js';
 
 export interface CreatePaymentInput {
   reference: string;
@@ -95,6 +96,18 @@ export class BillingRepository {
         where: { tenantId: activeTenantId },
         orderBy: { createdAt: 'desc' },
         take,
+      }),
+    );
+  }
+
+  countOpenBankPayments(tenantId: string): Promise<number> {
+    return this.tenantDb.withExplicitTenant(tenantId, (tx, activeTenantId) =>
+      tx.billingPayment.count({
+        where: {
+          tenantId: activeTenantId,
+          provider: 'BANK',
+          status: { in: ['PENDING', 'AWAITING_REVIEW'] },
+        },
       }),
     );
   }
@@ -200,9 +213,12 @@ export class BillingRepository {
         }
 
         const now = new Date();
+        // Only stack onto the existing billing period when renewing the SAME plan,
+        // so paying for 1 month of Scale cannot inherit 12 months of Growth time.
         const existingEnd =
           input.startAtExistingEnd &&
-          existing?.currentPeriodEnd &&
+          existing?.plan === input.plan &&
+          existing.currentPeriodEnd &&
           existing.currentPeriodEnd.getTime() > now.getTime()
             ? existing.currentPeriodEnd
             : null;
@@ -213,10 +229,14 @@ export class BillingRepository {
           addInterval(periodStart, input.interval);
         const status = input.stripe?.status ?? 'ACTIVE';
 
-        // Claim the payment atomically so two admins (or a webhook retry)
-        // cannot activate the same payment twice.
+        // Claim the payment atomically from an eligible open state only so
+        // cancelled/expired/failed payments or racing retries cannot activate it.
         const claim = await tx.billingPayment.updateMany({
-          where: { id: payment.id, tenantId, status: { not: 'PAID' } },
+          where: {
+            id: payment.id,
+            tenantId,
+            status: { in: ['PENDING', 'AWAITING_REVIEW'] },
+          },
           data: {
             status: 'PAID',
             paidAt: now,
@@ -230,13 +250,19 @@ export class BillingRepository {
           },
         });
 
-        if (claim.count === 0 && existing) {
-          return {
-            payment: await tx.billingPayment.findFirstOrThrow({
-              where: { id: payment.id, tenantId },
-            }),
-            subscription: existing,
-          };
+        if (claim.count === 0) {
+          const latestPayment = await tx.billingPayment.findFirstOrThrow({
+            where: { id: payment.id, tenantId },
+          });
+          const latestSub = await tx.billingSubscription.findUnique({
+            where: { tenantId },
+          });
+          if (latestPayment.status === 'PAID' && latestSub) {
+            return { payment: latestPayment, subscription: latestSub };
+          }
+          throw new ConflictException(
+            'This payment is no longer eligible for activation.',
+          );
         }
 
         const subscription = await tx.billingSubscription.upsert({
@@ -282,7 +308,7 @@ export class BillingRepository {
             action: input.auditAction,
             targetType: 'ORGANIZATION',
             targetId: tenantId,
-            targetLabel: `${input.plan} plan`,
+            targetLabel: `${getPlanLabel(input.plan)} plan`,
             metadata: {
               provider: input.provider,
               interval: input.interval,
@@ -359,7 +385,7 @@ export class BillingRepository {
               action: 'BILLING_PLAN_CHANGED',
               targetType: 'ORGANIZATION',
               targetId: tenantId,
-              targetLabel: `${nextPlan} plan`,
+              targetLabel: `${getPlanLabel(nextPlan)} plan`,
               metadata: {
                 provider: 'STRIPE',
                 subscriptionId: input.stripeSubscriptionId,
@@ -392,7 +418,7 @@ export class BillingRepository {
           action: auditAction,
           targetType: 'ORGANIZATION',
           targetId: activeId,
-          targetLabel: `${subscription.plan} plan`,
+          targetLabel: `${getPlanLabel(subscription.plan)} plan`,
           metadata: { cancelAtPeriodEnd },
         },
       });
@@ -405,9 +431,20 @@ export class BillingRepository {
     subscription: BillingSubscription | null,
   ): Promise<BillingSubscription | null> {
     if (!subscription || subscription.plan === 'FREE') return subscription;
-    if (subscription.stripeSubscriptionId) return subscription;
+
+    const nowMs = Date.now();
     const end = subscription.currentPeriodEnd;
-    if (!end || end.getTime() > Date.now()) return subscription;
+    const isCanceled = subscription.status === 'CANCELED';
+    const isNonStripeExpired =
+      !subscription.stripeSubscriptionId && Boolean(end && end.getTime() <= nowMs);
+    const isStripePastDueExpired =
+      Boolean(subscription.stripeSubscriptionId) &&
+      subscription.status === 'PAST_DUE' &&
+      Boolean(end && end.getTime() + STRIPE_PAST_DUE_GRACE_MS <= nowMs);
+
+    if (!isCanceled && !isNonStripeExpired && !isStripePastDueExpired) {
+      return subscription;
+    }
 
     return this.tenantDb.withExplicitTenant(tenantId, async (tx, activeId) => {
       const updated = await tx.billingSubscription.update({
@@ -425,8 +462,14 @@ export class BillingRepository {
           action: 'BILLING_PLAN_CHANGED',
           targetType: 'ORGANIZATION',
           targetId: activeId,
-          targetLabel: 'Free plan',
-          metadata: { reason: 'period_ended' },
+          targetLabel: `${getPlanLabel('FREE')} plan`,
+          metadata: {
+            reason: isStripePastDueExpired
+              ? 'stripe_past_due_expired'
+              : isCanceled
+                ? 'subscription_canceled'
+                : 'period_ended',
+          },
         },
       });
       return updated;

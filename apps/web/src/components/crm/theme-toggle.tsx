@@ -7,12 +7,16 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { type ThemePreference, useTheme } from "@/lib/theme-context";
 
 export function ThemeToggleButton() {
+  const { tr } = useI18n();
   const { resolvedTheme, toggleTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
-  const label = isDark ? "Switch to light theme" : "Switch to dark theme";
+  const label = isDark
+    ? tr("Switch to light theme", "Chuyển sang giao diện sáng")
+    : tr("Switch to dark theme", "Chuyển sang giao diện tối");
 
   return (
     <Tooltip>
@@ -52,11 +56,12 @@ export function ThemeToggleButton() {
 }
 
 export function ThemeModeSelector() {
+  const { tr } = useI18n();
   const { theme, systemTheme, setTheme } = useTheme();
 
   return (
     <SegmentedControl
-      aria-label="Interface appearance theme"
+      aria-label={tr("Interface appearance theme", "Giao diện hiển thị")}
       value={theme}
       onValueChange={(next) => {
         if (next === "system" || next === "light" || next === "dark") {
@@ -72,7 +77,10 @@ export function ThemeModeSelector() {
       >
         <MonitorIcon className="h-3.5 w-3.5" aria-hidden="true" />
         <span>
-          System ({systemTheme === "dark" ? "Dark" : "Light"})
+          {tr(
+            `System (${systemTheme === "dark" ? "Dark" : "Light"})`,
+            `Hệ thống (${systemTheme === "dark" ? "Tối" : "Sáng"})`,
+          )}
         </span>
       </SegmentedControlItem>
       <SegmentedControlItem
@@ -80,14 +88,14 @@ export function ThemeModeSelector() {
         className="relative z-1 inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-muted)] data-checked:text-[var(--text-primary)]"
       >
         <SunIcon className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>Light</span>
+        <span>{tr("Light", "Sáng")}</span>
       </SegmentedControlItem>
       <SegmentedControlItem
         value="dark"
         className="relative z-1 inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-muted)] data-checked:text-[var(--text-primary)]"
       >
         <MoonIcon className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>Dark</span>
+        <span>{tr("Dark", "Tối")}</span>
       </SegmentedControlItem>
     </SegmentedControl>
   );

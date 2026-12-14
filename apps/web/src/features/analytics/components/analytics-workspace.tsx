@@ -32,12 +32,15 @@ import {
   Trash2Icon,
   UserIcon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
+import { PlanUpgradeNotice } from "@/components/crm/plan-upgrade-notice";
 import { fetchOrganizationRoles } from "@/features/organization/organization.api";
 import type { OrganizationRole } from "@/features/organization/organization.types";
-import { invalidateApiCache } from "@/lib/api-client";
+import { invalidateApiCache, peekApiCache } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   addDashboardWidget,
@@ -64,10 +67,19 @@ import type {
   CreateDashboardPayload,
   CreateWidgetPayload,
 } from "../analytics.types";
-import { ComponentBuilderDialog } from "./component-builder-dialog";
-import { CreateDashboardDialog } from "./create-dashboard-dialog";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { WidgetCard } from "./widget-card";
+
+const ComponentBuilderDialog = dynamic(
+  () =>
+    import("./component-builder-dialog").then((m) => m.ComponentBuilderDialog),
+  { ssr: false },
+);
+const CreateDashboardDialog = dynamic(
+  () =>
+    import("./create-dashboard-dialog").then((m) => m.CreateDashboardDialog),
+  { ssr: false },
+);
 
 const DEFAULT_DATE_RANGES: { value: AnalyticsDateRange; label: string }[] = [
   { value: "ALL_TIME", label: "All Time" },
@@ -78,24 +90,77 @@ const DEFAULT_DATE_RANGES: { value: AnalyticsDateRange; label: string }[] = [
   { value: "THIS_YEAR", label: "This Year" },
 ];
 
+const DATE_RANGE_LABELS_VI: Record<AnalyticsDateRange, string> = {
+  ALL_TIME: "Toàn thời gian",
+  THIS_MONTH: "Tháng này",
+  LAST_30_DAYS: "30 ngày qua",
+  THIS_QUARTER: "Quý này",
+  LAST_90_DAYS: "90 ngày qua",
+  THIS_YEAR: "Năm nay",
+};
+
 export function AnalyticsWorkspace() {
+  const { tr, locale } = useI18n();
   const searchParams = useSearchParams();
   const initialSlugParam = searchParams.get("dashboard");
-  const { tenantSlug, members, currentActor, can } = useTenant();
+  const { tenantSlug, members, currentActor, can, hasFeature } = useTenant();
 
   const canManage = can("analytics:manage");
+  const customDashboardsEnabled = hasFeature("customDashboards");
+  const dataExportEnabled = hasFeature("dataExport");
+  const canEditDashboards = canManage && customDashboardsEnabled;
 
-  const [catalog, setCatalog] = useState<AnalyticsCatalog | null>(null);
+  const initialDashboards = useMemo(
+    () =>
+      peekApiCache<AnalyticsDashboardSummary[]>(
+        "/api/analytics/dashboards",
+        tenantSlug,
+      ) ?? [],
+    [tenantSlug],
+  );
+  const initialCatalog = useMemo(
+    () =>
+      peekApiCache<AnalyticsCatalog>("/api/analytics/catalog", tenantSlug) ??
+      null,
+    [tenantSlug],
+  );
+
+  const [catalog, setCatalog] = useState<AnalyticsCatalog | null>(
+    () => initialCatalog,
+  );
   const [roles, setRoles] = useState<OrganizationRole[]>([]);
-  const [dashboards, setDashboards] = useState<AnalyticsDashboardSummary[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [dashboards, setDashboards] = useState<AnalyticsDashboardSummary[]>(
+    () => initialDashboards,
+  );
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    if (initialSlugParam) {
+      const bySlug = initialDashboards.find(
+        (d) => d.slug === initialSlugParam || d.id === initialSlugParam,
+      );
+      if (bySlug) return bySlug.id;
+    }
+    return (
+      initialDashboards.find((d) => d.isDefault)?.id ??
+      initialDashboards[0]?.id ??
+      null
+    );
+  });
   const [activeDashboard, setActiveDashboard] =
-    useState<AnalyticsDashboardDetail | null>(null);
+    useState<AnalyticsDashboardDetail | null>(() =>
+      selectedId
+        ? (peekApiCache<AnalyticsDashboardDetail>(
+            `/api/analytics/dashboards/${selectedId}?dateRange=ALL_TIME`,
+            tenantSlug,
+          ) ?? null)
+        : null,
+    );
   const [filters, setFilters] = useState<AnalyticsFilterState>({
     dateRange: "ALL_TIME",
     ownerId: "__all__",
   });
-  const [loadingList, setLoadingList] = useState(true);
+  const [loadingList, setLoadingList] = useState(
+    () => initialDashboards.length === 0,
+  );
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -135,9 +200,7 @@ export function AnalyticsWorkspace() {
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setError(
-          err instanceof Error ? err.message : "Failed to load analytics",
-        );
+        setError(err instanceof Error ? err.message : "__load_analytics__");
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoadingList(false);
@@ -156,9 +219,7 @@ export function AnalyticsWorkspace() {
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setError(
-          err instanceof Error ? err.message : "Failed to load dashboard",
-        );
+        setError(err instanceof Error ? err.message : "__load_dashboard__");
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoadingDetail(false);
@@ -211,7 +272,11 @@ export function AnalyticsWorkspace() {
         prev && prev.id === id ? { ...prev, starred: updated.starred } : prev,
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update star");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tr("Failed to update star", "Không thể cập nhật gắn sao"),
+      );
     }
   };
 
@@ -223,12 +288,20 @@ export function AnalyticsWorkspace() {
         tenantSlug,
       );
       syncSummary(updated);
-      toast.success(`Updated dashboard "${updated.name}"`);
+      toast.success(
+        locale === "vi"
+          ? `Đã cập nhật bảng điều khiển "${updated.name}"`
+          : `Updated dashboard "${updated.name}"`,
+      );
     } else {
       const created = await createAnalyticsDashboard(payload, tenantSlug);
       syncSummary(created);
       setSelectedId(created.id);
-      toast.success(`Created dashboard "${created.name}"`);
+      toast.success(
+        locale === "vi"
+          ? `Đã tạo bảng điều khiển "${created.name}"`
+          : `Created dashboard "${created.name}"`,
+      );
     }
   };
 
@@ -241,10 +314,16 @@ export function AnalyticsWorkspace() {
       );
       syncSummary(cloned);
       setSelectedId(cloned.id);
-      toast.success(`Cloned to "${cloned.name}"`);
+      toast.success(
+        locale === "vi"
+          ? `Đã nhân bản thành "${cloned.name}"`
+          : `Cloned to "${cloned.name}"`,
+      );
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to clone dashboard",
+        err instanceof Error
+          ? err.message
+          : tr("Failed to clone dashboard", "Không thể nhân bản bảng điều khiển"),
       );
     }
   };
@@ -253,7 +332,11 @@ export function AnalyticsWorkspace() {
     if (!activeDashboard) return;
     const deletedId = activeDashboard.id;
     await deleteAnalyticsDashboard(deletedId, tenantSlug);
-    toast.success(`Deleted dashboard "${activeDashboard.name}"`);
+    toast.success(
+      locale === "vi"
+        ? `Đã xóa bảng điều khiển "${activeDashboard.name}"`
+        : `Deleted dashboard "${activeDashboard.name}"`,
+    );
     const remaining = dashboards.filter((d) => d.id !== deletedId);
     setDashboards(remaining);
     const next = remaining.find((d) => d.isDefault) ?? remaining[0] ?? null;
@@ -272,7 +355,11 @@ export function AnalyticsWorkspace() {
         tenantSlug,
       );
       syncSummary(updated);
-      toast.success(`Updated "${payload.title}"`);
+      toast.success(
+        locale === "vi"
+          ? `Đã cập nhật "${payload.title}"`
+          : `Updated "${payload.title}"`,
+      );
     } else {
       const updated = await addDashboardWidget(
         activeDashboard.id,
@@ -281,7 +368,11 @@ export function AnalyticsWorkspace() {
         tenantSlug,
       );
       syncSummary(updated);
-      toast.success(`Added "${payload.title}" to dashboard`);
+      toast.success(
+        locale === "vi"
+          ? `Đã thêm "${payload.title}" vào bảng điều khiển`
+          : `Added "${payload.title}" to dashboard`,
+      );
     }
   };
 
@@ -300,7 +391,11 @@ export function AnalyticsWorkspace() {
       );
       syncSummary(updated);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to resize");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tr("Failed to resize", "Không thể thay đổi kích thước"),
+      );
     }
   };
 
@@ -325,7 +420,11 @@ export function AnalyticsWorkspace() {
       );
       syncSummary(updated);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to reorder");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tr("Failed to reorder", "Không thể sắp xếp lại"),
+      );
     }
   };
 
@@ -341,10 +440,16 @@ export function AnalyticsWorkspace() {
         widgetCount: nextWidgets.length,
         widgets: nextWidgets,
       });
-      toast.success(`Removed "${widget.title}"`);
+      toast.success(
+        locale === "vi"
+          ? `Đã xóa "${widget.title}"`
+          : `Removed "${widget.title}"`,
+      );
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to remove component",
+        err instanceof Error
+          ? err.message
+          : tr("Failed to remove component", "Không thể xóa thành phần"),
       );
     }
   };
@@ -358,28 +463,51 @@ export function AnalyticsWorkspace() {
         filters,
         tenantSlug,
       );
-      toast.success(`Exported ${filename}`);
+      toast.success(
+        locale === "vi" ? `Đã xuất ${filename}` : `Exported ${filename}`,
+      );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Export failed");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tr("Export failed", "Xuất dữ liệu thất bại"),
+      );
     }
   };
 
   const ownerOptions = useMemo(
     () => [
-      { value: "__all__", label: "All Owners" },
+      { value: "__all__", label: tr("All Owners", "Tất cả người phụ trách") },
       ...members.map((m) => ({ value: m.userId, label: m.name })),
     ],
-    [members],
+    [members, tr],
   );
 
-  const dateRangeOptions = catalog?.dateRanges ?? DEFAULT_DATE_RANGES;
+  const dateRangeOptions = useMemo(
+    () =>
+      (catalog?.dateRanges ?? DEFAULT_DATE_RANGES).map((opt) => ({
+        value: opt.value,
+        label:
+          locale === "vi"
+            ? (DATE_RANGE_LABELS_VI[opt.value] ?? opt.label)
+            : opt.label,
+      })),
+    [catalog, locale],
+  );
+
+  const resolvedError =
+    error === "__load_analytics__"
+      ? tr("Failed to load analytics", "Không thể tải dữ liệu phân tích")
+      : error === "__load_dashboard__"
+        ? tr("Failed to load dashboard", "Không thể tải bảng điều khiển")
+        : error;
 
   return (
     <div className="flex w-full flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:items-start lg:px-7">
       <DashboardSidebar
         dashboards={dashboards}
         activeDashboardId={selectedId}
-        canManage={canManage}
+        canManage={canManage && customDashboardsEnabled}
         onSelect={selectDashboard}
         onToggleStar={handleToggleStar}
         onCreateClick={() => {
@@ -389,18 +517,35 @@ export function AnalyticsWorkspace() {
       />
 
       <div className="flex min-w-0 flex-1 flex-col gap-5">
-        {error ? (
+        {!customDashboardsEnabled ? (
+          <PlanUpgradeNotice
+            compact
+            title={tr(
+              "Custom analytics dashboards and exports",
+              "Bảng điều khiển phân tích tùy chỉnh và xuất dữ liệu",
+            )}
+            description={tr(
+              "Built-in dashboards are included on Starter. Upgrade to Growth to create custom dashboards and export reports.",
+              "Các bảng điều khiển có sẵn đã bao gồm trong gói Starter. Nâng cấp lên gói Growth để tạo bảng điều khiển tùy chỉnh và xuất báo cáo.",
+            )}
+            requiredPlanName="Growth"
+          />
+        ) : null}
+        {resolvedError ? (
           <div
             role="alert"
             className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
           >
-            {error}
+            {resolvedError}
           </div>
         ) : null}
 
         {loadingList && !activeDashboard ? (
           <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
-            Loading analytics dashboards…
+            {tr(
+              "Loading analytics dashboards…",
+              "Đang tải bảng điều khiển phân tích…",
+            )}
           </div>
         ) : activeDashboard ? (
           <>
@@ -416,8 +561,11 @@ export function AnalyticsWorkspace() {
                       onClick={() => handleToggleStar(activeDashboard.id)}
                       aria-label={
                         activeDashboard.starred
-                          ? "Remove from starred dashboards"
-                          : "Star dashboard"
+                          ? tr(
+                              "Remove from starred dashboards",
+                              "Bỏ khỏi bảng điều khiển đã gắn sao",
+                            )
+                          : tr("Star dashboard", "Gắn sao bảng điều khiển")
                       }
                       aria-pressed={activeDashboard.starred}
                       className="no-print inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-amber-500"
@@ -437,7 +585,7 @@ export function AnalyticsWorkspace() {
                 </div>
 
                 <div className="no-print flex flex-wrap items-center gap-2">
-                  {canManage ? (
+                  {canEditDashboards ? (
                     <Button
                       type="button"
                       onClick={() => {
@@ -447,7 +595,7 @@ export function AnalyticsWorkspace() {
                       className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
                     >
                       <PlusIcon className="h-4 w-4" aria-hidden="true" />
-                      <span>Add Component</span>
+                      <span>{tr("Add Component", "Thêm thành phần")}</span>
                     </Button>
                   ) : null}
 
@@ -458,19 +606,27 @@ export function AnalyticsWorkspace() {
                       invalidateApiCache();
                       setRefreshTick((n) => n + 1);
                     }}
-                    aria-label="Refresh dashboard data"
+                    aria-label={tr(
+                      "Refresh dashboard data",
+                      "Làm mới dữ liệu bảng điều khiển",
+                    )}
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
                   >
                     <RefreshCwIcon
                       className={`h-4 w-4 ${loadingDetail ? "animate-spin" : ""}`}
                       aria-hidden="true"
                     />
-                    <span className="hidden sm:inline">Refresh</span>
+                    <span className="hidden sm:inline">
+                      {tr("Refresh", "Làm mới")}
+                    </span>
                   </Button>
 
                   <Menu>
                     <MenuTrigger
-                      aria-label="Dashboard actions"
+                      aria-label={tr(
+                        "Dashboard actions",
+                        "Thao tác bảng điều khiển",
+                      )}
                       className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
                     >
                       <MoreHorizontalIcon className="h-4 w-4" aria-hidden="true" />
@@ -480,7 +636,7 @@ export function AnalyticsWorkspace() {
                       sideOffset={4}
                       className="min-w-48 rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
                     >
-                      {canManage ? (
+                      {canEditDashboards ? (
                         <MenuItem
                           onSelect={() => {
                             setEditingDashboard(activeDashboard);
@@ -489,41 +645,47 @@ export function AnalyticsWorkspace() {
                           className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
                         >
                           <Settings2Icon className="h-4 w-4" aria-hidden="true" />
-                          Dashboard Settings
+                          {tr("Dashboard Settings", "Cài đặt bảng điều khiển")}
                         </MenuItem>
                       ) : null}
-                      {canManage ? (
+                      {canEditDashboards ? (
                         <MenuItem
                           onSelect={() => void handleCloneDashboard()}
                           className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
                         >
                           <CopyIcon className="h-4 w-4" aria-hidden="true" />
-                          Clone Dashboard
+                          {tr("Clone Dashboard", "Nhân bản bảng điều khiển")}
                         </MenuItem>
                       ) : null}
-                      <MenuSeparator className="my-1 h-px bg-slate-200" />
-                      <MenuItem
-                        onSelect={() => void handleExport("csv")}
-                        className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
-                      >
-                        <DownloadIcon className="h-4 w-4" aria-hidden="true" />
-                        Export CSV
-                      </MenuItem>
-                      <MenuItem
-                        onSelect={() => void handleExport("json")}
-                        className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
-                      >
-                        <DownloadIcon className="h-4 w-4" aria-hidden="true" />
-                        Export JSON
-                      </MenuItem>
+                      {canEditDashboards ? (
+                        <MenuSeparator className="my-1 h-px bg-slate-200" />
+                      ) : null}
+                      {dataExportEnabled ? (
+                        <>
+                          <MenuItem
+                            onSelect={() => void handleExport("csv")}
+                            className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
+                          >
+                            <DownloadIcon className="h-4 w-4" aria-hidden="true" />
+                            {tr("Export CSV", "Xuất CSV")}
+                          </MenuItem>
+                          <MenuItem
+                            onSelect={() => void handleExport("json")}
+                            className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
+                          >
+                            <DownloadIcon className="h-4 w-4" aria-hidden="true" />
+                            {tr("Export JSON", "Xuất JSON")}
+                          </MenuItem>
+                        </>
+                      ) : null}
                       <MenuItem
                         onSelect={() => window.print()}
                         className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
                       >
                         <PrinterIcon className="h-4 w-4" aria-hidden="true" />
-                        Print Dashboard
+                        {tr("Print Dashboard", "In bảng điều khiển")}
                       </MenuItem>
-                      {canManage && !activeDashboard.isSystem ? (
+                      {canEditDashboards && !activeDashboard.isSystem ? (
                         <>
                           <MenuSeparator className="my-1 h-px bg-slate-200" />
                           <MenuItem
@@ -531,7 +693,7 @@ export function AnalyticsWorkspace() {
                             className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 data-highlighted:bg-red-50"
                           >
                             <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-                            Delete Dashboard
+                            {tr("Delete Dashboard", "Xóa bảng điều khiển")}
                           </MenuItem>
                         </>
                       ) : null}
@@ -561,7 +723,10 @@ export function AnalyticsWorkspace() {
                     }}
                   >
                     <SelectTrigger
-                      aria-label="Date range filter"
+                      aria-label={tr(
+                        "Date range filter",
+                        "Bộ lọc khoảng thời gian",
+                      )}
                       className="inline-flex h-9 min-w-40 items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800"
                     >
                       <SelectValue />
@@ -606,7 +771,7 @@ export function AnalyticsWorkspace() {
                     }}
                   >
                     <SelectTrigger
-                      aria-label="Owner filter"
+                      aria-label={tr("Owner filter", "Bộ lọc người phụ trách")}
                       className="inline-flex h-9 min-w-44 items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800"
                     >
                       <SelectValue />
@@ -645,7 +810,7 @@ export function AnalyticsWorkspace() {
                     }}
                     className="text-xs font-medium text-blue-700 hover:underline"
                   >
-                    Reset Filters
+                    {tr("Reset Filters", "Đặt lại bộ lọc")}
                   </button>
                 ) : null}
               </div>
@@ -654,10 +819,16 @@ export function AnalyticsWorkspace() {
             {activeDashboard.widgets.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white p-12 text-center">
                 <p className="text-base font-semibold text-slate-900">
-                  This dashboard has no components yet
+                  {tr(
+                    "This dashboard has no components yet",
+                    "Bảng điều khiển này chưa có thành phần nào",
+                  )}
                 </p>
                 <p className="max-w-md text-sm text-slate-500">
-                  Add KPIs, charts, target meters, funnels, comparators, cohorts, or quadrants from your CRM records.
+                  {tr(
+                    "Add KPIs, charts, target meters, funnels, comparators, cohorts, or quadrants from your CRM records.",
+                    "Thêm KPI, biểu đồ, thước đo mục tiêu, phễu, so sánh, phân tích nhóm hoặc bốn góc phần tư từ dữ liệu CRM của bạn.",
+                  )}
                 </p>
                 {canManage ? (
                   <Button
@@ -669,7 +840,9 @@ export function AnalyticsWorkspace() {
                     className="mt-2 inline-flex h-10 items-center gap-1.5 rounded-lg bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800"
                   >
                     <PlusIcon className="h-4 w-4" aria-hidden="true" />
-                    <span>Add First Component</span>
+                    <span>
+                      {tr("Add First Component", "Thêm thành phần đầu tiên")}
+                    </span>
                   </Button>
                 ) : null}
               </div>
@@ -700,36 +873,50 @@ export function AnalyticsWorkspace() {
           </>
         ) : (
           <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
-            Select a dashboard or create a new one to get started.
+            {tr(
+              "Select a dashboard or create a new one to get started.",
+              "Chọn một bảng điều khiển hoặc tạo mới để bắt đầu.",
+            )}
           </div>
         )}
       </div>
 
-      <CreateDashboardDialog
-        key={`${editingDashboard?.id ?? "new"}:${dashboardDialogOpen ? "open" : "closed"}`}
-        open={dashboardDialogOpen}
-        onOpenChange={setDashboardDialogOpen}
-        editing={editingDashboard}
-        roles={roles}
-        onSubmit={handleSaveDashboard}
-      />
+      {dashboardDialogOpen ? (
+        <CreateDashboardDialog
+          key={`dashboard-${editingDashboard?.id ?? "new"}`}
+          open={dashboardDialogOpen}
+          onOpenChange={setDashboardDialogOpen}
+          editing={editingDashboard}
+          roles={roles}
+          onSubmit={handleSaveDashboard}
+        />
+      ) : null}
 
-      <ComponentBuilderDialog
-        key={`${editingWidget?.id ?? "new"}:${widgetDialogOpen ? "open" : "closed"}`}
-        open={widgetDialogOpen}
-        onOpenChange={setWidgetDialogOpen}
-        catalog={catalog}
-        editing={editingWidget}
-        onSubmit={handleSaveWidget}
-      />
+      {widgetDialogOpen ? (
+        <ComponentBuilderDialog
+          key={`widget-${editingWidget?.id ?? "new"}`}
+          open={widgetDialogOpen}
+          onOpenChange={setWidgetDialogOpen}
+          catalog={catalog}
+          editing={editingWidget}
+          onSubmit={handleSaveWidget}
+        />
+      ) : null}
 
       {activeDashboard ? (
         <ConfirmDeleteDialog
           open={deleteDashboardOpen}
           onOpenChange={setDeleteDashboardOpen}
-          title={`Delete "${activeDashboard.name}"?`}
-          description="This permanently removes this custom dashboard and all of its components."
-          confirmLabel="Delete Dashboard"
+          title={
+            locale === "vi"
+              ? `Xóa "${activeDashboard.name}"?`
+              : `Delete "${activeDashboard.name}"?`
+          }
+          description={tr(
+            "This permanently removes this custom dashboard and all of its components.",
+            "Thao tác này sẽ xóa vĩnh viễn bảng điều khiển tùy chỉnh này cùng toàn bộ thành phần bên trong.",
+          )}
+          confirmLabel={tr("Delete Dashboard", "Xóa bảng điều khiển")}
           onConfirm={handleDeleteDashboard}
         />
       ) : null}

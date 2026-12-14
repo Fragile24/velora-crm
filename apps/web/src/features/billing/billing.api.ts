@@ -6,10 +6,21 @@ import type {
   BillingPayment,
   BillingPlanId,
   BillingProviderId,
+  WorkspaceEntitlements,
 } from "./billing.types";
 
 export function fetchBillingOverview(tenantSlug: string) {
   return apiFetch<BillingOverview>("/api/billing", { tenantSlug });
+}
+
+export function fetchWorkspaceEntitlements(
+  tenantSlug: string,
+  options?: { skipAuthRedirect?: boolean },
+) {
+  return apiFetch<WorkspaceEntitlements>("/api/billing/entitlements", {
+    tenantSlug,
+    skipAuthRedirect: options?.skipAuthRedirect,
+  });
 }
 
 export function createBillingCheckout(

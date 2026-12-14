@@ -10,6 +10,7 @@ import {
 } from "@ui-sdk/react/select";
 import { CheckIcon, ChevronDownIcon, HistoryIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { PlanUpgradeNotice } from "@/components/crm/plan-upgrade-notice";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { fetchOrganizationAuditLogs } from "../organization.api";
@@ -52,9 +53,10 @@ const ACTION_LABELS: Record<string, string> = Object.fromEntries(
 );
 
 export function AuditLogPanel() {
-  const { tenantSlug, can } = useTenant();
+  const { tenantSlug, can, hasFeature } = useTenant();
   const { t, formatDateTime } = useI18n();
   const canView = can("audit:read");
+  const auditEnabled = hasFeature("auditLogs");
 
   const [items, setItems] = useState<AuditLogEntry[]>([]);
   const [total, setTotal] = useState(0);
@@ -63,7 +65,7 @@ export function AuditLogPanel() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!canView) return;
+    if (!canView || !auditEnabled) return;
     let active = true;
     fetchOrganizationAuditLogs(tenantSlug, {
       action: actionFilter,
@@ -87,7 +89,17 @@ export function AuditLogPanel() {
     return () => {
       active = false;
     };
-  }, [actionFilter, canView, tenantSlug]);
+  }, [actionFilter, auditEnabled, canView, tenantSlug]);
+
+  if (!auditEnabled) {
+    return (
+      <PlanUpgradeNotice
+        title="Organization audit log"
+        description="Track role changes, member updates, invitations, and billing events across your workspace on the Scale plan."
+        requiredPlanName="Scale"
+      />
+    );
+  }
 
   if (!canView) {
     return (

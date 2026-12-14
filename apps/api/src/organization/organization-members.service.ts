@@ -3,8 +3,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { hashPassword, validatePassword } from '../auth/password.util.js';
+import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import type { MemberRole, MemberStatus } from '../generated/prisma/client.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import type {
@@ -25,7 +27,10 @@ const MAX_NAME_LENGTH = 120;
 
 @Injectable()
 export class OrganizationMembersService {
-  constructor(private readonly repository: OrganizationRepository) {}
+  constructor(
+    private readonly repository: OrganizationRepository,
+    @Optional() private readonly entitlements?: PlanEntitlementsService,
+  ) {}
 
   getCurrentActor(actor: ActiveActor): CurrentActorResponseDto {
     return {
@@ -101,6 +106,9 @@ export class OrganizationMembersService {
       if (!organizationRole) {
         throw new BadRequestException('Selected role does not exist');
       }
+      if (!organizationRole.isSystem) {
+        this.entitlements?.assertFeature('customRoles');
+      }
       role = organizationRole.baseRole;
       organizationRoleId = organizationRole.id;
       roleLabel = organizationRole.name;
@@ -119,24 +127,33 @@ export class OrganizationMembersService {
       throw new ForbiddenException('Only an Owner can create Owner accounts');
     }
 
-    const result = await this.repository.createMemberAccount(
-      {
-        name,
-        email,
-        passwordHash: hashPassword(input.password as string),
-        role,
-        organizationRoleId,
-        jobTitle: input.jobTitle?.trim() || null,
-        department: input.department?.trim() || null,
-        roleLabel,
-      },
-      {
-        actorId: actor.userId,
-        action: AUDIT_ACTIONS.MEMBER_CREATED,
-        targetType: 'MEMBER',
-        metadata: { role: roleLabel },
-      },
-    );
+    const createAccount = async () => {
+      await this.entitlements?.assertMemberCapacity(1);
+
+      return this.repository.createMemberAccount(
+        {
+          name,
+          email,
+          passwordHash: hashPassword(input.password as string),
+          role,
+          organizationRoleId,
+          jobTitle: input.jobTitle?.trim() || null,
+          department: input.department?.trim() || null,
+          roleLabel,
+        },
+        {
+          actorId: actor.userId,
+          action: AUDIT_ACTIONS.MEMBER_CREATED,
+          targetType: 'MEMBER',
+          metadata: { role: roleLabel },
+        },
+      );
+    };
+
+    const result =
+      typeof this.entitlements?.runWithQuotaLock === 'function'
+        ? await this.entitlements.runWithQuotaLock('members', createAccount)
+        : await createAccount();
 
     return {
       ...this.toResponse(result.member),
@@ -167,6 +184,9 @@ export class OrganizationMembersService {
       );
       if (!orgRole) {
         throw new BadRequestException('Selected role does not exist');
+      }
+      if (!orgRole.isSystem && orgRole.id !== target.organizationRoleId) {
+        this.entitlements?.assertFeature('customRoles');
       }
       nextRole = orgRole.baseRole;
       nextRoleId = orgRole.id;
@@ -209,6 +229,7 @@ export class OrganizationMembersService {
 
     let statusChanged = false;
     let nextStatus = target.status;
+    let reactivating = false;
     if (input.status !== undefined) {
       if (!VALID_STATUSES.has(input.status)) {
         throw new BadRequestException(`Invalid status "${input.status}"`);
@@ -216,6 +237,9 @@ export class OrganizationMembersService {
       if (input.status !== target.status) {
         statusChanged = true;
         nextStatus = input.status;
+        if (input.status === 'ACTIVE') {
+          reactivating = true;
+        }
         if (input.status === 'SUSPENDED') {
           if (actor && target.id === actor.memberId) {
             throw new BadRequestException(
@@ -245,30 +269,40 @@ export class OrganizationMembersService {
         ? AUDIT_ACTIONS.MEMBER_STATUS_UPDATED
         : AUDIT_ACTIONS.MEMBER_PROFILE_UPDATED;
 
-    const updated = await this.repository.updateMember(
-      memberId,
-      {
-        ...(roleChanged
-          ? { role: nextRole, organizationRoleId: nextRoleId }
-          : {}),
-        ...(statusChanged ? { status: nextStatus } : {}),
-        ...(input.jobTitle !== undefined
-          ? { jobTitle: input.jobTitle?.trim() || null }
-          : {}),
-        ...(input.department !== undefined
-          ? { department: input.department?.trim() || null }
-          : {}),
-      },
-      {
-        actorId: actor?.userId ?? null,
-        action,
-        targetType: 'MEMBER',
-        metadata: {
-          ...(roleChanged ? { role: nextRoleLabel } : {}),
+    const persistUpdate = async () => {
+      if (reactivating) {
+        await this.entitlements?.assertMemberCapacity(1);
+      }
+      return this.repository.updateMember(
+        memberId,
+        {
+          ...(roleChanged
+            ? { role: nextRole, organizationRoleId: nextRoleId }
+            : {}),
           ...(statusChanged ? { status: nextStatus } : {}),
+          ...(input.jobTitle !== undefined
+            ? { jobTitle: input.jobTitle?.trim() || null }
+            : {}),
+          ...(input.department !== undefined
+            ? { department: input.department?.trim() || null }
+            : {}),
         },
-      },
-    );
+        {
+          actorId: actor?.userId ?? null,
+          action,
+          targetType: 'MEMBER',
+          metadata: {
+            ...(roleChanged ? { role: nextRoleLabel } : {}),
+            ...(statusChanged ? { status: nextStatus } : {}),
+          },
+        },
+      );
+    };
+
+    const updated =
+      reactivating && typeof this.entitlements?.runWithQuotaLock === 'function'
+        ? await this.entitlements.runWithQuotaLock('members', persistUpdate)
+        : await persistUpdate();
 
     return this.toResponse(updated);
   }

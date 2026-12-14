@@ -6,6 +6,7 @@ import { NotebookPenIcon, PlusIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import { CRM_FORM_SECTION_CLASS } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { createNote, deleteNote, listNotes, updateNote } from "../notes.api";
 import { isNoteHtmlEmpty } from "../notes.html";
@@ -21,6 +22,7 @@ export interface NotesSectionProps {
 export function NotesSection({ entityType, entityId }: NotesSectionProps) {
   const headingId = useId();
   const { tenantSlug, can } = useTenant();
+  const { tr } = useI18n();
   const canRead = can("notes:read");
   const canCreate = can("notes:create");
   const canUpdate = can("notes:update");
@@ -54,7 +56,9 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
       .catch((error) => {
         if (!active || controller.signal.aborted) return;
         setLoadError(
-          error instanceof Error ? error.message : "Failed to load notes",
+          error instanceof Error
+            ? error.message
+            : tr("Failed to load notes", "Không thể tải ghi chú"),
         );
         setLoading(false);
       });
@@ -63,7 +67,7 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
       active = false;
       controller.abort();
     };
-  }, [canRead, entityId, entityType, refreshTick, tenantSlug]);
+  }, [canRead, entityId, entityType, refreshTick, tenantSlug, tr]);
 
   const editingNote = notes.find((note) => note.id === editingId) ?? null;
 
@@ -90,7 +94,12 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
 
   const handleSave = async () => {
     if (isNoteHtmlEmpty(draft)) {
-      setSaveError("Write something before saving the note.");
+      setSaveError(
+        tr(
+          "Write something before saving the note.",
+          "Hãy nhập nội dung trước khi lưu ghi chú.",
+        ),
+      );
       return;
     }
 
@@ -103,19 +112,21 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
         setNotes((current) =>
           current.map((note) => (note.id === updated.id ? updated : note)),
         );
-        toast.success("Note updated");
+        toast.success(tr("Note updated", "Đã cập nhật ghi chú"));
       } else {
         const created = await createNote(
           { entityType, entityId, bodyHtml: draft },
           tenantSlug,
         );
         setNotes((current) => [created, ...current]);
-        toast.success("Note added");
+        toast.success(tr("Note added", "Đã thêm ghi chú"));
       }
       resetComposer();
     } catch (error) {
       setSaveError(
-        error instanceof Error ? error.message : "Failed to save the note",
+        error instanceof Error
+          ? error.message
+          : tr("Failed to save the note", "Không thể lưu ghi chú"),
       );
     } finally {
       setSaving(false);
@@ -132,7 +143,7 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
       resetComposer();
     }
     setDeleteTarget(null);
-    toast.success("Note deleted");
+    toast.success(tr("Note deleted", "Đã xóa ghi chú"));
   };
 
   if (!canRead) {
@@ -154,7 +165,7 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
               className="h-4 w-4 text-slate-400"
               aria-hidden="true"
             />
-            <span>Notes</span>
+            <span>{tr("Notes", "Ghi chú")}</span>
             {notes.length > 0 ? (
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                 {notes.length}
@@ -162,8 +173,10 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
             ) : null}
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Rich notes saved to this record and visible to everyone in the
-            workspace.
+            {tr(
+              "Rich notes saved to this record and visible to everyone in the workspace.",
+              "Ghi chú có định dạng được lưu vào bản ghi này và hiển thị với mọi thành viên trong không gian làm việc.",
+            )}
           </p>
         </div>
 
@@ -173,7 +186,7 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
             className="no-print inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
           >
             <PlusIcon className="h-4 w-4" aria-hidden="true" />
-            <span>Add note</span>
+            <span>{tr("Add note", "Thêm ghi chú")}</span>
           </Button>
         ) : null}
       </div>
@@ -181,14 +194,23 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
       {editorOpen ? (
         <div className="no-print mb-4 rounded-lg border border-slate-200 bg-slate-50/60 p-3 sm:p-4">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-            {editingNote ? "Edit note" : "New note"}
+            {editingNote
+              ? tr("Edit note", "Chỉnh sửa ghi chú")
+              : tr("New note", "Ghi chú mới")}
           </p>
           <RichTextEditor
             key={editingNote?.id ?? "new-note"}
             value={draft}
             onChange={setDraft}
-            ariaLabel={editingNote ? "Edit note content" : "New note content"}
-            placeholder="Add context, next steps, or anything the team should know…"
+            ariaLabel={
+              editingNote
+                ? tr("Edit note content", "Chỉnh sửa nội dung ghi chú")
+                : tr("New note content", "Nội dung ghi chú mới")
+            }
+            placeholder={tr(
+              "Add context, next steps, or anything the team should know…",
+              "Thêm ngữ cảnh, bước tiếp theo hoặc thông tin nhóm cần biết…",
+            )}
             disabled={saving}
           />
           {saveError ? (
@@ -198,7 +220,10 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
           ) : null}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-slate-500">
-              Tip: select text to format it, or use Ctrl/Cmd + B, I, or U.
+              {tr(
+                "Tip: select text to format it, or use Ctrl/Cmd + B, I, or U.",
+                "Mẹo: bôi đen văn bản để định dạng, hoặc dùng Ctrl/Cmd + B, I, U.",
+              )}
             </p>
             <div className="flex items-center gap-2">
               <Button
@@ -206,7 +231,7 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
                 disabled={saving}
                 className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
-                Cancel
+                {tr("Cancel", "Hủy")}
               </Button>
               <Button
                 onClick={handleSave}
@@ -214,10 +239,10 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
                 className="inline-flex h-9 items-center rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50"
               >
                 {saving
-                  ? "Saving…"
+                  ? tr("Saving…", "Đang lưu…")
                   : editingNote
-                    ? "Save changes"
-                    : "Save note"}
+                    ? tr("Save changes", "Lưu thay đổi")
+                    : tr("Save note", "Lưu ghi chú")}
               </Button>
             </div>
           </div>
@@ -225,7 +250,9 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
       ) : null}
 
       {loading ? (
-        <p className="text-sm text-slate-500">Loading notes…</p>
+        <p className="text-sm text-slate-500">
+          {tr("Loading notes…", "Đang tải ghi chú…")}
+        </p>
       ) : loadError ? (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-red-600">
@@ -239,16 +266,24 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
             }}
             className="text-sm font-medium text-blue-700 hover:underline"
           >
-            Try again
+            {tr("Try again", "Thử lại")}
           </button>
         </div>
       ) : notes.length === 0 && !editorOpen ? (
         <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/60 px-4 py-6 text-center">
-          <p className="text-sm font-medium text-slate-700">No notes yet</p>
+          <p className="text-sm font-medium text-slate-700">
+            {tr("No notes yet", "Chưa có ghi chú nào")}
+          </p>
           <p className="mt-1 text-sm text-slate-500">
             {canCreate
-              ? "Add the first note to keep the team in the loop."
-              : "Notes added by your team will appear here."}
+              ? tr(
+                  "Add the first note to keep the team in the loop.",
+                  "Thêm ghi chú đầu tiên để cập nhật thông tin cho cả nhóm.",
+                )
+              : tr(
+                  "Notes added by your team will appear here.",
+                  "Ghi chú do nhóm của bạn thêm sẽ hiển thị tại đây.",
+                )}
           </p>
         </div>
       ) : (
@@ -272,9 +307,12 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-        title="Delete this note?"
-        description="This permanently removes the note from this record."
-        confirmLabel="Delete Note"
+        title={tr("Delete this note?", "Xóa ghi chú này?")}
+        description={tr(
+          "This permanently removes the note from this record.",
+          "Thao tác này sẽ xóa vĩnh viễn ghi chú khỏi bản ghi này.",
+        )}
+        confirmLabel={tr("Delete Note", "Xóa ghi chú")}
         onConfirm={handleDelete}
       />
     </section>

@@ -26,6 +26,7 @@ import {
   CRM_FORM_TEXTAREA_CLASS,
   CRM_FORM_TITLE_CLASS,
 } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { createCampaign, updateCampaign } from "../campaigns.api";
 import {
@@ -43,6 +44,7 @@ interface CampaignFormProps {
 export function CampaignForm({ mode, initialCampaign }: CampaignFormProps) {
   const router = useRouter();
   const { tenantSlug, members } = useTenant();
+  const { tr } = useI18n();
   const formRef = useRef<HTMLFormElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const intentRef = useRef<"save" | "save-and-new">("save");
@@ -79,7 +81,12 @@ export function CampaignForm({ mode, initialCampaign }: CampaignFormProps) {
           values,
           tenantSlug,
         );
-        toast.success(`Updated campaign ${updated.name}`);
+        toast.success(
+          tr(
+            `Updated campaign ${updated.name}`,
+            `Đã cập nhật chiến dịch ${updated.name}`,
+          ),
+        );
         if (intent === "save-and-new") {
           router.push("/campaigns/new");
         } else {
@@ -87,7 +94,12 @@ export function CampaignForm({ mode, initialCampaign }: CampaignFormProps) {
         }
       } else {
         const created = await createCampaign(values, tenantSlug);
-        toast.success(`Created campaign ${created.name}`);
+        toast.success(
+          tr(
+            `Created campaign ${created.name}`,
+            `Đã tạo chiến dịch ${created.name}`,
+          ),
+        );
         if (intent === "save-and-new") {
           setValues({
             ...EMPTY_CAMPAIGN_FORM,
@@ -100,7 +112,9 @@ export function CampaignForm({ mode, initialCampaign }: CampaignFormProps) {
       }
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Failed to save campaign";
+        err instanceof Error
+          ? err.message
+          : tr("Failed to save campaign", "Không thể lưu chiến dịch");
       setSubmitError(message);
       toast.error(message);
     } finally {
@@ -134,14 +148,18 @@ export function CampaignForm({ mode, initialCampaign }: CampaignFormProps) {
           <div>
             <h1 id="campaign-form-heading" className={CRM_FORM_TITLE_CLASS}>
               {mode === "edit"
-                ? `Edit Campaign${
-                    initialCampaign ? ` — ${initialCampaign.name}` : ""
-                  }`
-                : "Create Campaign"}
+                ? initialCampaign
+                  ? tr(
+                      `Edit Campaign — ${initialCampaign.name}`,
+                      `Chỉnh sửa chiến dịch — ${initialCampaign.name}`,
+                    )
+                  : tr("Edit Campaign", "Chỉnh sửa chiến dịch")
+                : tr("Create Campaign", "Tạo chiến dịch")}
             </h1>
             <p className={CRM_FORM_SUBTITLE_CLASS}>
-              Fields marked with <span className="text-red-600">*</span> are
-              required.
+              {tr("Fields marked with ", "Các trường có dấu ")}
+              <span className="text-red-600">*</span>
+              {tr(" are required.", " là bắt buộc.")}
             </p>
           </div>
 
@@ -152,7 +170,7 @@ export function CampaignForm({ mode, initialCampaign }: CampaignFormProps) {
               onClick={handleCancel}
               className={CRM_FORM_BTN_SECONDARY_CLASS}
             >
-              Cancel
+              {tr("Cancel", "Hủy")}
             </Button>
             <Button
               type="button"
@@ -161,7 +179,7 @@ export function CampaignForm({ mode, initialCampaign }: CampaignFormProps) {
               onClick={() => triggerSubmit("save-and-new")}
               className={CRM_FORM_BTN_OUTLINE_CLASS}
             >
-              Save and New
+              {tr("Save and New", "Lưu và tạo mới")}
             </Button>
             <Button
               type="submit"
@@ -172,7 +190,7 @@ export function CampaignForm({ mode, initialCampaign }: CampaignFormProps) {
               }}
               className={CRM_FORM_BTN_PRIMARY_CLASS}
             >
-              {submitting ? "Saving…" : "Save"}
+              {submitting ? tr("Saving…", "Đang lưu…") : tr("Save", "Lưu")}
             </Button>
           </div>
         </div>
@@ -194,16 +212,21 @@ export function CampaignForm({ mode, initialCampaign }: CampaignFormProps) {
 
         <FieldSet className={CRM_FORM_SECTION_CLASS}>
           <FieldLegend className={CRM_FORM_LEGEND_CLASS}>
-            Description Information
+            {tr("Description Information", "Thông tin mô tả")}
           </FieldLegend>
           <Field name="description">
-            <FieldLabel className={CRM_FORM_LABEL_CLASS}>Description</FieldLabel>
+            <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+              {tr("Description", "Mô tả")}
+            </FieldLabel>
             <Textarea
               autoResize
               rows={4}
               value={values.description}
               onValueChange={(value) => handleFieldChange("description", value)}
-              placeholder="Add campaign goals, target audience, channels, or notes…"
+              placeholder={tr(
+                "Add campaign goals, target audience, channels, or notes…",
+                "Thêm mục tiêu chiến dịch, đối tượng mục tiêu, kênh triển khai hoặc ghi chú…",
+              )}
               className={CRM_FORM_TEXTAREA_CLASS}
             />
           </Field>

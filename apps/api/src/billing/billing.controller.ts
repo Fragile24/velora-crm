@@ -1,7 +1,10 @@
 import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { CurrentActor } from '../rbac/current-actor.decorator.js';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
-import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
+import {
+  RequirePermissions,
+  SkipPermissions,
+} from '../rbac/require-permissions.decorator.js';
 import { CurrentTenant } from '../tenancy/current-tenant.decorator.js';
 import type {
   ActiveActor,
@@ -16,8 +19,17 @@ export class BillingController {
 
   @Get()
   @RequirePermissions(PERMISSIONS.BILLING_READ)
-  getOverview(@CurrentTenant() tenant: ActiveTenant) {
-    return this.billingService.getOverview(tenant.tenantId);
+  getOverview(
+    @CurrentTenant() tenant: ActiveTenant,
+    @CurrentActor() actor: ActiveActor,
+  ) {
+    return this.billingService.getOverview(tenant.tenantId, actor);
+  }
+
+  @Get('entitlements')
+  @SkipPermissions()
+  getEntitlements(@CurrentTenant() tenant: ActiveTenant) {
+    return this.billingService.getEntitlements(tenant.tenantId);
   }
 
   @Post('checkout')

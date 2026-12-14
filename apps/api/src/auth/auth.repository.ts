@@ -1,6 +1,9 @@
+import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
+import { rethrowPrismaError } from '../database/prisma-errors.js';
 import type { OAuthProvider, Prisma } from '../generated/prisma/client.js';
+import { SYSTEM_ROLE_DEFINITIONS } from '../rbac/permissions.constants.js';
 
 const USER_AUTH_SELECT = {
   id: true,
@@ -135,6 +138,138 @@ export class AuthRepository {
       data: { passwordHash },
       select: { id: true },
     });
+  }
+
+  async createAccountWithWorkspace(input: {
+    name: string;
+    email: string;
+    passwordHash: string;
+    workspaceName: string;
+    defaultLocale: string;
+    timezone: string;
+    defaultCurrency: string;
+  }) {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const existingUser = await tx.user.findUnique({
+          where: { email: input.email },
+          select: { id: true },
+        });
+        if (existingUser) {
+          return null;
+        }
+
+        const slug = await this.reserveUniqueTenantSlug(
+          tx,
+          input.workspaceName,
+        );
+
+        const user = await tx.user.create({
+          data: {
+            email: input.email,
+            name: input.name,
+            passwordHash: input.passwordHash,
+            preferredLocale: input.defaultLocale,
+          },
+          select: USER_AUTH_SELECT,
+        });
+
+        const tenant = await tx.tenant.create({
+          data: {
+            name: input.workspaceName,
+            slug,
+            plan: 'FREE',
+            defaultLocale: input.defaultLocale,
+            timezone: input.timezone,
+            defaultCurrency: input.defaultCurrency,
+          },
+          select: TENANT_SELECT,
+        });
+
+        await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenant.id}, true)`;
+        await this.setCurrentUser(tx, user.id);
+
+        let ownerRole: {
+          id: string;
+          name: string;
+          slug: string;
+          isSystem: boolean;
+        } | null = null;
+
+        for (const def of SYSTEM_ROLE_DEFINITIONS) {
+          const createdRole = await tx.organizationRole.create({
+            data: {
+              tenantId: tenant.id,
+              slug: def.slug,
+              name: def.name,
+              description: def.description,
+              isSystem: true,
+              baseRole: def.baseRole,
+              permissions: [...def.permissions],
+            },
+            select: ROLE_SELECT,
+          });
+          if (def.baseRole === 'OWNER') {
+            ownerRole = createdRole;
+          }
+        }
+
+        const member = await tx.tenantMember.create({
+          data: {
+            tenantId: tenant.id,
+            userId: user.id,
+            role: 'OWNER',
+            status: 'ACTIVE',
+            organizationRoleId: ownerRole?.id ?? null,
+          },
+        });
+
+        return {
+          user,
+          memberships: [
+            {
+              role: member.role,
+              organizationRoleId: ownerRole?.id ?? null,
+              organizationRole: ownerRole,
+              tenant,
+            },
+          ],
+        };
+      });
+    } catch (error) {
+      rethrowPrismaError(error, {
+        conflict: 'An account with this email already exists',
+      });
+    }
+  }
+
+  private async reserveUniqueTenantSlug(
+    tx: Prisma.TransactionClient,
+    workspaceName: string,
+  ): Promise<string> {
+    const base =
+      workspaceName
+        .replace(/[đĐ]/g, 'd')
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 48) || 'workspace';
+
+    let candidate = base;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const existing = await tx.tenant.findUnique({
+        where: { slug: candidate },
+        select: { id: true },
+      });
+      if (!existing) {
+        return candidate;
+      }
+      candidate = `${base}-${randomBytes(3).toString('hex')}`;
+    }
+
+    return `${base}-${randomBytes(5).toString('hex')}`;
   }
 
   private async loadMemberships(tx: Prisma.TransactionClient, userId: string) {

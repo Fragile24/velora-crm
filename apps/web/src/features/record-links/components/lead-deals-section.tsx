@@ -12,6 +12,7 @@ import {
   getStageLabel,
   STAGE_BADGE_CLASSES,
 } from "@/features/deals/deals.constants";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   linkLeadDeal,
@@ -24,6 +25,7 @@ import { LinkPickerDialog } from "./link-picker-dialog";
 
 export function LeadDealsSection({ leadId }: { leadId: string }) {
   const { tenantSlug, can } = useTenant();
+  const { tr, locale } = useI18n();
   const canRead = can("deals:read");
   const canManage = can("leads:update");
 
@@ -54,7 +56,9 @@ export function LeadDealsSection({ leadId }: { leadId: string }) {
       .catch((err) => {
         if (!active || controller.signal.aborted) return;
         setError(
-          err instanceof Error ? err.message : "Failed to load linked deals",
+          err instanceof Error
+            ? err.message
+            : tr("Failed to load linked deals", "Không thể tải các cơ hội đã liên kết"),
         );
         setLoading(false);
       });
@@ -73,7 +77,9 @@ export function LeadDealsSection({ leadId }: { leadId: string }) {
       setOptions(await listDealLinkOptions(tenantSlug));
     } catch (err) {
       setOptionsError(
-        err instanceof Error ? err.message : "Failed to load deals",
+        err instanceof Error
+          ? err.message
+          : tr("Failed to load deals", "Không thể tải danh sách cơ hội"),
       );
     } finally {
       setOptionsLoading(false);
@@ -82,7 +88,7 @@ export function LeadDealsSection({ leadId }: { leadId: string }) {
 
   const handleLink = async (dealId: string) => {
     await linkLeadDeal(leadId, dealId, tenantSlug);
-    toast.success("Deal linked");
+    toast.success(tr("Deal linked", "Đã liên kết cơ hội"));
     setRefreshTick((tick) => tick + 1);
   };
 
@@ -91,10 +97,12 @@ export function LeadDealsSection({ leadId }: { leadId: string }) {
     try {
       await unlinkLeadDeal(leadId, deal.id, tenantSlug);
       setDeals((current) => current.filter((item) => item.id !== deal.id));
-      toast.success("Deal unlinked");
+      toast.success(tr("Deal unlinked", "Đã hủy liên kết cơ hội"));
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to unlink deal",
+        err instanceof Error
+          ? err.message
+          : tr("Failed to unlink deal", "Không thể hủy liên kết cơ hội"),
       );
     } finally {
       setUnlinkingId(null);
@@ -114,7 +122,7 @@ export function LeadDealsSection({ leadId }: { leadId: string }) {
               className="h-4 w-4 text-slate-400"
               aria-hidden="true"
             />
-            <span>Deals</span>
+            <span>{tr("Deals", "Cơ hội")}</span>
             {deals.length > 0 ? (
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                 {deals.length}
@@ -122,7 +130,7 @@ export function LeadDealsSection({ leadId }: { leadId: string }) {
             ) : null}
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Deals connected to this lead.
+            {tr("Deals connected to this lead.", "Các cơ hội gắn với khách hàng tiềm năng này.")}
           </p>
         </div>
 
@@ -132,13 +140,15 @@ export function LeadDealsSection({ leadId }: { leadId: string }) {
             className="no-print inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <PlusIcon className="h-4 w-4" aria-hidden="true" />
-            <span>Link deal</span>
+            <span>{tr("Link deal", "Liên kết cơ hội")}</span>
           </Button>
         ) : null}
       </div>
 
       {loading ? (
-        <p className="text-sm text-slate-500">Loading deals…</p>
+        <p className="text-sm text-slate-500">
+          {tr("Loading deals…", "Đang tải cơ hội…")}
+        </p>
       ) : error ? (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-red-600">
@@ -152,12 +162,12 @@ export function LeadDealsSection({ leadId }: { leadId: string }) {
             }}
             className="text-sm font-medium text-blue-700 hover:underline"
           >
-            Try again
+            {tr("Try again", "Thử lại")}
           </button>
         </div>
       ) : deals.length === 0 ? (
         <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50/60 px-4 py-5 text-sm text-slate-500">
-          No deals linked yet.
+          {tr("No deals linked yet.", "Chưa có cơ hội nào được liên kết.")}
         </p>
       ) : (
         <ul className="space-y-2">
@@ -177,14 +187,15 @@ export function LeadDealsSection({ leadId }: { leadId: string }) {
                   <span
                     className={`rounded-full border px-2 py-0.5 font-medium ${STAGE_BADGE_CLASSES[deal.stage]}`}
                   >
-                    {getStageLabel(deal.stage)}
+                    {getStageLabel(deal.stage, locale)}
                   </span>
                   <span className="font-medium text-slate-700">
                     {formatDealValue(deal.value, deal.currency)}
                   </span>
                   {deal.expectedCloseAt ? (
                     <span className="text-slate-500">
-                      Closes {formatDealDate(deal.expectedCloseAt)}
+                      {tr("Closes", "Chốt")}{" "}
+                      {formatDealDate(deal.expectedCloseAt, locale)}
                     </span>
                   ) : null}
                   {deal.accountName ? (
@@ -205,7 +216,9 @@ export function LeadDealsSection({ leadId }: { leadId: string }) {
                 >
                   <UnlinkIcon className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
-                    {unlinkingId === deal.id ? "Unlinking…" : "Unlink"}
+                    {unlinkingId === deal.id
+                      ? tr("Unlinking…", "Đang hủy…")
+                      : tr("Unlink", "Hủy liên kết")}
                   </span>
                 </button>
               ) : null}
@@ -217,8 +230,11 @@ export function LeadDealsSection({ leadId }: { leadId: string }) {
       <LinkPickerDialog
         open={pickerOpen}
         onOpenChange={setPickerOpen}
-        title="Link deal"
-        description="Choose a deal to link to this lead."
+        title={tr("Link deal", "Liên kết cơ hội")}
+        description={tr(
+          "Choose a deal to link to this lead.",
+          "Chọn một cơ hội để liên kết với khách hàng tiềm năng này.",
+        )}
         options={options}
         linkedIds={new Set(deals.map((deal) => deal.id))}
         loading={optionsLoading}

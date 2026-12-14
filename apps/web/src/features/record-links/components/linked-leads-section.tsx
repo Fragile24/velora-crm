@@ -11,6 +11,7 @@ import {
   getStatusLabel,
   STATUS_BADGE_CLASSES,
 } from "@/features/leads/leads.constants";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   linkLeadToCampaign,
@@ -32,6 +33,7 @@ export function LinkedLeadsSection({
   sourceId: string;
 }) {
   const { tenantSlug, can } = useTenant();
+  const { tr, locale } = useI18n();
   const canRead = can("leads:read");
   const canManage =
     mode === "campaign" ? can("campaigns:update") : can("deals:update");
@@ -67,7 +69,9 @@ export function LinkedLeadsSection({
       .catch((err) => {
         if (!active || controller.signal.aborted) return;
         setError(
-          err instanceof Error ? err.message : "Failed to load linked leads",
+          err instanceof Error
+            ? err.message
+            : tr("Failed to load linked leads", "Không thể tải các khách hàng tiềm năng đã liên kết"),
         );
         setLoading(false);
       });
@@ -86,7 +90,9 @@ export function LinkedLeadsSection({
       setOptions(await listLeadLinkOptions(tenantSlug));
     } catch (err) {
       setOptionsError(
-        err instanceof Error ? err.message : "Failed to load leads",
+        err instanceof Error
+          ? err.message
+          : tr("Failed to load leads", "Không thể tải danh sách khách hàng tiềm năng"),
       );
     } finally {
       setOptionsLoading(false);
@@ -99,7 +105,7 @@ export function LinkedLeadsSection({
     } else {
       await linkLeadToDeal(sourceId, leadId, tenantSlug);
     }
-    toast.success("Lead linked");
+    toast.success(tr("Lead linked", "Đã liên kết khách hàng tiềm năng"));
     setRefreshTick((tick) => tick + 1);
   };
 
@@ -112,10 +118,14 @@ export function LinkedLeadsSection({
         await unlinkLeadFromDeal(sourceId, lead.id, tenantSlug);
       }
       setLeads((current) => current.filter((item) => item.id !== lead.id));
-      toast.success("Lead unlinked");
+      toast.success(
+        tr("Lead unlinked", "Đã hủy liên kết khách hàng tiềm năng"),
+      );
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to unlink lead",
+        err instanceof Error
+          ? err.message
+          : tr("Failed to unlink lead", "Không thể hủy liên kết khách hàng tiềm năng"),
       );
     } finally {
       setUnlinkingId(null);
@@ -126,7 +136,10 @@ export function LinkedLeadsSection({
     return null;
   }
 
-  const entityLabel = mode === "campaign" ? "campaign" : "deal";
+  const entityLabel =
+    mode === "campaign"
+      ? tr("campaign", "chiến dịch")
+      : tr("deal", "cơ hội");
 
   return (
     <section className={CRM_FORM_SECTION_CLASS}>
@@ -137,7 +150,7 @@ export function LinkedLeadsSection({
               className="h-4 w-4 text-slate-400"
               aria-hidden="true"
             />
-            <span>Leads</span>
+            <span>{tr("Leads", "Khách hàng tiềm năng")}</span>
             {leads.length > 0 ? (
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                 {leads.length}
@@ -145,7 +158,10 @@ export function LinkedLeadsSection({
             ) : null}
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Leads linked to this {entityLabel}.
+            {tr(
+              `Leads linked to this ${entityLabel}.`,
+              `Khách hàng tiềm năng liên kết với ${entityLabel} này.`,
+            )}
           </p>
         </div>
 
@@ -155,13 +171,15 @@ export function LinkedLeadsSection({
             className="no-print inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <PlusIcon className="h-4 w-4" aria-hidden="true" />
-            <span>Link lead</span>
+            <span>{tr("Link lead", "Liên kết khách hàng")}</span>
           </Button>
         ) : null}
       </div>
 
       {loading ? (
-        <p className="text-sm text-slate-500">Loading leads…</p>
+        <p className="text-sm text-slate-500">
+          {tr("Loading leads…", "Đang tải khách hàng tiềm năng…")}
+        </p>
       ) : error ? (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-red-600">
@@ -175,12 +193,12 @@ export function LinkedLeadsSection({
             }}
             className="text-sm font-medium text-blue-700 hover:underline"
           >
-            Try again
+            {tr("Try again", "Thử lại")}
           </button>
         </div>
       ) : leads.length === 0 ? (
         <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50/60 px-4 py-5 text-sm text-slate-500">
-          No leads linked yet.
+          {tr("No leads linked yet.", "Chưa có khách hàng tiềm năng nào được liên kết.")}
         </p>
       ) : (
         <ul className="space-y-2">
@@ -206,7 +224,7 @@ export function LinkedLeadsSection({
                     <span
                       className={`rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_BADGE_CLASSES[lead.leadStatus]}`}
                     >
-                      {getStatusLabel(lead.leadStatus)}
+                      {getStatusLabel(lead.leadStatus, locale)}
                     </span>
                   </div>
                   <p className="truncate text-xs text-slate-500">
@@ -224,7 +242,9 @@ export function LinkedLeadsSection({
                 >
                   <UnlinkIcon className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
-                    {unlinkingId === lead.id ? "Unlinking…" : "Unlink"}
+                    {unlinkingId === lead.id
+                      ? tr("Unlinking…", "Đang hủy…")
+                      : tr("Unlink", "Hủy liên kết")}
                   </span>
                 </button>
               ) : null}
@@ -236,8 +256,11 @@ export function LinkedLeadsSection({
       <LinkPickerDialog
         open={pickerOpen}
         onOpenChange={setPickerOpen}
-        title="Link lead"
-        description={`Choose a lead to link to this ${entityLabel}.`}
+        title={tr("Link lead", "Liên kết khách hàng tiềm năng")}
+        description={tr(
+          `Choose a lead to link to this ${entityLabel}.`,
+          `Chọn một khách hàng tiềm năng để liên kết với ${entityLabel} này.`,
+        )}
         options={options}
         linkedIds={new Set(leads.map((lead) => lead.id))}
         loading={optionsLoading}

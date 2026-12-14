@@ -1,14 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { CHART_COLORS, formatMetricValue } from "../../analytics.format";
 import type { CohortWidgetData, QuadrantWidgetData } from "../../analytics.types";
 
 export function CohortWidget({ data }: { data: CohortWidgetData }) {
+  const { tr } = useI18n();
+
   if (data.rows.length === 0 || data.columns.length === 0) {
     return (
       <p className="py-10 text-center text-sm text-slate-500">
-        Not enough records to build a cohort matrix.
+        {tr(
+          "Not enough records to build a cohort matrix.",
+          "Chưa đủ bản ghi để tạo bảng phân tích nhóm.",
+        )}
       </p>
     );
   }
@@ -18,8 +24,10 @@ export function CohortWidget({ data }: { data: CohortWidgetData }) {
       <table className="w-full border-separate border-spacing-1 text-left text-xs">
         <thead>
           <tr className="text-slate-500">
-            <th className="py-1.5 pr-2 font-medium">Cohort</th>
-            <th className="py-1.5 px-2 text-right font-medium">Total</th>
+            <th className="py-1.5 pr-2 font-medium">{tr("Cohort", "Nhóm")}</th>
+            <th className="py-1.5 px-2 text-right font-medium">
+              {tr("Total", "Tổng")}
+            </th>
             {data.columns.map((col) => (
               <th
                 key={col.key}
@@ -68,24 +76,32 @@ export function CohortWidget({ data }: { data: CohortWidgetData }) {
 
 const QUADRANT_LABELS: Record<
   QuadrantWidgetData["points"][number]["quadrant"],
-  string
+  { en: string; vi: string }
 > = {
-  TOP_RIGHT: "Star Performers",
-  TOP_LEFT: "High Efficiency",
-  BOTTOM_RIGHT: "High Volume",
-  BOTTOM_LEFT: "Needs Focus",
+  TOP_RIGHT: { en: "Star Performers", vi: "Hiệu suất nổi bật" },
+  TOP_LEFT: { en: "High Efficiency", vi: "Hiệu quả cao" },
+  BOTTOM_RIGHT: { en: "High Volume", vi: "Khối lượng lớn" },
+  BOTTOM_LEFT: { en: "Needs Focus", vi: "Cần chú trọng" },
 };
 
 export function QuadrantWidget({ data }: { data: QuadrantWidgetData }) {
+  const { tr, locale } = useI18n();
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
 
   if (data.points.length === 0) {
     return (
       <p className="py-10 text-center text-sm text-slate-500">
-        No data points available for quadrant plotting.
+        {tr(
+          "No data points available for quadrant plotting.",
+          "Không có điểm dữ liệu để vẽ biểu đồ bốn góc phần tư.",
+        )}
       </p>
     );
   }
+
+  const getQuadrantLabel = (
+    quadrant: QuadrantWidgetData["points"][number]["quadrant"],
+  ) => tr(QUADRANT_LABELS[quadrant].en, QUADRANT_LABELS[quadrant].vi);
 
   const width = 460;
   const height = 240;
@@ -108,15 +124,19 @@ export function QuadrantWidget({ data }: { data: QuadrantWidgetData }) {
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
         <span>
           {activePoint
-            ? `${activePoint.label} · ${QUADRANT_LABELS[activePoint.quadrant]} (${data.xLabel}: ${formatMetricValue(activePoint.x, data.xUnit, true)}, ${data.yLabel}: ${formatMetricValue(activePoint.y, data.yUnit, true)})`
-            : `Benchmarks — ${data.xLabel}: ${formatMetricValue(data.benchmarkX, data.xUnit, true)} · ${data.yLabel}: ${formatMetricValue(data.benchmarkY, data.yUnit, true)}`}
+            ? `${activePoint.label} · ${getQuadrantLabel(activePoint.quadrant)} (${data.xLabel}: ${formatMetricValue(activePoint.x, data.xUnit, true)}, ${data.yLabel}: ${formatMetricValue(activePoint.y, data.yUnit, true)})`
+            : `${tr("Benchmarks", "Mức chuẩn")} — ${data.xLabel}: ${formatMetricValue(data.benchmarkX, data.xUnit, true)} · ${data.yLabel}: ${formatMetricValue(data.benchmarkY, data.yUnit, true)}`}
         </span>
       </div>
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
         role="img"
-        aria-label={`Quadrant chart comparing ${data.xLabel} and ${data.yLabel}`}
+        aria-label={
+          locale === "vi"
+            ? `Biểu đồ bốn góc phần tư so sánh ${data.xLabel} và ${data.yLabel}`
+            : `Quadrant chart comparing ${data.xLabel} and ${data.yLabel}`
+        }
         className="h-56 w-full rounded-lg bg-slate-50"
       >
         {/* Top-right star zone */}
@@ -157,7 +177,7 @@ export function QuadrantWidget({ data }: { data: QuadrantWidgetData }) {
           fill="currentColor"
           opacity="0.55"
         >
-          Star Performers
+          {getQuadrantLabel("TOP_RIGHT")}
         </text>
         <text
           x={padX + 4}
@@ -167,7 +187,7 @@ export function QuadrantWidget({ data }: { data: QuadrantWidgetData }) {
           fill="currentColor"
           opacity="0.55"
         >
-          High Efficiency
+          {getQuadrantLabel("TOP_LEFT")}
         </text>
         <text
           x={width - padX - 4}
@@ -177,7 +197,7 @@ export function QuadrantWidget({ data }: { data: QuadrantWidgetData }) {
           fill="currentColor"
           opacity="0.55"
         >
-          High Volume
+          {getQuadrantLabel("BOTTOM_RIGHT")}
         </text>
         <text
           x={padX + 4}
@@ -187,7 +207,7 @@ export function QuadrantWidget({ data }: { data: QuadrantWidgetData }) {
           fill="currentColor"
           opacity="0.55"
         >
-          Needs Focus
+          {getQuadrantLabel("BOTTOM_LEFT")}
         </text>
 
         {data.points.map((point, idx) => {

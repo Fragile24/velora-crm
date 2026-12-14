@@ -9,6 +9,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { RequirePlanFeature } from '../billing/require-plan-feature.decorator.js';
 import { CurrentActor } from '../rbac/current-actor.decorator.js';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import {
@@ -179,12 +180,14 @@ export class OrganizationController {
 
   @Post('roles')
   @RequirePermissions(PERMISSIONS.ROLES_MANAGE)
+  @RequirePlanFeature('customRoles')
   createRole(@Body() body: CreateRoleDto, @CurrentActor() actor: ActiveActor) {
     return this.rolesService.createRole(body, actor);
   }
 
   @Patch('roles/:id')
   @RequirePermissions(PERMISSIONS.ROLES_MANAGE)
+  @RequirePlanFeature('customRoles')
   updateRole(
     @Param('id') id: string,
     @Body() body: UpdateRoleDto,
@@ -195,12 +198,14 @@ export class OrganizationController {
 
   @Delete('roles/:id')
   @RequirePermissions(PERMISSIONS.ROLES_MANAGE)
+  @RequirePlanFeature('customRoles')
   deleteRole(@Param('id') id: string, @CurrentActor() actor: ActiveActor) {
     return this.rolesService.deleteRole(id, actor);
   }
 
   @Get('audit-logs')
   @RequirePermissions(PERMISSIONS.AUDIT_READ)
+  @RequirePlanFeature('auditLogs')
   listAuditLogs(
     @Query('action') action?: string,
     @Query('limit') limit?: string,

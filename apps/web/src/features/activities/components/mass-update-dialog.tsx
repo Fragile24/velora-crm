@@ -21,13 +21,14 @@ import {
 } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
 import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TenantMember } from "@/lib/tenant-context";
 import { massUpdateActivities } from "../activities.api";
 import {
-  ACTIVITY_MODULE_CONFIG,
-  ACTIVITY_PRIORITY_OPTIONS,
-  ACTIVITY_STATUS_OPTIONS,
+  getLocalizedActivityModuleConfig,
+  getLocalizedActivityPriorityOptions,
+  getLocalizedActivityStatusOptions,
 } from "../activities.constants";
 import type {
   ActivityMassUpdateField,
@@ -56,7 +57,19 @@ export function MassUpdateDialog({
   members,
   onSuccess,
 }: MassUpdateDialogProps) {
-  const config = ACTIVITY_MODULE_CONFIG[moduleType];
+  const { tr, locale } = useI18n();
+  const config = useMemo(
+    () => getLocalizedActivityModuleConfig(moduleType, locale),
+    [moduleType, locale],
+  );
+  const statusOptions = useMemo(
+    () => getLocalizedActivityStatusOptions(locale),
+    [locale],
+  );
+  const priorityOptions = useMemo(
+    () => getLocalizedActivityPriorityOptions(locale),
+    [locale],
+  );
   const [field, setField] = useState<ActivityMassUpdateField>(
     config.massUpdateFields[0].value,
   );
@@ -71,16 +84,16 @@ export function MassUpdateDialog({
     else if (nextField === "ownerId") {
       setValue(members[0]?.userId ?? "__clear__");
     } else if (nextField === "location") setValue("Google Meet");
-    else if (nextField === "callResult") setValue("Connected");
+    else if (nextField === "callResult") setValue(tr("Connected", "Đã kết nối"));
     else setValue("");
   };
 
   const getSelectOptions = () => {
-    if (field === "status") return ACTIVITY_STATUS_OPTIONS;
-    if (field === "priority") return ACTIVITY_PRIORITY_OPTIONS;
+    if (field === "status") return statusOptions;
+    if (field === "priority") return priorityOptions;
     if (field === "ownerId") {
       return [
-        { value: "__clear__", label: "Unassigned" },
+        { value: "__clear__", label: tr("Unassigned", "Chưa phân công") },
         ...members.map((member) => ({
           value: member.userId,
           label: member.name,
@@ -105,11 +118,20 @@ export function MassUpdateDialog({
         { ...target, field, value: parsedValue },
         tenantSlug,
       );
-      toast.success(`Updated ${result.updatedCount} ${config.plural.toLowerCase()}`);
+      toast.success(
+        tr(
+          `Updated ${result.updatedCount} ${config.plural.toLowerCase()}`,
+          `Đã cập nhật ${result.updatedCount} ${config.plural.toLowerCase()}`,
+        ),
+      );
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Mass update failed");
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr("Mass update failed", "Cập nhật hàng loạt thất bại"),
+      );
     }
   };
 
@@ -120,18 +142,30 @@ export function MassUpdateDialog({
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
             <DialogTitle className="text-base font-semibold text-slate-900">
-              Mass Update {config.plural}
+              {tr(
+                `Mass Update ${config.plural}`,
+                `Cập nhật hàng loạt ${config.plural.toLowerCase()}`,
+              )}
             </DialogTitle>
             <DialogDescription className="text-sm text-slate-600">
-              Apply a single field update to{" "}
+              {tr(
+                "Apply a single field update to",
+                "Áp dụng cập nhật một trường cho",
+              )}{" "}
               <strong className="font-semibold text-slate-900">
-                {targetCount} selected {config.plural.toLowerCase()}
+                {tr(
+                  `${targetCount} selected ${config.plural.toLowerCase()}`,
+                  `${targetCount} ${config.plural.toLowerCase()} đã chọn`,
+                )}
               </strong>
               .
             </DialogDescription>
           </div>
           <DialogClose
-            aria-label="Close mass update dialog"
+            aria-label={tr(
+              "Close mass update dialog",
+              "Đóng hộp thoại cập nhật hàng loạt",
+            )}
             className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100"
           >
             <XIcon className="h-4 w-4" aria-hidden="true" />
@@ -141,7 +175,7 @@ export function MassUpdateDialog({
         <div className="mt-5 space-y-4">
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Field to Update
+              {tr("Field to Update", "Trường cần cập nhật")}
             </FieldLabel>
             <Select
               items={config.massUpdateFields}
@@ -181,7 +215,7 @@ export function MassUpdateDialog({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              New Value
+              {tr("New Value", "Giá trị mới")}
             </FieldLabel>
             {selectOptions ? (
               <Select
@@ -227,7 +261,10 @@ export function MassUpdateDialog({
               <Input
                 value={value}
                 onValueChange={setValue}
-                placeholder="Enter new value (leave blank to clear)"
+                placeholder={tr(
+                  "Enter new value (leave blank to clear)",
+                  "Nhập giá trị mới (để trống để xóa)",
+                )}
                 className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
               />
             )}
@@ -241,15 +278,22 @@ export function MassUpdateDialog({
 
           <div className="flex justify-end gap-2 pt-2">
             <DialogClose className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-              Cancel
+              {tr("Cancel", "Hủy")}
             </DialogClose>
             <Button
               onClick={handleSubmit}
-              pendingAnnouncement="Updating selected records"
+              pendingAnnouncement={tr(
+                "Updating selected records",
+                "Đang cập nhật các bản ghi đã chọn",
+              )}
               className="inline-flex h-9 items-center rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 data-pending:opacity-60"
             >
-              Update {targetCount} {config.singular}
-              {targetCount === 1 ? "" : "s"}
+              {tr(
+                `Update ${targetCount} ${config.singular}${
+                  targetCount === 1 ? "" : "s"
+                }`,
+                `Cập nhật ${targetCount} ${config.singular.toLowerCase()}`,
+              )}
             </Button>
           </div>
         </div>

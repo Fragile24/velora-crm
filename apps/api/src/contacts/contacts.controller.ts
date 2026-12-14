@@ -12,6 +12,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { RequirePlanFeature } from '../billing/require-plan-feature.decorator.js';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
 import { ContactsService } from './contacts.service.js';
@@ -38,6 +39,7 @@ export class ContactsController {
 
   @Patch('mass-update')
   @RequirePermissions(PERMISSIONS.CONTACTS_BULK)
+  @RequirePlanFeature('bulkActions')
   massUpdate(@Body() body: MassUpdateContactsDto) {
     return this.contactsService.massUpdate(body);
   }
@@ -45,6 +47,7 @@ export class ContactsController {
   @Post('mass-delete')
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.CONTACTS_DELETE, PERMISSIONS.CONTACTS_BULK)
+  @RequirePlanFeature('bulkActions')
   massDelete(@Body() body: MassDeleteContactsDto) {
     return this.contactsService.massDelete(body);
   }
@@ -52,6 +55,7 @@ export class ContactsController {
   @Post('mass-email')
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.CONTACTS_BULK)
+  @RequirePlanFeature('massEmail')
   massEmail(@Body() body: MassEmailContactsDto) {
     return this.contactsService.massEmail(body);
   }
@@ -60,6 +64,7 @@ export class ContactsController {
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   @RequirePermissions(PERMISSIONS.CONTACTS_EXPORT)
+  @RequirePlanFeature('dataExport')
   async exportContacts(
     @Body() body: ExportContactsDto,
     @Res({ passthrough: true }) res: Response,

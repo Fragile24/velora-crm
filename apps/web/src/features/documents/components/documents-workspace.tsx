@@ -26,7 +26,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import type { SortOrder } from "@/components/crm/data-table";
 import { PaginationBar } from "@/components/crm/pagination-bar";
-import { invalidateApiCache } from "@/lib/api-client";
+import { invalidateApiCache, peekApiCache } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
@@ -34,7 +34,7 @@ import {
   downloadDocument,
   listDocuments,
 } from "../documents.api";
-import { DOCUMENT_ENTITY_OPTIONS } from "../documents.constants";
+import { getDocumentEntityOptions } from "../documents.constants";
 import type {
   DocumentEntityType,
   DocumentQueryState,
@@ -42,16 +42,22 @@ import type {
 } from "../documents.types";
 import { DocumentsTable } from "./documents-table";
 
-const TYPE_OPTIONS = [
-  { value: "__all__", label: "All record types" },
-  ...DOCUMENT_ENTITY_OPTIONS,
-];
-
 export function DocumentsWorkspace() {
   const { tenantSlug, can } = useTenant();
-  const { t } = useI18n();
+  const { t, tr, locale } = useI18n();
   const canRead = can("documents:read");
   const canDelete = can("documents:delete");
+
+  const typeOptions = useMemo(
+    () => [
+      {
+        value: "__all__",
+        label: tr("All record types", "Tất cả loại bản ghi"),
+      },
+      ...getDocumentEntityOptions(locale),
+    ],
+    [locale, tr],
+  );
 
   const [search, setSearch] = useState("");
   const [entityType, setEntityType] = useState<DocumentEntityType | "">("");
@@ -60,9 +66,20 @@ export function DocumentsWorkspace() {
   const [sortBy, setSortBy] = useState("createdAt");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
 
-  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const initialCached = useMemo(
+    () =>
+      peekApiCache<{ items: DocumentRecord[]; meta: { total: number } }>(
+        "/api/documents?page=1&pageSize=25&sortBy=createdAt&sortOrder=desc",
+        tenantSlug,
+      ),
+    [tenantSlug],
+  );
+
+  const [documents, setDocuments] = useState<DocumentRecord[]>(
+    () => initialCached?.items ?? [],
+  );
+  const [total, setTotal] = useState(() => initialCached?.meta.total ?? 0);
+  const [loading, setLoading] = useState(() => !initialCached);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<DocumentRecord | null>(null);
@@ -86,10 +103,10 @@ export function DocumentsWorkspace() {
 
     let active = true;
     const controller = new AbortController();
-    // Debounce typing only; pagination and filter clicks fetch immediately.
     const searchChanged = lastSearchRef.current !== search;
     lastSearchRef.current = search;
-    const timer = window.setTimeout(() => {
+
+    const run = () => {
       listDocuments(queryState, tenantSlug, controller.signal)
         .then((response) => {
           if (!active) return;
@@ -101,18 +118,29 @@ export function DocumentsWorkspace() {
         .catch((error) => {
           if (!active || controller.signal.aborted) return;
           setFetchError(
-            error instanceof Error ? error.message : "Failed to load documents",
+            error instanceof Error
+              ? error.message
+              : tr("Failed to load documents", "Không thể tải tài liệu"),
           );
           setLoading(false);
         });
-    }, searchChanged ? 150 : 0);
+    };
 
+    if (!searchChanged) {
+      run();
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }
+
+    const timer = window.setTimeout(run, 150);
     return () => {
       active = false;
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [canRead, queryState, refreshTick, search, tenantSlug]);
+  }, [canRead, queryState, refreshTick, search, tenantSlug, tr]);
 
   const handleSortChange = (nextSortBy: string) => {
     if (nextSortBy === sortBy) {
@@ -129,7 +157,9 @@ export function DocumentsWorkspace() {
       await downloadDocument(document, tenantSlug);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to download document",
+        error instanceof Error
+          ? error.message
+          : tr("Failed to download document", "Không thể tải tài liệu xuống"),
       );
     }
   };
@@ -138,7 +168,7 @@ export function DocumentsWorkspace() {
     if (!deleteTarget) return;
     await deleteDocument(deleteTarget.id, tenantSlug);
     setDeleteTarget(null);
-    toast.success("Document deleted");
+    toast.success(tr("Document deleted", "Đã xóa tài liệu"));
     setRefreshTick((tick) => tick + 1);
   };
 
@@ -147,7 +177,7 @@ export function DocumentsWorkspace() {
       <div className="flex w-full flex-1 flex-col gap-4 px-4 py-5 sm:px-6 lg:px-7">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-            Documents
+            {tr("Documents", "Tài liệu")}
           </h1>
           <p className="text-sm text-slate-500">{t("common.noPermission")}</p>
         </div>
@@ -160,11 +190,13 @@ export function DocumentsWorkspace() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-            Documents
+            {tr("Documents", "Tài liệu")}
           </h1>
           <p className="text-sm text-slate-500">
-            Files attached to leads, contacts, accounts, deals, campaigns, and
-            activities.
+            {tr(
+              "Files attached to leads, contacts, accounts, deals, campaigns, and activities.",
+              "Tệp đính kèm trong khách hàng tiềm năng, liên hệ, tổ chức, cơ hội, chiến dịch và hoạt động.",
+            )}
           </p>
         </div>
 
@@ -174,7 +206,7 @@ export function DocumentsWorkspace() {
             invalidateApiCache();
             setRefreshTick((tick) => tick + 1);
           }}
-          aria-label="Refresh documents"
+          aria-label={tr("Refresh documents", "Làm mới tài liệu")}
           className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
         >
           <RefreshCwIcon className="h-4 w-4" aria-hidden="true" />
@@ -194,14 +226,17 @@ export function DocumentsWorkspace() {
               setSearch(value);
               setPage(1);
             }}
-            placeholder="Search documents by name…"
+            placeholder={tr(
+              "Search documents by name…",
+              "Tìm tài liệu theo tên…",
+            )}
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
             className="h-8 w-full border-0 bg-transparent px-2 text-sm text-slate-900 outline-none placeholder:text-slate-400"
           />
           <InputClear
-            aria-label="Clear search"
+            aria-label={tr("Clear search", "Xóa tìm kiếm")}
             className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:text-slate-700"
           >
             <XIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -209,7 +244,7 @@ export function DocumentsWorkspace() {
         </InputGroup>
 
         <Select
-          items={TYPE_OPTIONS}
+          items={typeOptions}
           value={entityType || "__all__"}
           onValueChange={(next) => {
             setEntityType(
@@ -219,7 +254,10 @@ export function DocumentsWorkspace() {
           }}
         >
           <SelectTrigger
-            aria-label="Filter documents by record type"
+            aria-label={tr(
+              "Filter documents by record type",
+              "Lọc tài liệu theo loại bản ghi",
+            )}
             className="inline-flex h-9 items-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <SelectValue />
@@ -229,7 +267,7 @@ export function DocumentsWorkspace() {
             />
           </SelectTrigger>
           <SelectContent className="min-w-52 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-            {TYPE_OPTIONS.map((option) => (
+            {typeOptions.map((option) => (
               <SelectItem
                 key={option.value}
                 value={option.value}
@@ -274,7 +312,7 @@ export function DocumentsWorkspace() {
           setPageSize(next);
           setPage(1);
         }}
-        entityLabel="documents"
+        entityLabel={tr("documents", "tài liệu")}
       />
 
       <ConfirmDeleteDialog
@@ -282,9 +320,18 @@ export function DocumentsWorkspace() {
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-        title={deleteTarget ? `Delete ${deleteTarget.name}?` : "Delete document?"}
-        description="This permanently removes the file from the workspace."
-        confirmLabel="Delete Document"
+        title={
+          deleteTarget
+            ? locale === "vi"
+              ? `Xóa ${deleteTarget.name}?`
+              : `Delete ${deleteTarget.name}?`
+            : tr("Delete document?", "Xóa tài liệu?")
+        }
+        description={tr(
+          "This permanently removes the file from the workspace.",
+          "Thao tác này sẽ xóa vĩnh viễn tệp khỏi không gian làm việc.",
+        )}
+        confirmLabel={tr("Delete Document", "Xóa tài liệu")}
         onConfirm={handleDelete}
       />
     </div>

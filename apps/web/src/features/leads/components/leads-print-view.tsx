@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   formatCurrency,
@@ -18,6 +19,7 @@ import type { LeadRecord, PaginatedLeadsResponse } from "../leads.types";
 export function LeadsPrintView() {
   const searchParams = useSearchParams();
   const { tenantSlug, activeTenant } = useTenant();
+  const { tr, locale } = useI18n();
   const [leads, setLeads] = useState<LeadRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,13 +56,15 @@ export function LeadsPrintView() {
       .catch((err) => {
         if (controller.signal.aborted) return;
         setError(
-          err instanceof Error ? err.message : "Unable to load printable leads",
+          err instanceof Error
+            ? err.message
+            : tr("Unable to load printable leads", "Không thể tải danh sách để in"),
         );
         setLoading(false);
       });
 
     return () => controller.abort();
-  }, [idsParam, queryString, tenantSlug]);
+  }, [idsParam, queryString, tenantSlug, tr]);
 
   return (
     <div className="mx-auto w-full max-w-6xl bg-white p-6 sm:p-8">
@@ -70,7 +74,7 @@ export function LeadsPrintView() {
           className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
         >
           <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
-          <span>Back to Leads</span>
+          <span>{tr("Back to Leads", "Quay lại danh sách")}</span>
         </Button>
 
         <Button
@@ -78,22 +82,27 @@ export function LeadsPrintView() {
           className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800"
         >
           <PrinterIcon className="h-4 w-4" aria-hidden="true" />
-          <span>Print / Save as PDF</span>
+          <span>{tr("Print / Save as PDF", "In / Lưu PDF")}</span>
         </Button>
       </div>
 
       <header className="mb-6 flex flex-wrap items-end justify-between gap-2 border-b border-slate-300 pb-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            Velora CRM — Leads Print View
+            {tr(
+              "Velora CRM — Leads Print View",
+              "Velora CRM — Bản in khách hàng tiềm năng",
+            )}
           </h1>
           <p className="text-xs text-slate-600">
-            Workspace: {activeTenant?.name ?? tenantSlug} · {leads.length}{" "}
-            lead(s)
+            {tr("Workspace", "Không gian làm việc")}:{" "}
+            {activeTenant?.name ?? tenantSlug} · {leads.length}{" "}
+            {tr("lead(s)", "khách hàng tiềm năng")}
           </p>
         </div>
         <p className="text-xs text-slate-500">
-          Generated {new Date().toLocaleString()}
+          {tr("Generated", "Tạo lúc")}{" "}
+          {new Date().toLocaleString(locale === "vi" ? "vi-VN" : "en-US")}
         </p>
       </header>
 
@@ -102,22 +111,26 @@ export function LeadsPrintView() {
           {error}
         </p>
       ) : loading ? (
-        <p className="text-sm text-slate-500">Loading leads for print…</p>
+        <p className="text-sm text-slate-500">
+          {tr("Loading leads for print…", "Đang tải danh sách để in…")}
+        </p>
       ) : (
         <table className="print-table w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-slate-300 bg-slate-100 text-slate-700">
-              <th className="p-2 font-semibold">Lead Name</th>
-              <th className="p-2 font-semibold">Company</th>
-              <th className="p-2 font-semibold">Title</th>
+              <th className="p-2 font-semibold">{tr("Lead Name", "Tên")}</th>
+              <th className="p-2 font-semibold">{tr("Company", "Công ty")}</th>
+              <th className="p-2 font-semibold">{tr("Title", "Chức danh")}</th>
               <th className="p-2 font-semibold">Email</th>
-              <th className="p-2 font-semibold">Phone</th>
-              <th className="p-2 font-semibold">Status</th>
-              <th className="p-2 font-semibold">Source</th>
-              <th className="p-2 font-semibold">Rating</th>
-              <th className="p-2 text-right font-semibold">Annual Revenue</th>
-              <th className="p-2 font-semibold">Location</th>
-              <th className="p-2 font-semibold">Owner</th>
+              <th className="p-2 font-semibold">{tr("Phone", "Điện thoại")}</th>
+              <th className="p-2 font-semibold">{tr("Status", "Trạng thái")}</th>
+              <th className="p-2 font-semibold">{tr("Source", "Nguồn")}</th>
+              <th className="p-2 font-semibold">{tr("Rating", "Xếp hạng")}</th>
+              <th className="p-2 text-right font-semibold">
+                {tr("Annual Revenue", "Doanh thu năm")}
+              </th>
+              <th className="p-2 font-semibold">{tr("Location", "Địa điểm")}</th>
+              <th className="p-2 font-semibold">{tr("Owner", "Người phụ trách")}</th>
             </tr>
           </thead>
           <tbody>
@@ -130,9 +143,9 @@ export function LeadsPrintView() {
                 <td className="p-2">{lead.title ?? "—"}</td>
                 <td className="p-2">{lead.email ?? "—"}</td>
                 <td className="p-2">{lead.phone ?? lead.mobile ?? "—"}</td>
-                <td className="p-2">{getStatusLabel(lead.leadStatus)}</td>
-                <td className="p-2">{getSourceLabel(lead.leadSource)}</td>
-                <td className="p-2">{getRatingLabel(lead.rating)}</td>
+                <td className="p-2">{getStatusLabel(lead.leadStatus, locale)}</td>
+                <td className="p-2">{getSourceLabel(lead.leadSource, locale)}</td>
+                <td className="p-2">{getRatingLabel(lead.rating, locale)}</td>
                 <td className="p-2 text-right font-mono">
                   {formatCurrency(lead.annualRevenue)}
                 </td>
@@ -141,7 +154,7 @@ export function LeadsPrintView() {
                     .filter(Boolean)
                     .join(", ") || "—"}
                 </td>
-                <td className="p-2">{lead.owner?.name ?? "Unassigned"}</td>
+                <td className="p-2">{lead.owner?.name ?? tr("Unassigned", "Chưa phân công")}</td>
               </tr>
             ))}
           </tbody>

@@ -14,28 +14,50 @@ import {
   PhoneCallIcon,
   ShieldCheckIcon,
   UsersRoundIcon,
+  WrenchIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useCallback } from "react";
+import { prefetchApi } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TranslationKey } from "@/lib/i18n/messages";
+import { useTenant } from "@/lib/tenant-context";
+
+const DEFAULT_LIST_QUERY = "page=1&pageSize=25&sortBy=createdAt&sortOrder=desc";
+
+const ROUTE_PREFETCH_PATHS: Record<string, readonly string[]> = {
+  "/": ["/api/analytics/home"],
+  "/analytics": ["/api/analytics/dashboards", "/api/analytics/catalog"],
+  "/documents": [`/api/documents?${DEFAULT_LIST_QUERY}`],
+  "/leads": [`/api/leads?${DEFAULT_LIST_QUERY}`],
+  "/contacts": [`/api/contacts?${DEFAULT_LIST_QUERY}`],
+  "/accounts": [`/api/accounts?${DEFAULT_LIST_QUERY}`],
+  "/deals": [`/api/deals?${DEFAULT_LIST_QUERY}`],
+  "/tasks": [`/api/tasks?${DEFAULT_LIST_QUERY}`],
+  "/meetings": [`/api/meetings?${DEFAULT_LIST_QUERY}`],
+  "/calls": [`/api/calls?${DEFAULT_LIST_QUERY}`],
+  "/campaigns": [`/api/campaigns?${DEFAULT_LIST_QUERY}`],
+  "/organization": ["/api/organization/settings", "/api/organization/roles"],
+};
 
 export interface NavItemDef {
   href: string;
   labelKey: TranslationKey;
   icon: typeof LayoutDashboardIcon;
+  platformAdminOnly?: boolean;
 }
 
 export interface NavGroupDef {
   id: string;
-  label: string;
+  labelKey: TranslationKey;
   items: readonly NavItemDef[];
 }
 
 export const SIDEBAR_NAV_GROUPS: readonly NavGroupDef[] = [
   {
     id: "workspace",
-    label: "Workspace",
+    labelKey: "nav.group.workspace",
     items: [
       { href: "/", labelKey: "nav.overview", icon: LayoutDashboardIcon },
       { href: "/analytics", labelKey: "nav.analytics", icon: BarChart3Icon },
@@ -44,7 +66,7 @@ export const SIDEBAR_NAV_GROUPS: readonly NavGroupDef[] = [
   },
   {
     id: "sales",
-    label: "Sales",
+    labelKey: "nav.group.sales",
     items: [
       { href: "/leads", labelKey: "nav.leads", icon: UsersRoundIcon },
       { href: "/contacts", labelKey: "nav.contacts", icon: ContactIcon },
@@ -54,7 +76,7 @@ export const SIDEBAR_NAV_GROUPS: readonly NavGroupDef[] = [
   },
   {
     id: "engagement",
-    label: "Activities & Marketing",
+    labelKey: "nav.group.engagement",
     items: [
       { href: "/tasks", labelKey: "nav.tasks", icon: ListTodoIcon },
       { href: "/meetings", labelKey: "nav.meetings", icon: CalendarDaysIcon },
@@ -64,12 +86,18 @@ export const SIDEBAR_NAV_GROUPS: readonly NavGroupDef[] = [
   },
   {
     id: "admin",
-    label: "Administration",
+    labelKey: "nav.group.admin",
     items: [
       {
         href: "/organization",
         labelKey: "nav.organization",
         icon: ShieldCheckIcon,
+      },
+      {
+        href: "/platform-admin",
+        labelKey: "nav.platformAdmin",
+        icon: WrenchIcon,
+        platformAdminOnly: true,
       },
     ],
   },
@@ -101,18 +129,32 @@ export function SidebarNavList({
   onNavigate,
 }: SidebarNavListProps) {
   const pathname = usePathname();
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
+  const { tenantSlug, hasFeature, sessionUser } = useTenant();
+  const isPlatformAdmin = Boolean(sessionUser?.isPlatformAdmin);
+
+  const warmRoute = useCallback(
+    (href: string) => {
+      if (href === "/campaigns" && !hasFeature("campaigns")) return;
+      const paths = ROUTE_PREFETCH_PATHS[href];
+      if (!paths) return;
+      for (const path of paths) {
+        prefetchApi(path, tenantSlug);
+      }
+    },
+    [hasFeature, tenantSlug],
+  );
 
   return (
     <nav
-      aria-label="CRM Modules"
+      aria-label={tr("CRM Modules", "Các phân hệ CRM")}
       className="flex flex-1 flex-col gap-5 overflow-y-auto px-2.5 py-3"
     >
       {SIDEBAR_NAV_GROUPS.map((group) => (
         <div key={group.id} className="space-y-1">
           {!collapsed ? (
             <p className="px-2.5 pb-1 text-xs font-medium text-[var(--text-muted)]">
-              {group.label}
+              {t(group.labelKey)}
             </p>
           ) : (
             <div
@@ -122,7 +164,9 @@ export function SidebarNavList({
           )}
 
           <ul className="space-y-0.5">
-            {group.items.map((item) => {
+            {group.items
+              .filter((item) => !item.platformAdminOnly || isPlatformAdmin)
+              .map((item) => {
               const Icon = item.icon;
               const label = t(item.labelKey);
               const isActive =
@@ -140,6 +184,8 @@ export function SidebarNavList({
                             href={item.href}
                             aria-label={label}
                             aria-current={isActive ? "page" : undefined}
+                            onPointerEnter={() => warmRoute(item.href)}
+                            onFocus={() => warmRoute(item.href)}
                             onClick={onNavigate}
                             className="crm-nav-item justify-center px-0 py-2.5"
                           />
@@ -164,6 +210,8 @@ export function SidebarNavList({
                   <Link
                     href={item.href}
                     aria-current={isActive ? "page" : undefined}
+                    onPointerEnter={() => warmRoute(item.href)}
+                    onFocus={() => warmRoute(item.href)}
                     onClick={onNavigate}
                     className="crm-nav-item"
                   >

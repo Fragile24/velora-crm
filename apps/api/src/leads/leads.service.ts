@@ -2,7 +2,9 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import {
   buildPaginatedResponse,
   type PaginatedResponse,
@@ -48,7 +50,10 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 @Injectable()
 export class LeadsService {
-  constructor(private readonly leadsRepository: LeadsRepository) {}
+  constructor(
+    private readonly leadsRepository: LeadsRepository,
+    @Optional() private readonly entitlements?: PlanEntitlementsService,
+  ) {}
 
   async findAll(
     rawQuery: Record<string, string | string[] | undefined>,
@@ -74,7 +79,14 @@ export class LeadsService {
 
   async create(input: CreateLeadDto): Promise<LeadResponseDto> {
     const normalized = this.normalizeLeadPayload(input, true);
-    const lead = await this.leadsRepository.create(normalized as CreateLeadDto);
+    const run = async () => {
+      await this.entitlements?.assertRecordCapacity(1);
+      return this.leadsRepository.create(normalized as CreateLeadDto);
+    };
+    const lead =
+      typeof this.entitlements?.runWithQuotaLock === 'function'
+        ? await this.entitlements.runWithQuotaLock('records', run)
+        : await run();
     return toLeadResponse(lead);
   }
 

@@ -16,12 +16,14 @@ import {
 } from "@ui-sdk/react/dialog";
 import { toast } from "@ui-sdk/react/toast";
 import { CheckIcon, DownloadIcon, MinusIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { SortOrder } from "@/components/crm/data-table";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { exportCampaigns, serializeCampaignFilters } from "../campaigns.api";
 import {
   CORE_EXPORT_COLUMN_KEYS,
   EXPORT_COLUMNS,
+  getCampaignExportColumns,
 } from "../campaigns.constants";
 import type { CampaignFilters } from "../campaigns.types";
 
@@ -52,6 +54,7 @@ export function ExportCampaignsDialog({
   sortOrder,
   tenantSlug,
 }: ExportCampaignsDialogProps) {
+  const { tr, locale } = useI18n();
   const hasSelection = selectedIds.length > 0 || selectAllMatching;
   const [scope, setScope] = useState<ExportScope>(
     hasSelection ? "selected" : "filtered",
@@ -60,13 +63,23 @@ export function ExportCampaignsDialog({
   const [columns, setColumns] = useState<string[]>(CORE_EXPORT_COLUMN_KEYS);
   const [error, setError] = useState<string | null>(null);
 
+  const exportColumns = useMemo(
+    () => getCampaignExportColumns(locale),
+    [locale],
+  );
+
   const effectiveScope: ExportScope =
     scope === "selected" && !hasSelection ? "filtered" : scope;
 
   const handleExport = async () => {
     setError(null);
     if (columns.length === 0) {
-      setError("Select at least one column to export.");
+      setError(
+        tr(
+          "Select at least one column to export.",
+          "Chọn ít nhất một cột để xuất dữ liệu.",
+        ),
+      );
       return;
     }
 
@@ -85,12 +98,16 @@ export function ExportCampaignsDialog({
         { ...target, format, columns, sortBy, sortOrder },
         tenantSlug,
       );
-      toast.success("Campaigns exported", {
-        description: `Downloaded ${filename}`,
+      toast.success(tr("Campaigns exported", "Đã xuất danh sách chiến dịch"), {
+        description: tr(`Downloaded ${filename}`, `Đã tải xuống ${filename}`),
       });
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Export failed");
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr("Export failed", "Xuất dữ liệu thất bại"),
+      );
     }
   };
 
@@ -105,14 +122,17 @@ export function ExportCampaignsDialog({
                 className="h-4 w-4 text-blue-700"
                 aria-hidden="true"
               />
-              Export Campaigns
+              {tr("Export Campaigns", "Xuất chiến dịch")}
             </DialogTitle>
             <DialogDescription className="text-sm text-slate-600">
-              Choose export scope, file format, and columns to include.
+              {tr(
+                "Choose export scope, file format, and columns to include.",
+                "Chọn phạm vi xuất, định dạng tệp và các cột cần đưa vào.",
+              )}
             </DialogDescription>
           </div>
           <DialogClose
-            aria-label="Close export modal"
+            aria-label={tr("Close export modal", "Đóng hộp thoại xuất dữ liệu")}
             className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100"
           >
             <XIcon className="h-4 w-4" aria-hidden="true" />
@@ -122,23 +142,32 @@ export function ExportCampaignsDialog({
         <div className="mt-5 flex-1 space-y-5 overflow-y-auto pr-1">
           <fieldset className="space-y-2">
             <legend className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Scope
+              {tr("Scope", "Phạm vi")}
             </legend>
             <div className="grid gap-2 sm:grid-cols-3">
               {[
                 {
                   value: "selected" as const,
-                  label: `Selected (${selectAllMatching ? totalMatching : selectedIds.length})`,
+                  label: tr(
+                    `Selected (${selectAllMatching ? totalMatching : selectedIds.length})`,
+                    `Đã chọn (${selectAllMatching ? totalMatching : selectedIds.length})`,
+                  ),
                   disabled: !hasSelection,
                 },
                 {
                   value: "filtered" as const,
-                  label: `Filtered view (${totalMatching})`,
+                  label: tr(
+                    `Filtered view (${totalMatching})`,
+                    `Theo bộ lọc (${totalMatching})`,
+                  ),
                   disabled: false,
                 },
                 {
                   value: "all" as const,
-                  label: "All workspace campaigns",
+                  label: tr(
+                    "All workspace campaigns",
+                    "Tất cả chiến dịch trong không gian làm việc",
+                  ),
                   disabled: false,
                 },
               ].map((item) => (
@@ -169,7 +198,7 @@ export function ExportCampaignsDialog({
 
           <fieldset className="space-y-2">
             <legend className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              File Format
+              {tr("File Format", "Định dạng tệp")}
             </legend>
             <div className="flex gap-3">
               {(["csv", "json"] as const).map((fmt) => (
@@ -198,7 +227,8 @@ export function ExportCampaignsDialog({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Columns ({columns.length} / {EXPORT_COLUMNS.length})
+                {tr("Columns", "Cột")} ({columns.length} /{" "}
+                {exportColumns.length})
               </span>
               <div className="flex items-center gap-2 text-xs">
                 <button
@@ -206,7 +236,7 @@ export function ExportCampaignsDialog({
                   onClick={() => setColumns(CORE_EXPORT_COLUMN_KEYS)}
                   className="font-medium text-blue-700 hover:underline"
                 >
-                  Core Fields
+                  {tr("Core Fields", "Trường chính")}
                 </button>
                 <span className="text-slate-300">|</span>
                 <button
@@ -214,13 +244,13 @@ export function ExportCampaignsDialog({
                   onClick={() => setColumns([...ALL_COLUMN_KEYS])}
                   className="font-medium text-blue-700 hover:underline"
                 >
-                  All Fields
+                  {tr("All Fields", "Tất cả trường")}
                 </button>
               </div>
             </div>
 
             <CheckboxGroup
-              aria-label="Export columns"
+              aria-label={tr("Export columns", "Cột xuất dữ liệu")}
               value={columns}
               onValueChange={setColumns}
               allValues={[...ALL_COLUMN_KEYS]}
@@ -240,11 +270,11 @@ export function ExportCampaignsDialog({
                     }
                   </CheckboxIndicator>
                 </Checkbox>
-                Select all columns
+                {tr("Select all columns", "Chọn tất cả cột")}
               </label>
 
               <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
-                {EXPORT_COLUMNS.map((column) => (
+                {exportColumns.map((column) => (
                   <label
                     key={column.key}
                     className="flex cursor-pointer items-center gap-2 text-xs text-slate-700"
@@ -273,15 +303,20 @@ export function ExportCampaignsDialog({
 
         <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4">
           <DialogClose className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-            Cancel
+            {tr("Cancel", "Hủy")}
           </DialogClose>
           <Button
             onClick={handleExport}
-            pendingAnnouncement="Exporting campaigns"
+            pendingAnnouncement={tr(
+              "Exporting campaigns",
+              "Đang xuất danh sách chiến dịch",
+            )}
             className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 data-pending:opacity-60"
           >
             <DownloadIcon className="h-4 w-4" aria-hidden="true" />
-            <span>Download {format.toUpperCase()}</span>
+            <span>
+              {tr("Download", "Tải xuống")} {format.toUpperCase()}
+            </span>
           </Button>
         </div>
       </DialogContent>

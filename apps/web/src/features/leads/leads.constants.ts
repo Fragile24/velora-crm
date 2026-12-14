@@ -1,3 +1,4 @@
+import type { LocaleCode } from "@/lib/i18n/locales";
 import type {
   LeadFilters,
   LeadFormValues,
@@ -198,21 +199,192 @@ export function leadToFormValues(lead: LeadRecord): LeadFormValues {
   };
 }
 
-export function getStatusLabel(status: LeadStatus): string {
+export const LEAD_STATUS_LABELS_VI: Record<LeadStatus, string> = {
+  NEW: "Mới",
+  ATTEMPTED_TO_CONTACT: "Đã thử liên hệ",
+  CONTACT_IN_FUTURE: "Liên hệ sau",
+  CONTACTED: "Đã liên hệ",
+  PRE_QUALIFIED: "Đủ điều kiện sơ bộ",
+  NOT_CONTACTED: "Chưa liên hệ",
+  NOT_QUALIFIED: "Không đủ điều kiện",
+  LOST_LEAD: "Đã mất",
+  JUNK_LEAD: "Không hợp lệ",
+};
+
+export const LEAD_SOURCE_LABELS_VI: Record<LeadSource, string> = {
+  WEBSITE: "Website",
+  ADVERTISEMENT: "Quảng cáo",
+  COLD_CALL: "Gọi điện tiếp cận",
+  EMPLOYEE_REFERRAL: "Nhân viên giới thiệu",
+  EXTERNAL_REFERRAL: "Giới thiệu từ bên ngoài",
+  ONLINE_STORE: "Cửa hàng trực tuyến",
+  PARTNER: "Đối tác",
+  PUBLIC_RELATIONS: "Quan hệ công chúng",
+  SALES_EMAIL_ALIAS: "Email bán hàng",
+  SEMINAR_PARTNER: "Hội thảo đối tác",
+  INTERNAL_SEMINAR: "Hội thảo nội bộ",
+  TRADE_SHOW: "Triển lãm thương mại",
+  WEB_DOWNLOAD: "Tải từ web",
+  WEB_RESEARCH: "Nghiên cứu trên web",
+  CHAT: "Trò chuyện trực tuyến",
+  OTHER: "Khác",
+};
+
+export const LEAD_RATING_LABELS_VI: Record<LeadRating, string> = {
+  HOT: "Nóng",
+  WARM: "Ấm",
+  COLD: "Lạnh",
+  ACTIVE: "Đang hoạt động",
+  ACQUIRED: "Đã thu hút",
+  MARKET_FAILED: "Thị trường không phù hợp",
+  PROJECT_CANCELLED: "Dự án bị hủy",
+  SHUT_DOWN: "Đã ngừng hoạt động",
+};
+
+export const INDUSTRY_LABELS_VI: Record<string, string> = {
+  SaaS: "SaaS",
+  Technology: "Công nghệ",
+  Finance: "Tài chính",
+  Healthcare: "Y tế",
+  Manufacturing: "Sản xuất",
+  Retail: "Bán lẻ",
+  Logistics: "Hậu cần",
+  Energy: "Năng lượng",
+  Consulting: "Tư vấn",
+  Education: "Giáo dục",
+  Telecommunications: "Viễn thông",
+  "Real Estate": "Bất động sản",
+  Media: "Truyền thông",
+  Hospitality: "Khách sạn & Du lịch",
+  Transportation: "Vận tải",
+  Agriculture: "Nông nghiệp",
+  Other: "Khác",
+};
+
+export const EXPORT_COLUMN_LABELS_VI: Record<
+  (typeof EXPORT_COLUMNS)[number]["key"],
+  string
+> = {
+  ownerName: "Người phụ trách",
+  firstName: "Tên",
+  lastName: "Họ",
+  company: "Công ty",
+  title: "Chức danh",
+  email: "Email",
+  secondaryEmail: "Email phụ",
+  phone: "Điện thoại",
+  mobile: "Di động",
+  fax: "Fax",
+  website: "Website",
+  leadSource: "Nguồn khách hàng",
+  leadStatus: "Trạng thái",
+  industry: "Ngành nghề",
+  noOfEmployees: "Số nhân viên",
+  annualRevenue: "Doanh thu hằng năm",
+  rating: "Đánh giá",
+  emailOptOut: "Từ chối nhận email",
+  skypeId: "Skype ID",
+  twitter: "Twitter",
+  country: "Quốc gia / Khu vực",
+  building: "Căn hộ / Số nhà / Tòa nhà",
+  street: "Địa chỉ đường phố",
+  city: "Thành phố",
+  state: "Tỉnh / Bang",
+  zipCode: "Mã bưu chính",
+  coordinates: "Tọa độ",
+  description: "Mô tả",
+  createdAt: "Ngày tạo",
+};
+
+export function getLocalizedLeadStatusOptions(
+  locale: LocaleCode,
+): { value: LeadStatus; label: string }[] {
+  if (locale !== "vi") return LEAD_STATUS_OPTIONS;
+  return LEAD_STATUS_OPTIONS.map((item) => ({
+    value: item.value,
+    label: LEAD_STATUS_LABELS_VI[item.value] ?? item.label,
+  }));
+}
+
+export function getLocalizedLeadSourceOptions(
+  locale: LocaleCode,
+): { value: LeadSource; label: string }[] {
+  if (locale !== "vi") return LEAD_SOURCE_OPTIONS;
+  return LEAD_SOURCE_OPTIONS.map((item) => ({
+    value: item.value,
+    label: LEAD_SOURCE_LABELS_VI[item.value] ?? item.label,
+  }));
+}
+
+export function getLocalizedLeadRatingOptions(
+  locale: LocaleCode,
+): { value: LeadRating; label: string }[] {
+  if (locale !== "vi") return LEAD_RATING_OPTIONS;
+  return LEAD_RATING_OPTIONS.map((item) => ({
+    value: item.value,
+    label: LEAD_RATING_LABELS_VI[item.value] ?? item.label,
+  }));
+}
+
+export function getLocalizedIndustryOptions(
+  locale: LocaleCode,
+): { value: string; label: string }[] {
+  return INDUSTRY_OPTIONS.map((industry) => ({
+    value: industry,
+    label:
+      locale === "vi" ? (INDUSTRY_LABELS_VI[industry] ?? industry) : industry,
+  }));
+}
+
+export function getLocalizedExportColumns(locale: LocaleCode) {
+  return EXPORT_COLUMNS.map((col) => ({
+    key: col.key,
+    label:
+      locale === "vi" ? (EXPORT_COLUMN_LABELS_VI[col.key] ?? col.label) : col.label,
+  }));
+}
+
+export function getIndustryLabel(
+  industry: string | null,
+  locale: LocaleCode = "en",
+): string {
+  if (!industry) return "—";
+  return locale === "vi" ? (INDUSTRY_LABELS_VI[industry] ?? industry) : industry;
+}
+
+export function getStatusLabel(
+  status: LeadStatus,
+  locale: LocaleCode = "en",
+): string {
+  if (locale === "vi") {
+    return LEAD_STATUS_LABELS_VI[status] ?? status;
+  }
   return (
     LEAD_STATUS_OPTIONS.find((item) => item.value === status)?.label ?? status
   );
 }
 
-export function getSourceLabel(source: LeadSource | null): string {
+export function getSourceLabel(
+  source: LeadSource | null,
+  locale: LocaleCode = "en",
+): string {
   if (!source) return "—";
+  if (locale === "vi") {
+    return LEAD_SOURCE_LABELS_VI[source] ?? source;
+  }
   return (
     LEAD_SOURCE_OPTIONS.find((item) => item.value === source)?.label ?? source
   );
 }
 
-export function getRatingLabel(rating: LeadRating | null): string {
+export function getRatingLabel(
+  rating: LeadRating | null,
+  locale: LocaleCode = "en",
+): string {
   if (!rating) return "—";
+  if (locale === "vi") {
+    return LEAD_RATING_LABELS_VI[rating] ?? rating;
+  }
   return (
     LEAD_RATING_OPTIONS.find((item) => item.value === rating)?.label ?? rating
   );

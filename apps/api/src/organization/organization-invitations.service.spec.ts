@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   GoneException,
 } from '@nestjs/common';
+import type { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import { OrganizationInvitationsService } from './organization-invitations.service.js';
 import type { OrganizationRepository } from './organization.repository.js';
@@ -148,5 +149,71 @@ describe('OrganizationInvitationsService', () => {
     await expect(
       service.acceptInvitation('tok_revoked', { name: 'Alex' }),
     ).rejects.toThrow(GoneException);
+  });
+
+  it('enforces member capacity when resending a revoked or expired invitation', async () => {
+    const assertMemberCapacity = vi
+      .fn()
+      .mockRejectedValue(new ForbiddenException('Seat limit reached'));
+    const entitlements = {
+      assertMemberCapacity,
+    } as unknown as PlanEntitlementsService;
+    const gatedService = new OrganizationInvitationsService(
+      repo as unknown as OrganizationRepository,
+      entitlements,
+    );
+
+    repo.findInvitationById.mockResolvedValue({
+      id: 'inv_revoked',
+      email: 'new@velora.io',
+      role: 'MEMBER',
+      status: 'REVOKED',
+      expiresAt: new Date(Date.now() + 60_000),
+      organizationRole: null,
+    });
+
+    await expect(
+      gatedService.resendInvitation('inv_revoked', OWNER_ACTOR),
+    ).rejects.toThrow(ForbiddenException);
+    expect(assertMemberCapacity).toHaveBeenCalledWith(1);
+  });
+
+  it('does not double-count capacity when resending an active pending invitation', async () => {
+    const assertMemberCapacity = vi.fn();
+    const entitlements = {
+      assertMemberCapacity,
+    } as unknown as PlanEntitlementsService;
+    const gatedService = new OrganizationInvitationsService(
+      repo as unknown as OrganizationRepository,
+      entitlements,
+    );
+
+    repo.findInvitationById.mockResolvedValue({
+      id: 'inv_pending',
+      email: 'pending@velora.io',
+      role: 'MEMBER',
+      status: 'PENDING',
+      expiresAt: new Date(Date.now() + 60_000),
+      organizationRole: null,
+    });
+    repo.updateInvitation.mockResolvedValue({
+      id: 'inv_pending',
+      email: 'pending@velora.io',
+      role: 'MEMBER',
+      organizationRoleId: null,
+      token: 'abc',
+      status: 'PENDING',
+      message: null,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      acceptedAt: null,
+      revokedAt: null,
+      createdAt: new Date(),
+      organizationRole: null,
+      invitedBy: null,
+      acceptedBy: null,
+    });
+
+    await gatedService.resendInvitation('inv_pending', OWNER_ACTOR);
+    expect(assertMemberCapacity).not.toHaveBeenCalled();
   });
 });

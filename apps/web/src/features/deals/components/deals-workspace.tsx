@@ -20,13 +20,21 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BulkActionBar } from "@/components/crm/bulk-action-bar";
+import {
+  BulkActionBar,
+  BulkActionButton,
+  BulkActionGroup,
+  BulkActionLink,
+  BulkActionSeparator,
+} from "@/components/crm/bulk-action-bar";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import type { SortOrder } from "@/components/crm/data-table";
 import { PaginationBar } from "@/components/crm/pagination-bar";
-import { invalidateApiCache } from "@/lib/api-client";
+import { invalidateApiCache, peekApiCache } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   buildDealSearchParams,
@@ -43,14 +51,23 @@ import type {
   DealFilters,
   DealQueryState,
   DealRecord,
+  PaginatedDealsResponse,
 } from "../deals.types";
 import { DealsFilterPanel } from "./deals-filter-panel";
 import { DealsTable } from "./deals-table";
-import { ExportDealsDialog } from "./export-deals-dialog";
-import { MassUpdateDialog } from "./mass-update-dialog";
+
+const ExportDealsDialog = dynamic(
+  () => import("./export-deals-dialog").then((m) => m.ExportDealsDialog),
+  { ssr: false },
+);
+const MassUpdateDialog = dynamic(
+  () => import("./mass-update-dialog").then((m) => m.MassUpdateDialog),
+  { ssr: false },
+);
 
 export function DealsWorkspace() {
   const { tenantSlug, members } = useTenant();
+  const { t, tr } = useI18n();
   const [showFilters, setShowFilters] = useState(true);
   const [filters, setFilters] = useState<DealFilters>(EMPTY_DEAL_FILTERS);
   const [page, setPage] = useState(1);
@@ -58,9 +75,26 @@ export function DealsWorkspace() {
   const [sortBy, setSortBy] = useState("createdAt");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
 
-  const [deals, setDeals] = useState<DealRecord[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const initialCached = useMemo(
+    () =>
+      peekApiCache<PaginatedDealsResponse>(
+        `/api/deals?${buildDealSearchParams({
+          filters: EMPTY_DEAL_FILTERS,
+          page: 1,
+          pageSize: 25,
+          sortBy: "createdAt",
+          sortOrder: "desc",
+        }).toString()}`,
+        tenantSlug,
+      ),
+    [tenantSlug],
+  );
+
+  const [deals, setDeals] = useState<DealRecord[]>(
+    () => initialCached?.items ?? [],
+  );
+  const [total, setTotal] = useState(() => initialCached?.meta.total ?? 0);
+  const [loading, setLoading] = useState(() => !initialCached);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [accountOptions, setAccountOptions] = useState<AccountOption[]>([]);
@@ -79,7 +113,7 @@ export function DealsWorkspace() {
   );
 
   const triggerRefresh = useCallback(() => {
-    invalidateApiCache();
+    invalidateApiCache(["/api/deals"]);
     setRefreshTick((tick) => tick + 1);
   }, []);
 
@@ -97,10 +131,10 @@ export function DealsWorkspace() {
 
   useEffect(() => {
     const controller = new AbortController();
-    // Debounce typing only; pagination, sorting, and filter clicks fetch now.
     const searchChanged = lastSearchRef.current !== filters.search;
     lastSearchRef.current = filters.search;
-    const timer = window.setTimeout(() => {
+
+    const run = () => {
       listDeals(queryState, tenantSlug, controller.signal)
         .then((response) => {
           setDeals(response.items);
@@ -111,12 +145,18 @@ export function DealsWorkspace() {
         .catch((err) => {
           if (controller.signal.aborted) return;
           setFetchError(
-            err instanceof Error ? err.message : "Failed to load deals",
+            err instanceof Error ? err.message : "__load_failed__",
           );
           setLoading(false);
         });
-    }, searchChanged ? 140 : 0);
+    };
 
+    if (!searchChanged) {
+      run();
+      return () => controller.abort();
+    }
+
+    const timer = window.setTimeout(run, 140);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -194,7 +234,9 @@ export function DealsWorkspace() {
   const handleSingleDelete = async () => {
     if (!deleteTarget) return;
     await deleteDeal(deleteTarget.id, tenantSlug);
-    toast.success(`Deleted ${deleteTarget.title}`);
+    toast.success(
+      tr(`Deleted ${deleteTarget.title}`, `Đã xóa ${deleteTarget.title}`),
+    );
     setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
     setDeleteTarget(null);
     triggerRefresh();
@@ -202,7 +244,12 @@ export function DealsWorkspace() {
 
   const handleMassDelete = async () => {
     const result = await massDeleteDeals(bulkTarget, tenantSlug);
-    toast.success(`Deleted ${result.deletedCount} deal(s)`);
+    toast.success(
+      tr(
+        `Deleted ${result.deletedCount} deal${result.deletedCount === 1 ? "" : "s"}`,
+        `Đã xóa ${result.deletedCount} cơ hội`,
+      ),
+    );
     clearSelection();
     triggerRefresh();
   };
@@ -212,10 +259,13 @@ export function DealsWorkspace() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-            Deals
+            {tr("Deals", "Cơ hội")}
           </h1>
           <p className="text-sm text-slate-500">
-            Track value, stage, and expected close date for each opportunity.
+            {tr(
+              "Track value, stage, and expected close date for each opportunity.",
+              "Theo dõi giá trị, giai đoạn và ngày chốt dự kiến cho từng cơ hội.",
+            )}
           </p>
         </div>
 
@@ -225,7 +275,7 @@ export function DealsWorkspace() {
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <FilterIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            <span>Filters</span>
+            <span>{tr("Filters", "Bộ lọc")}</span>
             {activeFilterCount > 0 ? (
               <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-xs font-semibold text-blue-700">
                 {activeFilterCount}
@@ -241,7 +291,7 @@ export function DealsWorkspace() {
               className="h-4 w-4 text-slate-500"
               aria-hidden="true"
             />
-            <span>Export</span>
+            <span>{tr("Export", "Xuất dữ liệu")}</span>
           </Button>
 
           <Button
@@ -252,12 +302,12 @@ export function DealsWorkspace() {
               className="h-4 w-4 text-slate-500"
               aria-hidden="true"
             />
-            <span>Print View</span>
+            <span>{tr("Print View", "Chế độ in")}</span>
           </Button>
 
           <Menu>
             <MenuTrigger className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
-              <span>Actions</span>
+              <span>{tr("Actions", "Thao tác")}</span>
               <ChevronDownIcon
                 className="h-4 w-4 text-slate-500"
                 aria-hidden="true"
@@ -276,7 +326,7 @@ export function DealsWorkspace() {
                 <MenuItemIcon>
                   <PencilLineIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Mass Update
+                {tr("Mass Update", "Cập nhật hàng loạt")}
               </MenuItem>
               <MenuItem
                 onSelect={() => setExportOpen(true)}
@@ -285,7 +335,7 @@ export function DealsWorkspace() {
                 <MenuItemIcon>
                   <DownloadIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Export Deals
+                {tr("Export Deals", "Xuất cơ hội")}
               </MenuItem>
               <MenuItem
                 render={<Link href={printHref} />}
@@ -294,7 +344,7 @@ export function DealsWorkspace() {
                 <MenuItemIcon>
                   <PrinterIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Print View
+                {tr("Print View", "Chế độ in")}
               </MenuItem>
               <MenuSeparator className="my-1 h-px bg-slate-100" />
               <MenuItem
@@ -306,7 +356,7 @@ export function DealsWorkspace() {
                 <MenuItemIcon>
                   <Trash2Icon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Mass Delete
+                {tr("Mass Delete", "Xóa hàng loạt")}
               </MenuItem>
             </MenuContent>
           </Menu>
@@ -316,7 +366,7 @@ export function DealsWorkspace() {
               setLoading(true);
               triggerRefresh();
             }}
-            aria-label="Refresh deals"
+            aria-label={tr("Refresh deals", "Làm mới danh sách cơ hội")}
             className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
           >
             <RefreshCwIcon className="h-4 w-4" aria-hidden="true" />
@@ -327,7 +377,7 @@ export function DealsWorkspace() {
             className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
           >
             <PlusIcon className="h-4 w-4" aria-hidden="true" />
-            <span>Create Deal</span>
+            <span>{tr("Create Deal", "Tạo cơ hội")}</span>
           </Button>
         </div>
       </div>
@@ -337,48 +387,11 @@ export function DealsWorkspace() {
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
         >
-          {fetchError}
+          {fetchError === "__load_failed__"
+            ? tr("Failed to load deals", "Không thể tải danh sách cơ hội")
+            : fetchError}
         </div>
       ) : null}
-
-      <BulkActionBar
-        selectedCount={selectedIds.length}
-        pageCount={deals.length}
-        totalMatching={total}
-        selectAllMatching={selectAllMatching}
-        onSelectAllMatching={setSelectAllMatching}
-        onClearSelection={clearSelection}
-        entityLabel="deals"
-      >
-        <Button
-          onClick={() => setMassUpdateOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <PencilLineIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Mass Update</span>
-        </Button>
-        <Button
-          onClick={() => setExportOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <DownloadIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Export</span>
-        </Button>
-        <Button
-          render={<Link href={printHref} />}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <PrinterIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Print</span>
-        </Button>
-        <Button
-          onClick={() => setMassDeleteOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-red-600 px-2.5 text-xs font-medium text-white hover:bg-red-700"
-        >
-          <Trash2Icon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Mass Delete</span>
-        </Button>
-      </BulkActionBar>
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         {showFilters ? (
@@ -406,6 +419,51 @@ export function DealsWorkspace() {
             onResetFilters={
               activeFilterCount > 0 ? handleResetFilters : undefined
             }
+            topBar={
+              <BulkActionBar
+                selectedCount={selectedIds.length}
+                pageCount={deals.length}
+                totalMatching={total}
+                selectAllMatching={selectAllMatching}
+                onSelectAllMatching={setSelectAllMatching}
+                onClearSelection={clearSelection}
+                entityLabel="deals"
+              >
+                <BulkActionGroup label={t("bulk.group.primary")}>
+                  <BulkActionButton
+                    onClick={() => setMassUpdateOpen(true)}
+                    icon={<PencilLineIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.update")}
+                  </BulkActionButton>
+                </BulkActionGroup>
+                <BulkActionSeparator />
+                <BulkActionGroup label={t("bulk.group.output")}>
+                  <BulkActionButton
+                    onClick={() => setExportOpen(true)}
+                    icon={<DownloadIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.export")}
+                  </BulkActionButton>
+                  <BulkActionLink
+                    href={printHref}
+                    icon={<PrinterIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.print")}
+                  </BulkActionLink>
+                </BulkActionGroup>
+                <BulkActionSeparator />
+                <BulkActionGroup label={t("bulk.group.danger")}>
+                  <BulkActionButton
+                    variant="danger"
+                    onClick={() => setMassDeleteOpen(true)}
+                    icon={<Trash2Icon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.delete")}
+                  </BulkActionButton>
+                </BulkActionGroup>
+              </BulkActionBar>
+            }
           />
 
           <PaginationBar
@@ -417,7 +475,7 @@ export function DealsWorkspace() {
               setLoading(true);
             }}
             onPageSizeChange={handlePageSizeChange}
-            entityLabel="deals"
+            entityLabel={tr("deals", "cơ hội")}
           />
         </div>
       </div>
@@ -427,45 +485,65 @@ export function DealsWorkspace() {
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-        title={deleteTarget ? `Delete ${deleteTarget.title}?` : "Delete deal?"}
-        description="This permanently removes the deal record from this workspace."
-        confirmLabel="Delete Deal"
+        title={
+          deleteTarget
+            ? tr(`Delete ${deleteTarget.title}?`, `Xóa ${deleteTarget.title}?`)
+            : tr("Delete deal?", "Xóa cơ hội?")
+        }
+        description={tr(
+          "This permanently removes the deal record from this workspace.",
+          "Thao tác này sẽ xóa vĩnh viễn cơ hội khỏi không gian làm việc này.",
+        )}
+        confirmLabel={tr("Delete Deal", "Xóa cơ hội")}
         onConfirm={handleSingleDelete}
       />
 
       <ConfirmDeleteDialog
         open={massDeleteOpen}
         onOpenChange={setMassDeleteOpen}
-        title={`Delete ${selectedCount} selected deal(s)?`}
-        description="This permanently deletes all selected deals from this workspace. This action cannot be undone."
-        confirmLabel={`Delete ${selectedCount} Deal${selectedCount === 1 ? "" : "s"}`}
+        title={tr(
+          `Delete ${selectedCount} selected deal${selectedCount === 1 ? "" : "s"}?`,
+          `Xóa ${selectedCount} cơ hội đã chọn?`,
+        )}
+        description={tr(
+          "This permanently deletes all selected deals from this workspace. This action cannot be undone.",
+          "Thao tác này sẽ xóa vĩnh viễn tất cả cơ hội đã chọn khỏi không gian làm việc này và không thể hoàn tác.",
+        )}
+        confirmLabel={tr(
+          `Delete ${selectedCount} Deal${selectedCount === 1 ? "" : "s"}`,
+          `Xóa ${selectedCount} cơ hội`,
+        )}
         onConfirm={handleMassDelete}
       />
 
-      <MassUpdateDialog
-        open={massUpdateOpen}
-        onOpenChange={setMassUpdateOpen}
-        target={bulkTarget}
-        targetCount={selectedCount}
-        tenantSlug={tenantSlug}
-        members={members}
-        onSuccess={() => {
-          clearSelection();
-          triggerRefresh();
-        }}
-      />
+      {massUpdateOpen ? (
+        <MassUpdateDialog
+          open={massUpdateOpen}
+          onOpenChange={setMassUpdateOpen}
+          target={bulkTarget}
+          targetCount={selectedCount}
+          tenantSlug={tenantSlug}
+          members={members}
+          onSuccess={() => {
+            clearSelection();
+            triggerRefresh();
+          }}
+        />
+      ) : null}
 
-      <ExportDealsDialog
-        open={exportOpen}
-        onOpenChange={setExportOpen}
-        selectedIds={selectedIds}
-        selectAllMatching={selectAllMatching}
-        totalMatching={total}
-        filters={filters}
-        sortBy={sortBy}
-        sortOrder={sortOrder}
-        tenantSlug={tenantSlug}
-      />
+      {exportOpen ? (
+        <ExportDealsDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          selectedIds={selectedIds}
+          selectAllMatching={selectAllMatching}
+          totalMatching={total}
+          filters={filters}
+          sortBy={sortBy}
+          sortOrder={sortOrder}
+          tenantSlug={tenantSlug}
+        />
+      ) : null}
     </div>
   );
 }

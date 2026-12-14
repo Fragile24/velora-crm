@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { CHART_COLORS, formatMetricValue } from "../../analytics.format";
 import type { ChartWidgetData } from "../../analytics.types";
 
@@ -10,12 +11,16 @@ interface ChartWidgetProps {
 }
 
 export function ChartWidget({ style, data }: ChartWidgetProps) {
+  const { tr } = useI18n();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
   if (data.series.length === 0) {
     return (
       <p className="py-10 text-center text-sm text-slate-500">
-        No data matches the current dashboard filters.
+        {tr(
+          "No data matches the current dashboard filters.",
+          "Không có dữ liệu khớp với bộ lọc hiện tại.",
+        )}
       </p>
     );
   }
@@ -98,6 +103,7 @@ function VerticalBarChart({
   activeIndex: number | null;
   onHover: (idx: number | null) => void;
 }) {
+  const { tr, locale } = useI18n();
   const maxVal = Math.max(1, ...data.series.map((s) => s.value));
   const activeItem = activeIndex !== null ? data.series[activeIndex] : null;
 
@@ -106,14 +112,18 @@ function VerticalBarChart({
       <div className="flex h-6 items-center justify-between text-xs text-slate-500">
         <span>
           {activeItem
-            ? `${activeItem.label}: ${formatMetricValue(activeItem.value, data.unit, false)} (${activeItem.count} records)`
-            : `Total: ${formatMetricValue(data.total, data.unit, true)}`}
+            ? `${activeItem.label}: ${formatMetricValue(activeItem.value, data.unit, false)} (${activeItem.count} ${tr("records", "bản ghi")})`
+            : `${tr("Total", "Tổng")}: ${formatMetricValue(data.total, data.unit, true)}`}
         </span>
       </div>
 
       <div
         role="img"
-        aria-label={`Bar chart showing ${data.series.length} categories`}
+        aria-label={
+          locale === "vi"
+            ? `Biểu đồ cột hiển thị ${data.series.length} danh mục`
+            : `Bar chart showing ${data.series.length} categories`
+        }
         className="flex h-52 items-end gap-2.5 pt-4"
       >
         {data.series.map((item, idx) => {
@@ -162,6 +172,7 @@ function LineChartView({
   activeIndex: number | null;
   onHover: (idx: number | null) => void;
 }) {
+  const { tr } = useI18n();
   const width = 460;
   const height = 190;
   const padX = 24;
@@ -194,14 +205,14 @@ function LineChartView({
         <span>
           {activeItem
             ? `${activeItem.label}: ${formatMetricValue(activeItem.value, data.unit, false)}`
-            : `Total: ${formatMetricValue(data.total, data.unit, true)}`}
+            : `${tr("Total", "Tổng")}: ${formatMetricValue(data.total, data.unit, true)}`}
         </span>
       </div>
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
         role="img"
-        aria-label="Trend line chart"
+        aria-label={tr("Trend line chart", "Biểu đồ đường xu hướng")}
         className="h-48 w-full overflow-visible"
       >
         {[0.25, 0.5, 0.75, 1].map((tick) => {
@@ -276,6 +287,7 @@ function DonutPieChart({
   activeIndex: number | null;
   onHover: (idx: number | null) => void;
 }) {
+  const { tr } = useI18n();
   const radius = 64;
   const strokeWidth = isDonut ? 22 : 64;
   const effectiveR = isDonut ? radius : radius / 2;
@@ -320,7 +332,11 @@ function DonutPieChart({
         <svg
           viewBox="0 0 168 168"
           role="img"
-          aria-label={`${isDonut ? "Donut" : "Pie"} chart`}
+          aria-label={
+            isDonut
+              ? tr("Donut chart", "Biểu đồ vòng")
+              : tr("Pie chart", "Biểu đồ tròn")
+          }
           className="h-42 w-42 -rotate-90"
         >
           <circle
@@ -359,7 +375,7 @@ function DonutPieChart({
                 : formatMetricValue(data.total, data.unit, true)}
             </span>
             <span className="max-w-24 truncate text-[11px] text-slate-500">
-              {activeSeg ? activeSeg.label : "Total"}
+              {activeSeg ? activeSeg.label : tr("Total", "Tổng")}
             </span>
           </div>
         ) : null}

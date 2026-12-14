@@ -4,7 +4,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { buildCsv } from '../common/export/csv.util.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
@@ -50,6 +52,7 @@ export class AnalyticsService {
   constructor(
     private readonly repository: AnalyticsRepository,
     private readonly queryEngine: AnalyticsQueryEngineService,
+    @Optional() private readonly entitlements?: PlanEntitlementsService,
   ) {}
 
   getCatalog() {
@@ -93,12 +96,22 @@ export class AnalyticsService {
     actor: ActiveActor,
   ): Promise<AnalyticsDashboardDetailDto> {
     const validated = validateCreateDashboard(raw);
+    if (validated.visibility === 'CUSTOM') {
+      this.entitlements?.assertFeature('dashboardRoleVisibility');
+    }
     const slug = `${slugify(validated.name)}-${randomBytes(3).toString('hex')}`;
-    const created = await this.repository.createDashboard({
-      ...validated,
-      slug,
-      createdById: actor.userId,
-    });
+    const persist = async () => {
+      await this.entitlements?.assertCustomDashboardCapacity();
+      return this.repository.createDashboard({
+        ...validated,
+        slug,
+        createdById: actor.userId,
+      });
+    };
+    const created =
+      typeof this.entitlements?.runWithQuotaLock === 'function'
+        ? await this.entitlements.runWithQuotaLock('dashboards', persist)
+        : await persist();
     return this.buildDetailDto(created, { dateRange: 'ALL_TIME' }, actor.userId);
   }
 
@@ -133,10 +146,17 @@ export class AnalyticsService {
         : null;
     }
     if (raw.visibility !== undefined && !existing.isSystem) {
+      if (raw.visibility === 'CUSTOM') {
+        this.entitlements?.assertFeature('dashboardRoleVisibility');
+      }
       update.visibility = raw.visibility;
     }
     if (raw.allowedRoleIds !== undefined && !existing.isSystem) {
-      update.allowedRoleIds = raw.allowedRoleIds.filter(Boolean);
+      const cleanedRoles = raw.allowedRoleIds.filter(Boolean);
+      if (cleanedRoles.length > 0 || existing.visibility === 'CUSTOM') {
+        this.entitlements?.assertFeature('dashboardRoleVisibility');
+      }
+      update.allowedRoleIds = cleanedRoles;
     }
     if (raw.isDefault !== undefined) {
       update.isDefault = Boolean(raw.isDefault);
@@ -207,11 +227,18 @@ export class AnalyticsService {
     }
     const name = customName?.trim() || `${source.name} (Copy)`;
     const slug = `${slugify(name)}-${randomBytes(3).toString('hex')}`;
-    const cloned = await this.repository.cloneDashboard(source, {
-      name: name.slice(0, 100),
-      slug,
-      createdById: actor.userId,
-    });
+    const persist = async () => {
+      await this.entitlements?.assertCustomDashboardCapacity();
+      return this.repository.cloneDashboard(source, {
+        name: name.slice(0, 100),
+        slug,
+        createdById: actor.userId,
+      });
+    };
+    const cloned =
+      typeof this.entitlements?.runWithQuotaLock === 'function'
+        ? await this.entitlements.runWithQuotaLock('dashboards', persist)
+        : await persist();
     return this.buildDetailDto(cloned, { dateRange: 'ALL_TIME' }, actor.userId);
   }
 

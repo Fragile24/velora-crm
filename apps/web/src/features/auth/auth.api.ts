@@ -4,7 +4,17 @@ import type {
   OAuthProvider,
   OAuthProviderAvailability,
   SignInResponse,
+  SignUpPayload,
 } from "./auth.types";
+
+export function signUpRequest(payload: SignUpPayload) {
+  return apiFetch<SignInResponse>("/api/auth/sign-up", {
+    method: "POST",
+    body: payload,
+    skipTenantHeader: true,
+    skipAuthRedirect: true,
+  });
+}
 
 export function signInRequest(payload: {
   email: string;

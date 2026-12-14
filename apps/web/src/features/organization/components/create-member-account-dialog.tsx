@@ -32,12 +32,31 @@ import {
   XIcon,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
+import type { LocaleCode } from "@/lib/i18n/locales";
 import { useTenant } from "@/lib/tenant-context";
 import { createOrganizationMemberAccount } from "../organization.api";
 import type {
   MemberRole,
   OrganizationRole,
 } from "../organization.types";
+
+const SYSTEM_ROLE_VI: Record<string, string> = {
+  owner: "Chủ sở hữu",
+  admin: "Quản trị viên",
+  member: "Thành viên",
+  viewer: "Người xem",
+};
+
+function getRoleOptionLabel(role: OrganizationRole, locale: LocaleCode): string {
+  if (role.isSystem) {
+    if (locale === "vi") {
+      return SYSTEM_ROLE_VI[role.slug] ?? role.name;
+    }
+    return role.name;
+  }
+  return locale === "vi" ? `${role.name} (Tùy chỉnh)` : `${role.name} (Custom)`;
+}
 
 function generatePassword(): string {
   const bytes = new Uint8Array(16);
@@ -65,6 +84,7 @@ export function CreateMemberAccountDialog({
   onSuccess: () => void | Promise<void>;
 }) {
   const { tenantSlug } = useTenant();
+  const { tr, locale } = useI18n();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -135,13 +155,21 @@ export function CreateMemberAccountDialog({
       });
       toast.success(
         member.accountCreated
-          ? `Account created for ${member.name}`
-          : `${member.name} was added to the workspace`,
+          ? tr(
+              `Account created for ${member.name}`,
+              `Đã tạo tài khoản cho ${member.name}`,
+            )
+          : tr(
+              `${member.name} was added to the workspace`,
+              `Đã thêm ${member.name} vào không gian làm việc`,
+            ),
       );
       await onSuccess();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not create the account",
+        err instanceof Error
+          ? err.message
+          : tr("Could not create the account", "Không thể tạo tài khoản"),
       );
     } finally {
       setSubmitting(false);
@@ -151,13 +179,20 @@ export function CreateMemberAccountDialog({
   const copyCredentials = async () => {
     if (!created) return;
     const text = created.accountCreated
-      ? `Email: ${created.email}\nPassword: ${created.password}`
+      ? `Email: ${created.email}\n${tr("Password", "Mật khẩu")}: ${created.password}`
       : `Email: ${created.email}`;
     try {
       await navigator.clipboard.writeText(text);
-      toast.success("Credentials copied");
+      toast.success(
+        tr("Credentials copied", "Đã sao chép thông tin đăng nhập"),
+      );
     } catch {
-      toast.error("Could not copy to the clipboard");
+      toast.error(
+        tr(
+          "Could not copy to the clipboard",
+          "Không thể sao chép vào bộ nhớ tạm",
+        ),
+      );
     }
   };
 
@@ -169,16 +204,27 @@ export function CreateMemberAccountDialog({
           <div>
             <DialogTitle className="flex items-center gap-2 text-base font-semibold text-slate-900">
               <UserPlusIcon className="h-4 w-4" aria-hidden="true" />
-              {created ? "Account ready" : "Create member account"}
+              {created
+                ? tr("Account ready", "Tài khoản đã sẵn sàng")
+                : tr("Create member account", "Tạo tài khoản thành viên")}
             </DialogTitle>
             <DialogDescription className="mt-1 text-sm text-slate-600">
               {created
-                ? "Share these sign-in details with the new team member."
-                : "Create a ready-to-use account with email and password, or attach an existing Velora user to this workspace."}
+                ? tr(
+                    "Share these sign-in details with the new team member.",
+                    "Chia sẻ thông tin đăng nhập này cho thành viên mới.",
+                  )
+                : tr(
+                    "Create a ready-to-use account with email and password, or attach an existing Velora user to this workspace.",
+                    "Tạo tài khoản dùng ngay bằng email và mật khẩu, hoặc thêm người dùng Velora hiện có vào không gian làm việc này.",
+                  )}
             </DialogDescription>
           </div>
           <DialogClose
-            aria-label="Close create account dialog"
+            aria-label={tr(
+              "Close create account dialog",
+              "Đóng hộp thoại tạo tài khoản",
+            )}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100"
           >
             <XIcon className="h-4 w-4" aria-hidden="true" />
@@ -194,8 +240,14 @@ export function CreateMemberAccountDialog({
               />
               <span>
                 {created.accountCreated
-                  ? `${created.name} can sign in now with the credentials below.`
-                  : `${created.name} already had a Velora account and was added to this workspace. Their existing password was not changed.`}
+                  ? tr(
+                      `${created.name} can sign in now with the credentials below.`,
+                      `${created.name} có thể đăng nhập ngay bằng thông tin bên dưới.`,
+                    )
+                  : tr(
+                      `${created.name} already had a Velora account and was added to this workspace. Their existing password was not changed.`,
+                      `${created.name} đã có tài khoản Velora và đã được thêm vào không gian làm việc này. Mật khẩu hiện tại của họ không thay đổi.`,
+                    )}
               </span>
             </div>
 
@@ -209,7 +261,7 @@ export function CreateMemberAccountDialog({
               {created.accountCreated ? (
                 <div>
                   <dt className="text-xs font-medium text-slate-500">
-                    Password
+                    {tr("Password", "Mật khẩu")}
                   </dt>
                   <dd className="mt-0.5 break-all font-mono text-slate-900">
                     {created.password}
@@ -219,8 +271,10 @@ export function CreateMemberAccountDialog({
             </dl>
 
             <p className="text-xs leading-5 text-slate-500">
-              When they sign in with Google or Microsoft using this email, the
-              account is matched automatically through OAuth.
+              {tr(
+                "When they sign in with Google or Microsoft using this email, the account is matched automatically through OAuth.",
+                "Khi họ đăng nhập bằng Google hoặc Microsoft với email này, tài khoản sẽ tự động khớp qua OAuth.",
+              )}
             </p>
 
             <div className="flex flex-wrap justify-end gap-2">
@@ -231,7 +285,9 @@ export function CreateMemberAccountDialog({
               >
                 <CopyIcon className="h-4 w-4" aria-hidden="true" />
                 <span>
-                  {created.accountCreated ? "Copy credentials" : "Copy email"}
+                  {created.accountCreated
+                    ? tr("Copy credentials", "Sao chép thông tin")
+                    : tr("Copy email", "Sao chép email")}
                 </span>
               </Button>
               <Button
@@ -239,7 +295,7 @@ export function CreateMemberAccountDialog({
                 onClick={() => handleOpenChange(false)}
                 className="inline-flex h-9 items-center rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800"
               >
-                Done
+                {tr("Done", "Xong")}
               </Button>
             </div>
           </div>
@@ -248,13 +304,14 @@ export function CreateMemberAccountDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel className="text-sm font-medium text-slate-700">
-                  Full name <span className="text-red-600">*</span>
+                  {tr("Full name", "Họ và tên")}{" "}
+                  <span className="text-red-600">*</span>
                 </FieldLabel>
                 <Input
                   value={name}
                   onValueChange={setName}
                   autoComplete="name"
-                  placeholder="Elena Vance"
+                  placeholder={tr("Elena Vance", "Nguyễn Minh Anh")}
                   required
                   disabled={submitting}
                   className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
@@ -262,7 +319,8 @@ export function CreateMemberAccountDialog({
               </Field>
               <Field>
                 <FieldLabel className="text-sm font-medium text-slate-700">
-                  Email address <span className="text-red-600">*</span>
+                  {tr("Email address", "Địa chỉ email")}{" "}
+                  <span className="text-red-600">*</span>
                 </FieldLabel>
                 <Input
                   type="email"
@@ -272,7 +330,7 @@ export function CreateMemberAccountDialog({
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder="elena@company.com"
+                  placeholder={tr("elena@company.com", "minhanh@congty.com")}
                   required
                   disabled={submitting}
                   className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
@@ -282,7 +340,8 @@ export function CreateMemberAccountDialog({
 
             <Field>
               <FieldLabel className="text-sm font-medium text-slate-700">
-                Password <span className="text-red-600">*</span>
+                {tr("Password", "Mật khẩu")}{" "}
+                <span className="text-red-600">*</span>
               </FieldLabel>
               <div className="flex items-center gap-2">
                 <div className="relative min-w-0 flex-1">
@@ -291,7 +350,10 @@ export function CreateMemberAccountDialog({
                     value={password}
                     onValueChange={setPassword}
                     autoComplete="new-password"
-                    placeholder="At least 8 characters with a letter and number"
+                    placeholder={tr(
+                      "At least 8 characters with a letter and number",
+                      "Ít nhất 8 ký tự, gồm chữ cái và số",
+                    )}
                     required
                     disabled={submitting}
                     className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 pr-10 text-sm text-slate-900"
@@ -299,7 +361,11 @@ export function CreateMemberAccountDialog({
                   <button
                     type="button"
                     onClick={() => setShowPassword((value) => !value)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-label={
+                      showPassword
+                        ? tr("Hide password", "Ẩn mật khẩu")
+                        : tr("Show password", "Hiện mật khẩu")
+                    }
                     className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100"
                   >
                     {showPassword ? (
@@ -319,19 +385,19 @@ export function CreateMemberAccountDialog({
                   className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                 >
                   <KeyRoundIcon className="h-4 w-4" aria-hidden="true" />
-                  <span>Generate</span>
+                  <span>{tr("Generate", "Tạo ngẫu nhiên")}</span>
                 </button>
               </div>
             </Field>
 
             <Field>
               <FieldLabel className="text-sm font-medium text-slate-700">
-                Role
+                {tr("Role", "Vai trò")}
               </FieldLabel>
               <Select
                 items={assignableRoles.map((role) => ({
                   value: role.id,
-                  label: role.isSystem ? role.name : `${role.name} (Custom)`,
+                  label: getRoleOptionLabel(role, locale),
                 }))}
                 value={selectedRoleId || "__none__"}
                 onValueChange={(next) => {
@@ -354,7 +420,7 @@ export function CreateMemberAccountDialog({
                       value={role.id}
                       className="flex cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
                     >
-                      {role.isSystem ? role.name : `${role.name} (Custom)`}
+                      {getRoleOptionLabel(role, locale)}
                       <SelectItemIndicator>
                         <CheckIcon
                           className="h-4 w-4 text-blue-700"
@@ -370,24 +436,24 @@ export function CreateMemberAccountDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel className="text-sm font-medium text-slate-700">
-                  Job title
+                  {tr("Job title", "Chức danh")}
                 </FieldLabel>
                 <Input
                   value={jobTitle}
                   onValueChange={setJobTitle}
-                  placeholder="Account Executive"
+                  placeholder={tr("Account Executive", "Chuyên viên kinh doanh")}
                   disabled={submitting}
                   className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
                 />
               </Field>
               <Field>
                 <FieldLabel className="text-sm font-medium text-slate-700">
-                  Department
+                  {tr("Department", "Phòng ban")}
                 </FieldLabel>
                 <Input
                   value={department}
                   onValueChange={setDepartment}
-                  placeholder="Sales"
+                  placeholder={tr("Sales", "Kinh doanh")}
                   disabled={submitting}
                   className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
                 />
@@ -395,8 +461,10 @@ export function CreateMemberAccountDialog({
             </div>
 
             <p className="text-xs leading-5 text-slate-500">
-              If this email already belongs to a Velora user, they are added to
-              this workspace without changing their password.
+              {tr(
+                "If this email already belongs to a Velora user, they are added to this workspace without changing their password.",
+                "Nếu email này đã thuộc về người dùng Velora, họ sẽ được thêm vào không gian làm việc này mà không thay đổi mật khẩu.",
+              )}
             </p>
 
             {error ? (
@@ -410,7 +478,7 @@ export function CreateMemberAccountDialog({
 
             <div className="flex justify-end gap-2 pt-1">
               <DialogClose className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-                Cancel
+                {tr("Cancel", "Hủy")}
               </DialogClose>
               <Button
                 type="submit"
@@ -420,7 +488,11 @@ export function CreateMemberAccountDialog({
                 className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60"
               >
                 <UserPlusIcon className="h-4 w-4" aria-hidden="true" />
-                <span>{submitting ? "Creating…" : "Create account"}</span>
+                <span>
+                  {submitting
+                    ? tr("Creating…", "Đang tạo…")
+                    : tr("Create account", "Tạo tài khoản")}
+                </span>
               </Button>
             </div>
           </form>

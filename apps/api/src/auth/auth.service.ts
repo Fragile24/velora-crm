@@ -1,9 +1,19 @@
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
+  Optional,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { MemberRole } from '../generated/prisma/client.js';
+import {
+  isValidTimezone,
+  SUPPORTED_LOCALE_SET,
+} from '../organization/organization.constants.js';
+import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
+import { PlatformLaunchService } from '../platform-admin/platform-launch.service.js';
 import { AuthRepository } from './auth.repository.js';
 import {
   type AuthRequestMeta,
@@ -12,9 +22,20 @@ import {
   type AuthWorkspaceDto,
   type SignInDto,
   type SignInResponseDto,
+  type SignUpDto,
 } from './dto/auth.dto.js';
-import { normalizeEmail, verifyPassword } from './password.util.js';
+import {
+  hashPassword,
+  normalizeEmail,
+  validatePassword,
+  verifyPassword,
+} from './password.util.js';
 import { SessionService } from './session.service.js';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_NAME_LENGTH = 120;
+const MAX_EMAIL_LENGTH = 254;
+const MAX_WORKSPACE_NAME_LENGTH = 120;
 
 type MembershipRow = {
   role: MemberRole;
@@ -39,7 +60,94 @@ export class AuthService {
   constructor(
     private readonly repository: AuthRepository,
     private readonly sessionService: SessionService,
+    @Optional() private readonly launchService?: PlatformLaunchService,
   ) {}
+
+  async signUp(
+    input: SignUpDto,
+    meta: AuthRequestMeta,
+  ): Promise<{
+    token: string;
+    response: SignInResponseDto;
+  }> {
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
+    if (!name) {
+      throw new BadRequestException('Full name is required');
+    }
+    if (name.length > MAX_NAME_LENGTH) {
+      throw new BadRequestException(
+        `Name must be ${MAX_NAME_LENGTH} characters or fewer`,
+      );
+    }
+
+    const email = normalizeEmail(input.email);
+    if (!email || email.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.test(email)) {
+      throw new BadRequestException('A valid email address is required');
+    }
+
+    const workspaceName =
+      typeof input.workspaceName === 'string' ? input.workspaceName.trim() : '';
+    if (!workspaceName) {
+      throw new BadRequestException('Workspace name is required');
+    }
+    if (workspaceName.length > MAX_WORKSPACE_NAME_LENGTH) {
+      throw new BadRequestException(
+        `Workspace name must be 1 to ${MAX_WORKSPACE_NAME_LENGTH} characters`,
+      );
+    }
+
+    const password = typeof input.password === 'string' ? input.password : '';
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      throw new BadRequestException(passwordError);
+    }
+
+    if (
+      this.launchService &&
+      !isPlatformAdmin(email) &&
+      !(await this.launchService.isSiteReleased())
+    ) {
+      throw new ServiceUnavailableException(
+        'Velora CRM is launching soon. Check back shortly.',
+      );
+    }
+
+    const requestedLocale =
+      typeof input.locale === 'string' ? input.locale.trim().toLowerCase() : '';
+    const defaultLocale = SUPPORTED_LOCALE_SET.has(requestedLocale)
+      ? requestedLocale
+      : 'en';
+
+    const requestedTimezone =
+      typeof input.timezone === 'string' ? input.timezone.trim() : '';
+    const timezone =
+      requestedTimezone && isValidTimezone(requestedTimezone)
+        ? requestedTimezone
+        : 'UTC';
+
+    const defaultCurrency = defaultLocale === 'vi' ? 'VND' : 'USD';
+
+    const created = await this.repository.createAccountWithWorkspace({
+      name,
+      email,
+      passwordHash: hashPassword(password),
+      workspaceName,
+      defaultLocale,
+      timezone,
+      defaultCurrency,
+    });
+
+    if (!created) {
+      throw new ConflictException('An account with this email already exists');
+    }
+
+    return this.createSignInResult(
+      created.user,
+      created.memberships,
+      created.memberships[0]?.tenant.slug,
+      meta,
+    );
+  }
 
   async signIn(
     input: SignInDto,
@@ -185,6 +293,7 @@ export class AuthService {
       avatarUrl: user.avatarUrl,
       preferredLocale: user.preferredLocale,
       onboardingCompletedAt: user.onboardingCompletedAt,
+      isPlatformAdmin: isPlatformAdmin(user.email),
     };
   }
 

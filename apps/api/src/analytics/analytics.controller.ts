@@ -12,6 +12,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { RequirePlanFeature } from '../billing/require-plan-feature.decorator.js';
 import { CurrentActor } from '../rbac/current-actor.decorator.js';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
@@ -51,6 +52,7 @@ export class AnalyticsController {
 
   @Post('dashboards')
   @RequirePermissions(PERMISSIONS.ANALYTICS_MANAGE)
+  @RequirePlanFeature('customDashboards')
   createDashboard(
     @Body() body: CreateDashboardDto,
     @CurrentActor() actor: ActiveActor,
@@ -75,6 +77,7 @@ export class AnalyticsController {
 
   @Patch('dashboards/:id')
   @RequirePermissions(PERMISSIONS.ANALYTICS_MANAGE)
+  @RequirePlanFeature('customDashboards')
   updateDashboard(
     @Param('id') id: string,
     @Body() body: UpdateDashboardDto,
@@ -86,6 +89,7 @@ export class AnalyticsController {
   @Delete('dashboards/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermissions(PERMISSIONS.ANALYTICS_MANAGE)
+  @RequirePlanFeature('customDashboards')
   deleteDashboard(
     @Param('id') id: string,
     @CurrentActor() actor: ActiveActor,
@@ -101,6 +105,7 @@ export class AnalyticsController {
 
   @Post('dashboards/:id/clone')
   @RequirePermissions(PERMISSIONS.ANALYTICS_MANAGE)
+  @RequirePlanFeature('customDashboards')
   cloneDashboard(
     @Param('id') id: string,
     @Body() body: { name?: string },
@@ -111,6 +116,7 @@ export class AnalyticsController {
 
   @Post('dashboards/:id/export')
   @RequirePermissions(PERMISSIONS.ANALYTICS_READ)
+  @RequirePlanFeature('dataExport')
   async exportDashboard(
     @Param('id') id: string,
     @Body() body: ExportDashboardDto,
@@ -128,6 +134,7 @@ export class AnalyticsController {
 
   @Post('dashboards/:id/widgets')
   @RequirePermissions(PERMISSIONS.ANALYTICS_MANAGE)
+  @RequirePlanFeature('customDashboards')
   addWidget(
     @Param('id') id: string,
     @Query('dateRange') dateRange: string | undefined,
@@ -145,6 +152,7 @@ export class AnalyticsController {
 
   @Patch('dashboards/:id/widgets/reorder')
   @RequirePermissions(PERMISSIONS.ANALYTICS_MANAGE)
+  @RequirePlanFeature('customDashboards')
   reorderWidgets(
     @Param('id') id: string,
     @Query('dateRange') dateRange: string | undefined,
@@ -162,6 +170,7 @@ export class AnalyticsController {
 
   @Patch('dashboards/:id/widgets/:widgetId')
   @RequirePermissions(PERMISSIONS.ANALYTICS_MANAGE)
+  @RequirePlanFeature('customDashboards')
   updateWidget(
     @Param('id') id: string,
     @Param('widgetId') widgetId: string,
@@ -182,6 +191,7 @@ export class AnalyticsController {
   @Delete('dashboards/:id/widgets/:widgetId')
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermissions(PERMISSIONS.ANALYTICS_MANAGE)
+  @RequirePlanFeature('customDashboards')
   deleteWidget(
     @Param('id') id: string,
     @Param('widgetId') widgetId: string,

@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@ui-sdk/react/button";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import {
@@ -42,7 +43,8 @@ const LOCALE_OPTIONS = [
 
 export function InviteAcceptanceView({ token }: { token: string }) {
   const router = useRouter();
-  const { t, formatDateTime } = useI18n();
+  const { locale, t, formatDateTime } = useI18n();
+  const isVi = locale === "vi";
 
   const [invite, setInvite] = useState<PublicInvitationPreview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -51,6 +53,7 @@ export function InviteAcceptanceView({ token }: { token: string }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [preferredLocale, setPreferredLocale] = useState("__org__");
+  const [consentAccepted, setConsentAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -73,7 +76,11 @@ export function InviteAcceptanceView({ token }: { token: string }) {
       .catch((err) => {
         if (!active) return;
         setLoadError(
-          err instanceof Error ? err.message : "Invalid invitation link",
+          err instanceof Error
+            ? err.message
+            : isVi
+              ? "Liên kết lời mời không hợp lệ."
+              : "Invalid invitation link",
         );
       })
       .finally(() => {
@@ -83,7 +90,7 @@ export function InviteAcceptanceView({ token }: { token: string }) {
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [isVi, token]);
 
   const handleAccept = async (event: FormEvent) => {
     event.preventDefault();
@@ -92,13 +99,28 @@ export function InviteAcceptanceView({ token }: { token: string }) {
     const needsPassword = !invite?.existingUserHasPassword;
     if (needsPassword) {
       if (password.length < 8) {
-        setSubmitError("Password must be at least 8 characters.");
+        setSubmitError(
+          isVi
+            ? "Mật khẩu phải có ít nhất 8 ký tự."
+            : "Password must be at least 8 characters.",
+        );
         return;
       }
       if (password !== confirmPassword) {
-        setSubmitError("Passwords do not match.");
+        setSubmitError(
+          isVi ? "Mật khẩu xác nhận không khớp." : "Passwords do not match.",
+        );
         return;
       }
+    }
+
+    if (!consentAccepted) {
+      setSubmitError(
+        isVi
+          ? "Vui lòng xác nhận đồng ý với Điều khoản sử dụng và Chính sách bảo vệ dữ liệu cá nhân."
+          : "Please confirm that you agree to the Terms of Service and Privacy Policy.",
+      );
+      return;
     }
 
     setSubmitting(true);
@@ -109,7 +131,11 @@ export function InviteAcceptanceView({ token }: { token: string }) {
         preferredLocale:
           preferredLocale === "__org__" ? null : preferredLocale,
       });
-      toast.success(`Welcome to ${result.tenantName}! Sign in to continue.`);
+      toast.success(
+        isVi
+          ? `Chào mừng đến với ${result.tenantName}! Đăng nhập để tiếp tục.`
+          : `Welcome to ${result.tenantName}! Sign in to continue.`,
+      );
       const params = new URLSearchParams({
         email: result.email,
         notice: "invited",
@@ -117,7 +143,11 @@ export function InviteAcceptanceView({ token }: { token: string }) {
       router.push(`/signin?${params.toString()}`);
     } catch (err) {
       setSubmitError(
-        err instanceof Error ? err.message : "Could not accept invitation",
+        err instanceof Error
+          ? err.message
+          : isVi
+            ? "Không thể chấp nhận lời mời."
+            : "Could not accept invitation",
       );
     } finally {
       setSubmitting(false);
@@ -314,6 +344,63 @@ export function InviteAcceptanceView({ token }: { token: string }) {
                 </Select>
               </Field>
 
+              <label className="flex cursor-pointer items-start gap-2.5 pt-1 text-xs leading-5 text-slate-600">
+                <Checkbox
+                  checked={consentAccepted}
+                  onCheckedChange={(checked) =>
+                    setConsentAccepted(checked === true)
+                  }
+                  className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border"
+                >
+                  <CheckboxIndicator>
+                    <CheckIcon className="h-3 w-3" aria-hidden="true" />
+                  </CheckboxIndicator>
+                </Checkbox>
+                <span>
+                  {isVi ? (
+                    <>
+                      Tôi đồng ý với{" "}
+                      <Link
+                        href="/legal/terms"
+                        target="_blank"
+                        className="font-medium text-blue-700 hover:underline"
+                      >
+                        Điều khoản sử dụng
+                      </Link>{" "}
+                      và đồng ý cho phép xử lý dữ liệu cá nhân theo{" "}
+                      <Link
+                        href="/legal/privacy"
+                        target="_blank"
+                        className="font-medium text-blue-700 hover:underline"
+                      >
+                        Chính sách bảo vệ dữ liệu cá nhân
+                      </Link>
+                      .
+                    </>
+                  ) : (
+                    <>
+                      I agree to the{" "}
+                      <Link
+                        href="/legal/terms"
+                        target="_blank"
+                        className="font-medium text-blue-700 hover:underline"
+                      >
+                        Terms of Service
+                      </Link>{" "}
+                      and consent to personal data processing as described in the{" "}
+                      <Link
+                        href="/legal/privacy"
+                        target="_blank"
+                        className="font-medium text-blue-700 hover:underline"
+                      >
+                        Privacy &amp; Personal Data Protection Policy
+                      </Link>
+                      .
+                    </>
+                  )}
+                </span>
+              </label>
+
               {submitError ? (
                 <p role="alert" className="text-sm text-red-600">
                   {submitError}
@@ -322,7 +409,7 @@ export function InviteAcceptanceView({ token }: { token: string }) {
 
               <Button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || !consentAccepted}
                 className="flex h-10 w-full items-center justify-center rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60"
               >
                 {submitting ? t("invite.joining") : t("invite.acceptCta")}

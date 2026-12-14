@@ -4,6 +4,7 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   CRM_FORM_ALERT_CLASS,
@@ -30,6 +31,7 @@ interface LeadFormProps {
 export function LeadForm({ mode, initialLead }: LeadFormProps) {
   const router = useRouter();
   const { tenantSlug, members } = useTenant();
+  const { tr } = useI18n();
   const formRef = useRef<HTMLFormElement>(null);
   const firstNameRef = useRef<HTMLInputElement>(null);
   const intentRef = useRef<"save" | "save-and-new">("save");
@@ -62,7 +64,12 @@ export function LeadForm({ mode, initialLead }: LeadFormProps) {
     try {
       if (mode === "edit" && initialLead) {
         const updated = await updateLead(initialLead.id, values, tenantSlug);
-        toast.success(`Updated lead ${updated.fullName}`);
+        toast.success(
+          tr(
+            `Updated lead ${updated.fullName}`,
+            `Đã cập nhật khách hàng tiềm năng ${updated.fullName}`,
+          ),
+        );
         if (intent === "save-and-new") {
           router.push("/leads/new");
         } else {
@@ -70,7 +77,12 @@ export function LeadForm({ mode, initialLead }: LeadFormProps) {
         }
       } else {
         const created = await createLead(values, tenantSlug);
-        toast.success(`Created lead ${created.fullName}`);
+        toast.success(
+          tr(
+            `Created lead ${created.fullName}`,
+            `Đã tạo khách hàng tiềm năng ${created.fullName}`,
+          ),
+        );
         if (intent === "save-and-new") {
           setValues({
             ...EMPTY_LEAD_FORM,
@@ -83,7 +95,9 @@ export function LeadForm({ mode, initialLead }: LeadFormProps) {
       }
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Failed to save lead";
+        err instanceof Error
+          ? err.message
+          : tr("Failed to save lead", "Không thể lưu khách hàng tiềm năng");
       setSubmitError(message);
       toast.error(message);
     } finally {
@@ -117,12 +131,16 @@ export function LeadForm({ mode, initialLead }: LeadFormProps) {
           <div>
             <h1 id="lead-form-heading" className={CRM_FORM_TITLE_CLASS}>
               {mode === "edit"
-                ? `Edit Lead${initialLead ? ` — ${initialLead.fullName}` : ""}`
-                : "Create Lead"}
+                ? tr(
+                    `Edit Lead${initialLead ? ` — ${initialLead.fullName}` : ""}`,
+                    `Chỉnh sửa khách hàng tiềm năng${initialLead ? ` — ${initialLead.fullName}` : ""}`,
+                  )
+                : tr("Create Lead", "Tạo khách hàng tiềm năng")}
             </h1>
             <p className={CRM_FORM_SUBTITLE_CLASS}>
-              Fields marked with <span className="text-red-600">*</span> are
-              required.
+              {tr("Fields marked with", "Các trường có dấu")}{" "}
+              <span className="text-red-600">*</span>{" "}
+              {tr("are required.", "là bắt buộc.")}
             </p>
           </div>
 
@@ -133,7 +151,7 @@ export function LeadForm({ mode, initialLead }: LeadFormProps) {
               onClick={handleCancel}
               className={CRM_FORM_BTN_SECONDARY_CLASS}
             >
-              Cancel
+              {tr("Cancel", "Hủy")}
             </Button>
 
             <Button
@@ -143,7 +161,7 @@ export function LeadForm({ mode, initialLead }: LeadFormProps) {
               onClick={() => triggerSubmit("save-and-new")}
               className={CRM_FORM_BTN_OUTLINE_CLASS}
             >
-              Save and New
+              {tr("Save and New", "Lưu và tạo mới")}
             </Button>
 
             <Button
@@ -155,7 +173,7 @@ export function LeadForm({ mode, initialLead }: LeadFormProps) {
               }}
               className={CRM_FORM_BTN_PRIMARY_CLASS}
             >
-              {submitting ? "Saving…" : "Save"}
+              {submitting ? tr("Saving…", "Đang lưu…") : tr("Save", "Lưu")}
             </Button>
           </div>
         </div>

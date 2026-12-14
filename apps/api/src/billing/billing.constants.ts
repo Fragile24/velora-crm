@@ -5,6 +5,7 @@ import type {
   TenantPlan,
 } from '../generated/prisma/client.js';
 
+export const ALL_PLANS = ['FREE', 'PRO', 'ENTERPRISE'] as const;
 export const PAID_PLANS = ['PRO', 'ENTERPRISE'] as const;
 export type PaidPlan = (typeof PAID_PLANS)[number];
 
@@ -21,50 +22,166 @@ export const BILLING_PROVIDERS: readonly BillingProvider[] = [
 
 export type PriceCurrency = 'USD' | 'VND';
 
+export const PLAN_FEATURES = [
+  'campaigns',
+  'bulkActions',
+  'massEmail',
+  'dataExport',
+  'customDashboards',
+  'dashboardRoleVisibility',
+  'customRoles',
+  'auditLogs',
+] as const;
+
+export type PlanFeature = (typeof PLAN_FEATURES)[number];
+
+export interface PlanLimits {
+  maxMembers: number | null;
+  maxRecords: number | null;
+  maxStorageBytes: number | null;
+  maxCustomDashboards: number | null;
+}
+
+export type PlanFeatureMap = Record<PlanFeature, boolean>;
+
 export interface PlanDefinition {
-  id: PaidPlan;
+  id: TenantPlan;
   name: string;
   summary: string;
+  recommended: boolean;
   features: readonly string[];
+  limits: PlanLimits;
+  entitlements: PlanFeatureMap;
   prices: Record<PriceCurrency, Record<BillingInterval, number>>;
 }
+
+export const PLAN_FEATURE_LABELS: Record<PlanFeature, string> = {
+  campaigns: 'Campaigns',
+  bulkActions: 'Bulk actions',
+  massEmail: 'Mass email',
+  dataExport: 'CSV and JSON export',
+  customDashboards: 'Custom analytics dashboards',
+  dashboardRoleVisibility: 'Role-scoped dashboard visibility',
+  customRoles: 'Custom roles and permissions',
+  auditLogs: 'Organization audit log',
+};
+
+const MB = 1024 * 1024;
+const GB = 1024 * MB;
 
 /**
  * Prices use minor units for the charged currency: USD is expressed in cents,
  * VND has no minor unit. Card payments use USD, local methods use VND.
+ * Yearly plans include 2 months free (~17% savings).
  */
-export const BILLING_PLANS: Record<PaidPlan, PlanDefinition> = {
+export const PLAN_CATALOG: Record<TenantPlan, PlanDefinition> = {
+  FREE: {
+    id: 'FREE',
+    name: 'Starter',
+    summary: 'Core CRM for solo founders and small teams getting started.',
+    recommended: false,
+    features: [
+      'Up to 3 team members',
+      'Up to 500 CRM records (leads, contacts, accounts, deals)',
+      '25 MB document storage',
+      'Tasks, calls, meetings, notes, and record timeline',
+      'Built-in analytics dashboards',
+    ],
+    limits: {
+      maxMembers: 3,
+      maxRecords: 500,
+      maxStorageBytes: 25 * MB,
+      maxCustomDashboards: 0,
+    },
+    entitlements: {
+      campaigns: false,
+      bulkActions: false,
+      massEmail: false,
+      dataExport: false,
+      customDashboards: false,
+      dashboardRoleVisibility: false,
+      customRoles: false,
+      auditLogs: false,
+    },
+    prices: {
+      USD: { MONTHLY: 0, YEARLY: 0 },
+      VND: { MONTHLY: 0, YEARLY: 0 },
+    },
+  },
   PRO: {
     id: 'PRO',
-    name: 'Pro',
-    summary: 'For sales teams that work in the CRM every day.',
+    name: 'Growth',
+    summary: 'Flat-rate CRM for active sales teams running daily pipelines.',
+    recommended: true,
     features: [
-      'Unlimited leads, contacts, accounts, and deals',
-      'Bulk actions, exports, and analytics',
-      'Invite your whole sales team',
+      'Up to 15 team members included (no per-seat fees)',
+      'Up to 25,000 CRM records and 1 GB document storage',
+      'Campaigns and lead attribution',
+      'Bulk updates, mass email, and CSV/JSON exports',
+      'Up to 5 custom analytics dashboards',
     ],
+    limits: {
+      maxMembers: 15,
+      maxRecords: 25_000,
+      maxStorageBytes: 1 * GB,
+      maxCustomDashboards: 5,
+    },
+    entitlements: {
+      campaigns: true,
+      bulkActions: true,
+      massEmail: true,
+      dataExport: true,
+      customDashboards: true,
+      dashboardRoleVisibility: false,
+      customRoles: false,
+      auditLogs: false,
+    },
     prices: {
-      USD: { MONTHLY: 1200, YEARLY: 12000 },
-      VND: { MONTHLY: 299_000, YEARLY: 2_990_000 },
+      USD: { MONTHLY: 2900, YEARLY: 29_000 },
+      VND: { MONTHLY: 690_000, YEARLY: 6_900_000 },
     },
   },
   ENTERPRISE: {
     id: 'ENTERPRISE',
-    name: 'Enterprise',
-    summary: 'For organizations that need granular control.',
+    name: 'Scale',
+    summary: 'Unlimited scale with custom permissions and audit controls.',
+    recommended: false,
     features: [
-      'Everything in Pro',
-      'Custom roles, permissions, and audit log',
-      'Priority support for your team',
+      'Unlimited team members and CRM records',
+      '25 GB document storage',
+      'Unlimited custom dashboards with role visibility',
+      'Custom roles and granular permission sets',
+      'Full organization audit log and priority support',
     ],
+    limits: {
+      maxMembers: null,
+      maxRecords: null,
+      maxStorageBytes: 25 * GB,
+      maxCustomDashboards: null,
+    },
+    entitlements: {
+      campaigns: true,
+      bulkActions: true,
+      massEmail: true,
+      dataExport: true,
+      customDashboards: true,
+      dashboardRoleVisibility: true,
+      customRoles: true,
+      auditLogs: true,
+    },
     prices: {
-      USD: { MONTHLY: 3900, YEARLY: 39000 },
-      VND: { MONTHLY: 999_000, YEARLY: 9_990_000 },
+      USD: { MONTHLY: 9900, YEARLY: 99_000 },
+      VND: { MONTHLY: 2_490_000, YEARLY: 24_900_000 },
     },
   },
 };
 
-export const PLAN_ORDER: readonly PaidPlan[] = ['PRO', 'ENTERPRISE'];
+export const BILLING_PLANS: Record<PaidPlan, PlanDefinition> = {
+  PRO: PLAN_CATALOG.PRO,
+  ENTERPRISE: PLAN_CATALOG.ENTERPRISE,
+};
+
+export const PLAN_ORDER: readonly TenantPlan[] = ['FREE', 'PRO', 'ENTERPRISE'];
 
 export function isPaidPlan(value: unknown): value is PaidPlan {
   return value === 'PRO' || value === 'ENTERPRISE';
@@ -82,18 +199,42 @@ export function isBillingProvider(
   return value === 'STRIPE' || value === 'MOMO' || value === 'BANK';
 }
 
+export function getPlanDefinition(plan: TenantPlan): PlanDefinition {
+  return PLAN_CATALOG[plan] ?? PLAN_CATALOG.FREE;
+}
+
 export function getPlanPrice(
   plan: PaidPlan,
   interval: BillingInterval,
   currency: PriceCurrency,
 ): number {
-  return BILLING_PLANS[plan].prices[currency][interval];
+  return PLAN_CATALOG[plan].prices[currency][interval];
 }
 
 export function getPlanLabel(plan: TenantPlan): string {
-  if (plan === 'PRO') return BILLING_PLANS.PRO.name;
-  if (plan === 'ENTERPRISE') return BILLING_PLANS.ENTERPRISE.name;
-  return 'Free';
+  return getPlanDefinition(plan).name;
+}
+
+export function hasPlanFeature(
+  plan: TenantPlan,
+  feature: PlanFeature,
+): boolean {
+  return getPlanDefinition(plan).entitlements[feature];
+}
+
+export function getMinimumPlanForFeature(feature: PlanFeature): TenantPlan {
+  for (const planId of PLAN_ORDER) {
+    if (PLAN_CATALOG[planId].entitlements[feature]) {
+      return planId;
+    }
+  }
+  return 'ENTERPRISE';
+}
+
+export function getNextUpgradePlan(plan: TenantPlan): PaidPlan | null {
+  if (plan === 'FREE') return 'PRO';
+  if (plan === 'PRO') return 'ENTERPRISE';
+  return null;
 }
 
 function daysInMonth(year: number, month: number): number {

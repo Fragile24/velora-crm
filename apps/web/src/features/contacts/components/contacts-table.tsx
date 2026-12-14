@@ -16,14 +16,16 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { CrmAvatar } from "@/components/crm/crm-avatar";
 import {
   DataTable,
   type DataTableColumn,
   type SortOrder,
 } from "@/components/crm/data-table";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import {
+  getDepartmentLabel,
   getStatusLabel,
   STATUS_BADGE_CLASSES,
 } from "../contacts.constants";
@@ -39,6 +41,7 @@ interface ContactsTableProps {
   onRequestDelete: (contact: ContactRecord) => void;
   loading?: boolean;
   onResetFilters?: () => void;
+  topBar?: ReactNode;
 }
 
 export function ContactsTable({
@@ -51,12 +54,15 @@ export function ContactsTable({
   onRequestDelete,
   loading,
   onResetFilters,
+  topBar,
 }: ContactsTableProps) {
+  const { tr, locale, formatDate } = useI18n();
+
   const columns = useMemo<DataTableColumn<ContactRecord>[]>(
     () => [
       {
         key: "lastName",
-        header: "Contact Name",
+        header: tr("Contact Name", "Tên liên hệ"),
         sortKey: "lastName",
         renderCell: (contact) => (
           <div className="flex min-w-44 items-center gap-2.5">
@@ -83,32 +89,34 @@ export function ContactsTable({
       },
       {
         key: "account",
-        header: "Account",
+        header: tr("Account", "Công ty"),
         renderCell: (contact) => (
           <div className="min-w-36">
             <p className="font-medium text-slate-900">
               {contact.accountName ?? "—"}
             </p>
             {contact.department ? (
-              <p className="text-xs text-slate-500">{contact.department}</p>
+              <p className="text-xs text-slate-500">
+                {getDepartmentLabel(contact.department, locale)}
+              </p>
             ) : null}
           </div>
         ),
       },
       {
         key: "email",
-        header: "Email",
+        header: tr("Email", "Email"),
         sortKey: "email",
         renderCell: (contact) => (
           <div className="flex items-center gap-1.5 text-slate-700">
             <span className="max-w-48 truncate">{contact.email}</span>
             {contact.emailOptOut ? (
               <span
-                title="Email Opt Out enabled"
+                title={tr("Email Opt Out enabled", "Đã bật từ chối nhận email")}
                 className="inline-flex items-center gap-0.5 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"
               >
                 <MailXIcon className="h-3 w-3" aria-hidden="true" />
-                Opt-out
+                {tr("Opt-out", "Từ chối email")}
               </span>
             ) : null}
           </div>
@@ -116,7 +124,7 @@ export function ContactsTable({
       },
       {
         key: "phone",
-        header: "Phone",
+        header: tr("Phone", "Điện thoại"),
         sortKey: "phone",
         renderCell: (contact) => (
           <span className="whitespace-nowrap text-slate-700">
@@ -126,55 +134,57 @@ export function ContactsTable({
       },
       {
         key: "status",
-        header: "Status",
+        header: tr("Status", "Trạng thái"),
         sortKey: "status",
         renderCell: (contact) => (
           <span
             className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_BADGE_CLASSES[contact.status]}`}
           >
-            {getStatusLabel(contact.status)}
+            {getStatusLabel(contact.status, locale)}
           </span>
         ),
       },
       {
         key: "department",
-        header: "Department",
+        header: tr("Department", "Phòng ban"),
         sortKey: "department",
         renderCell: (contact) => (
           <span className="whitespace-nowrap text-slate-700">
-            {contact.department ?? "—"}
+            {contact.department
+              ? getDepartmentLabel(contact.department, locale)
+              : "—"}
           </span>
         ),
       },
       {
         key: "owner",
-        header: "Contact Owner",
+        header: tr("Contact Owner", "Người phụ trách"),
         renderCell: (contact) => (
           <span className="whitespace-nowrap text-slate-700">
-            {contact.owner?.name ?? "Unassigned"}
+            {contact.owner?.name ?? tr("Unassigned", "Chưa phân công")}
           </span>
         ),
       },
       {
         key: "createdAt",
-        header: "Created",
+        header: tr("Created", "Ngày tạo"),
         sortKey: "createdAt",
         renderCell: (contact) => (
           <time
             dateTime={contact.createdAt}
             className="whitespace-nowrap text-xs text-slate-500"
           >
-            {new Date(contact.createdAt).toLocaleDateString()}
+            {formatDate(contact.createdAt)}
           </time>
         ),
       },
     ],
-    [],
+    [tr, locale, formatDate],
   );
 
   return (
     <DataTable
-      caption="CRM Contacts directory"
+      caption={tr("CRM Contacts directory", "Danh sách liên hệ CRM")}
       rows={contacts}
       columns={columns}
       selectedIds={selectedIds}
@@ -183,13 +193,17 @@ export function ContactsTable({
       sortOrder={sortOrder}
       onSortChange={onSortChange}
       getRowLabel={(contact) =>
-        `${contact.fullName} (${contact.accountName ?? "No account"})`
+        `${contact.fullName} (${contact.accountName ?? tr("No account", "Chưa có công ty")})`
       }
       loading={loading}
+      topBar={topBar}
       renderRowActions={(contact) => (
         <Menu>
           <MenuTrigger
-            aria-label={`Actions for ${contact.fullName}`}
+            aria-label={tr(
+              `Actions for ${contact.fullName}`,
+              `Thao tác cho ${contact.fullName}`,
+            )}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
           >
             <EllipsisVerticalIcon className="h-4 w-4" aria-hidden="true" />
@@ -206,7 +220,7 @@ export function ContactsTable({
               <MenuItemIcon>
                 <EyeIcon className="h-4 w-4" aria-hidden="true" />
               </MenuItemIcon>
-              View Contact
+              {tr("View Contact", "Xem liên hệ")}
             </MenuItem>
             <MenuItem
               render={<Link href={`/contacts/${contact.id}/edit`} />}
@@ -215,7 +229,7 @@ export function ContactsTable({
               <MenuItemIcon>
                 <PencilIcon className="h-4 w-4" aria-hidden="true" />
               </MenuItemIcon>
-              Modify Contact
+              {tr("Modify Contact", "Chỉnh sửa liên hệ")}
             </MenuItem>
             <MenuSeparator className="my-1 h-px bg-slate-100" />
             <MenuItem
@@ -226,7 +240,7 @@ export function ContactsTable({
               <MenuItemIcon>
                 <Trash2Icon className="h-4 w-4" aria-hidden="true" />
               </MenuItemIcon>
-              Delete Contact
+              {tr("Delete Contact", "Xóa liên hệ")}
             </MenuItem>
           </MenuContent>
         </Menu>
@@ -234,7 +248,10 @@ export function ContactsTable({
       emptyState={
         <div className="space-y-2 py-4">
           <p className="text-sm font-medium text-slate-700">
-            No contacts match your current filters.
+            {tr(
+              "No contacts match your current filters.",
+              "Không có liên hệ nào khớp với bộ lọc hiện tại.",
+            )}
           </p>
           <div className="flex items-center justify-center gap-3">
             {onResetFilters ? (
@@ -243,14 +260,14 @@ export function ContactsTable({
                 onClick={onResetFilters}
                 className="text-sm font-medium text-blue-700 hover:underline"
               >
-                Reset filters
+                {tr("Reset filters", "Đặt lại bộ lọc")}
               </button>
             ) : null}
             <Link
               href="/contacts/new"
               className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
             >
-              Create Contact
+              {tr("Create Contact", "Tạo liên hệ")}
             </Link>
           </div>
         </div>

@@ -6,8 +6,10 @@ import {
   GoneException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { hashPassword, validatePassword } from '../auth/password.util.js';
+import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import type {
   InvitationStatus,
   MemberRole,
@@ -53,7 +55,10 @@ function computeEffectiveStatus(
 
 @Injectable()
 export class OrganizationInvitationsService {
-  constructor(private readonly repository: OrganizationRepository) {}
+  constructor(
+    private readonly repository: OrganizationRepository,
+    @Optional() private readonly entitlements?: PlanEntitlementsService,
+  ) {}
 
   async listInvitations(query: {
     status?: string;
@@ -115,26 +120,35 @@ export class OrganizationInvitationsService {
     );
     const token = randomBytes(32).toString('hex');
 
-    const created = await this.repository.createInvitation(
-      {
-        email,
-        role: resolvedRole.role,
-        organizationRoleId: resolvedRole.organizationRoleId,
-        token,
-        message: input.message?.trim() || null,
-        invitedById: actor?.userId ?? null,
-        expiresAt,
-      },
-      {
-        actorId: actor?.userId ?? null,
-        action: AUDIT_ACTIONS.INVITATION_CREATED,
-        targetType: 'INVITATION',
-        metadata: {
-          role: resolvedRole.roleName,
-          expiresInDays,
+    const persistInvitation = async () => {
+      await this.entitlements?.assertMemberCapacity(1);
+
+      return this.repository.createInvitation(
+        {
+          email,
+          role: resolvedRole.role,
+          organizationRoleId: resolvedRole.organizationRoleId,
+          token,
+          message: input.message?.trim() || null,
+          invitedById: actor?.userId ?? null,
+          expiresAt,
         },
-      },
-    );
+        {
+          actorId: actor?.userId ?? null,
+          action: AUDIT_ACTIONS.INVITATION_CREATED,
+          targetType: 'INVITATION',
+          metadata: {
+            role: resolvedRole.roleName,
+            expiresInDays,
+          },
+        },
+      );
+    };
+
+    const created =
+      typeof this.entitlements?.runWithQuotaLock === 'function'
+        ? await this.entitlements.runWithQuotaLock('members', persistInvitation)
+        : await persistInvitation();
 
     return this.toResponse(created);
   }
@@ -218,26 +232,42 @@ export class OrganizationInvitationsService {
       );
     }
 
+    const effectiveStatus = computeEffectiveStatus(
+      existing.status,
+      existing.expiresAt,
+    );
+    const needsNewSeat = effectiveStatus !== 'PENDING';
     const expiresAt = new Date(
       Date.now() + DEFAULT_INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
     );
-    const updated = await this.repository.updateInvitation(
-      invitationId,
-      {
-        token: randomBytes(32).toString('hex'),
-        status: 'PENDING',
-        revokedAt: null,
-        expiresAt,
-      },
-      {
-        actorId: actor?.userId ?? null,
-        action: AUDIT_ACTIONS.INVITATION_RESENT,
-        targetType: 'INVITATION',
-        metadata: {
-          role: existing.organizationRole?.name ?? existing.role,
+
+    const persistResend = async () => {
+      if (needsNewSeat) {
+        await this.entitlements?.assertMemberCapacity(1);
+      }
+      return this.repository.updateInvitation(
+        invitationId,
+        {
+          token: randomBytes(32).toString('hex'),
+          status: 'PENDING',
+          revokedAt: null,
+          expiresAt,
         },
-      },
-    );
+        {
+          actorId: actor?.userId ?? null,
+          action: AUDIT_ACTIONS.INVITATION_RESENT,
+          targetType: 'INVITATION',
+          metadata: {
+            role: existing.organizationRole?.name ?? existing.role,
+          },
+        },
+      );
+    };
+
+    const updated =
+      needsNewSeat && typeof this.entitlements?.runWithQuotaLock === 'function'
+        ? await this.entitlements.runWithQuotaLock('members', persistResend)
+        : await persistResend();
 
     return this.toResponse(updated);
   }
@@ -410,6 +440,9 @@ export class OrganizationInvitationsService {
       );
       if (!orgRole) {
         throw new BadRequestException('Selected role does not exist');
+      }
+      if (!orgRole.isSystem) {
+        this.entitlements?.assertFeature('customRoles');
       }
       if (orgRole.baseRole === 'OWNER' && actor && actor.baseRole !== 'OWNER') {
         throw new ForbiddenException(

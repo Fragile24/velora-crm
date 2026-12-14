@@ -12,6 +12,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import type { AnalyticsDashboardSummary } from "../analytics.types";
 
 interface DashboardSidebarProps {
@@ -31,6 +32,7 @@ export function DashboardSidebar({
   onToggleStar,
   onCreateClick,
 }: DashboardSidebarProps) {
+  const { tr } = useI18n();
   const [query, setQuery] = useState("");
 
   const filtered = useMemo(() => {
@@ -49,7 +51,10 @@ export function DashboardSidebar({
 
   return (
     <aside
-      aria-label="Analytics dashboards directory"
+      aria-label={tr(
+        "Analytics dashboards directory",
+        "Danh mục bảng điều khiển phân tích",
+      )}
       className="no-print flex w-full shrink-0 flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 lg:w-68"
     >
       <div className="flex items-center justify-between gap-2">
@@ -58,7 +63,9 @@ export function DashboardSidebar({
             className="h-4 w-4 text-slate-600"
             aria-hidden="true"
           />
-          <h2 className="text-sm font-semibold text-slate-900">Dashboards</h2>
+          <h2 className="text-sm font-semibold text-slate-900">
+            {tr("Dashboards", "Bảng điều khiển")}
+          </h2>
         </div>
         {canManage ? (
           <button
@@ -67,7 +74,7 @@ export function DashboardSidebar({
             className="inline-flex h-8 items-center gap-1 rounded-md bg-blue-700 px-2.5 text-xs font-medium text-white hover:bg-blue-800"
           >
             <PlusIcon className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>New</span>
+            <span>{tr("New", "Tạo mới")}</span>
           </button>
         ) : null}
       </div>
@@ -80,13 +87,13 @@ export function DashboardSidebar({
         <Input
           value={query}
           onValueChange={setQuery}
-          placeholder="Search dashboards…"
-          aria-label="Search dashboards"
+          placeholder={tr("Search dashboards…", "Tìm kiếm bảng điều khiển…")}
+          aria-label={tr("Search dashboards", "Tìm kiếm bảng điều khiển")}
           className="h-full w-full border-0 bg-transparent px-2 text-xs text-slate-900 placeholder:text-slate-400 focus-visible:outline-none"
         />
         {query ? (
           <InputClear
-            aria-label="Clear search"
+            aria-label={tr("Clear search", "Xóa tìm kiếm")}
             className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:text-slate-700"
           >
             <XIcon className="h-3 w-3" aria-hidden="true" />
@@ -97,7 +104,7 @@ export function DashboardSidebar({
       <div className="flex-1 space-y-5 overflow-y-auto">
         {starred.length > 0 ? (
           <DashboardGroup
-            title="Starred"
+            title={tr("Starred", "Đã gắn sao")}
             items={starred}
             activeDashboardId={activeDashboardId}
             onSelect={onSelect}
@@ -106,7 +113,7 @@ export function DashboardSidebar({
         ) : null}
 
         <DashboardGroup
-          title="Standard Dashboards"
+          title={tr("Standard Dashboards", "Bảng điều khiển chuẩn")}
           items={systemDashboards}
           activeDashboardId={activeDashboardId}
           onSelect={onSelect}
@@ -114,9 +121,12 @@ export function DashboardSidebar({
         />
 
         <DashboardGroup
-          title="Custom Dashboards"
+          title={tr("Custom Dashboards", "Bảng điều khiển tùy chỉnh")}
           items={customDashboards}
-          emptyLabel="No custom dashboards yet."
+          emptyLabel={tr(
+            "No custom dashboards yet.",
+            "Chưa có bảng điều khiển tùy chỉnh nào.",
+          )}
           activeDashboardId={activeDashboardId}
           onSelect={onSelect}
           onToggleStar={onToggleStar}
@@ -141,6 +151,8 @@ function DashboardGroup({
   onSelect: (id: string) => void;
   onToggleStar: (id: string) => void;
 }) {
+  const { locale } = useI18n();
+
   return (
     <section className="space-y-1">
       <h3 className="px-2 text-xs font-medium text-slate-500">
@@ -196,8 +208,12 @@ function DashboardGroup({
                   onClick={() => onToggleStar(item.id)}
                   aria-label={
                     item.starred
-                      ? `Unstar ${item.name}`
-                      : `Star ${item.name}`
+                      ? locale === "vi"
+                        ? `Bỏ gắn sao ${item.name}`
+                        : `Unstar ${item.name}`
+                      : locale === "vi"
+                        ? `Gắn sao ${item.name}`
+                        : `Star ${item.name}`
                   }
                   aria-pressed={item.starred}
                   className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-opacity ${

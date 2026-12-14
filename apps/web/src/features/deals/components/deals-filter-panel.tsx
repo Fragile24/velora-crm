@@ -18,8 +18,10 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
+import { useMemo } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TenantMember } from "@/lib/tenant-context";
-import { DEAL_STAGE_OPTIONS } from "../deals.constants";
+import { getDealStageOptions } from "../deals.constants";
 import type {
   AccountOption,
   DealFilters,
@@ -41,8 +43,11 @@ export function DealsFilterPanel({
   onChange,
   onReset,
 }: DealsFilterPanelProps) {
+  const { tr, locale } = useI18n();
+  const stageOptions = useMemo(() => getDealStageOptions(locale), [locale]);
+
   const ownerOptions = [
-    { value: "__any__", label: "All Owners" },
+    { value: "__any__", label: tr("All Owners", "Tất cả người phụ trách") },
     ...members.map((member) => ({
       value: member.userId,
       label: member.name,
@@ -50,7 +55,7 @@ export function DealsFilterPanel({
   ];
 
   const accountSelectOptions = [
-    { value: "__any__", label: "All Accounts" },
+    { value: "__any__", label: tr("All Accounts", "Tất cả công ty") },
     ...accountOptions.map((account) => ({
       value: account.id,
       label: account.name,
@@ -68,20 +73,22 @@ export function DealsFilterPanel({
     <aside className="crm-surface-enter w-full shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-xs lg:w-64">
       <search>
         <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-          <h2 className="text-sm font-semibold text-slate-900">Filter Deals</h2>
+          <h2 className="text-sm font-semibold text-slate-900">
+            {tr("Filter Deals", "Lọc cơ hội")}
+          </h2>
           <Button
             onClick={onReset}
             className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
           >
             <RotateCcwIcon className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Reset</span>
+            <span>{tr("Reset", "Đặt lại")}</span>
           </Button>
         </div>
 
         <div className="space-y-4">
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Search
+              {tr("Search", "Tìm kiếm")}
             </FieldLabel>
             <InputGroup className="flex items-center rounded-md border border-slate-300 bg-white px-2.5 focus-within:border-blue-600 ">
               <SearchIcon
@@ -92,14 +99,17 @@ export function DealsFilterPanel({
                 type="text"
                 value={filters.search}
                 onValueChange={(value) => update("search", value)}
-                placeholder="Deal, account, contact…"
+                placeholder={tr(
+                  "Deal, account, contact…",
+                  "Cơ hội, công ty, liên hệ…",
+                )}
                 autoCorrect="off"
                 autoCapitalize="none"
                 spellCheck={false}
                 className="h-8 w-full border-0 bg-transparent px-2 text-sm text-slate-900 outline-none placeholder:text-slate-400"
               />
               <InputClear
-                aria-label="Clear search"
+                aria-label={tr("Clear search", "Xóa tìm kiếm")}
                 className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:text-slate-700"
               >
                 <XIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -109,24 +119,27 @@ export function DealsFilterPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Stage
+              {tr("Stage", "Giai đoạn")}
             </FieldLabel>
             <Select
               multiple
-              items={DEAL_STAGE_OPTIONS}
+              items={stageOptions}
               value={filters.stage}
               onValueChange={(next) => update("stage", next as DealStage[])}
-              placeholder="Any stage"
+              placeholder={tr("Any stage", "Mọi giai đoạn")}
             >
               <SelectTrigger className="flex h-8 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-800">
-                <SelectValue maxLabels={1} getMoreLabel={(c) => `+${c} more`} />
+                <SelectValue
+                  maxLabels={1}
+                  getMoreLabel={(c) => tr(`+${c} more`, `+${c} khác`)}
+                />
                 <ChevronDownIcon
                   className="h-3.5 w-3.5 text-slate-500"
                   aria-hidden="true"
                 />
               </SelectTrigger>
               <SelectContent className="max-h-60 min-w-56 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                {DEAL_STAGE_OPTIONS.map((option) => (
+                {stageOptions.map((option) => (
                   <SelectItem
                     key={option.value}
                     value={option.value}
@@ -147,7 +160,7 @@ export function DealsFilterPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Deal Owner
+              {tr("Deal Owner", "Người phụ trách")}
             </FieldLabel>
             <Select
               items={ownerOptions}
@@ -185,7 +198,7 @@ export function DealsFilterPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Account
+              {tr("Account", "Công ty")}
             </FieldLabel>
             <Select
               items={accountSelectOptions}
@@ -224,7 +237,7 @@ export function DealsFilterPanel({
           <div className="grid grid-cols-2 gap-2">
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Min Value
+                {tr("Min Value", "Giá trị tối thiểu")}
               </FieldLabel>
               <Input
                 inputMode="numeric"
@@ -236,13 +249,13 @@ export function DealsFilterPanel({
             </Field>
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Max Value
+                {tr("Max Value", "Giá trị tối đa")}
               </FieldLabel>
               <Input
                 inputMode="numeric"
                 value={filters.maxValue}
                 onValueChange={(value) => update("maxValue", value)}
-                placeholder="Any"
+                placeholder={tr("Any", "Bất kỳ")}
                 className="h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-900"
               />
             </Field>
@@ -251,7 +264,7 @@ export function DealsFilterPanel({
           <div className="grid grid-cols-2 gap-2">
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Closing From
+                {tr("Closing From", "Chốt từ ngày")}
               </FieldLabel>
               <Input
                 type="date"
@@ -262,7 +275,7 @@ export function DealsFilterPanel({
             </Field>
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Closing To
+                {tr("Closing To", "Chốt đến ngày")}
               </FieldLabel>
               <Input
                 type="date"

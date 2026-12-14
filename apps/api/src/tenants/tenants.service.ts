@@ -99,6 +99,7 @@ export class TenantsService {
 
     const tenant = await this.tenantsRepository.createWithOptionalOwner({
       ...input,
+      plan: 'FREE',
       name,
       slug,
       defaultLocale,

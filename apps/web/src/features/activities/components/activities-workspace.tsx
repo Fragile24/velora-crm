@@ -20,13 +20,21 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BulkActionBar } from "@/components/crm/bulk-action-bar";
+import {
+  BulkActionBar,
+  BulkActionButton,
+  BulkActionGroup,
+  BulkActionLink,
+  BulkActionSeparator,
+} from "@/components/crm/bulk-action-bar";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import type { SortOrder } from "@/components/crm/data-table";
 import { PaginationBar } from "@/components/crm/pagination-bar";
-import { invalidateApiCache } from "@/lib/api-client";
+import { invalidateApiCache, peekApiCache } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   buildActivitySearchParams,
@@ -37,9 +45,9 @@ import {
   serializeActivityFilters,
 } from "../activities.api";
 import {
-  ACTIVITY_MODULE_CONFIG,
   countActiveFilters,
   EMPTY_ACTIVITY_FILTERS,
+  getLocalizedActivityModuleConfig,
 } from "../activities.constants";
 import type {
   AccountOption,
@@ -51,16 +59,28 @@ import type {
 } from "../activities.types";
 import { ActivitiesFilterPanel } from "./activities-filter-panel";
 import { ActivitiesTable } from "./activities-table";
-import { ExportActivitiesDialog } from "./export-activities-dialog";
-import { MassUpdateDialog } from "./mass-update-dialog";
+
+const ExportActivitiesDialog = dynamic(
+  () =>
+    import("./export-activities-dialog").then((m) => m.ExportActivitiesDialog),
+  { ssr: false },
+);
+const MassUpdateDialog = dynamic(
+  () => import("./mass-update-dialog").then((m) => m.MassUpdateDialog),
+  { ssr: false },
+);
 
 interface ActivitiesWorkspaceProps {
   moduleType: ActivityModuleType;
 }
 
 export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
-  const config = ACTIVITY_MODULE_CONFIG[moduleType];
   const { tenantSlug, members } = useTenant();
+  const { t, tr, locale } = useI18n();
+  const config = useMemo(
+    () => getLocalizedActivityModuleConfig(moduleType, locale),
+    [moduleType, locale],
+  );
   const [showFilters, setShowFilters] = useState(true);
   const [filters, setFilters] = useState<ActivityFilters>(
     EMPTY_ACTIVITY_FILTERS,
@@ -70,9 +90,26 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
   const [sortBy, setSortBy] = useState("createdAt");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
 
-  const [activities, setActivities] = useState<ActivityRecord[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const initialCached = useMemo(
+    () =>
+      peekApiCache<{ items: ActivityRecord[]; meta: { total: number } }>(
+        `/api${config.basePath}?${buildActivitySearchParams(moduleType, {
+          filters: EMPTY_ACTIVITY_FILTERS,
+          page: 1,
+          pageSize: 25,
+          sortBy: "createdAt",
+          sortOrder: "desc",
+        }).toString()}`,
+        tenantSlug,
+      ),
+    [config.basePath, moduleType, tenantSlug],
+  );
+
+  const [activities, setActivities] = useState<ActivityRecord[]>(
+    () => initialCached?.items ?? [],
+  );
+  const [total, setTotal] = useState(() => initialCached?.meta.total ?? 0);
+  const [loading, setLoading] = useState(() => !initialCached);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [accountOptions, setAccountOptions] = useState<AccountOption[]>([]);
@@ -91,9 +128,9 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
   );
 
   const triggerRefresh = useCallback(() => {
-    invalidateApiCache();
+    invalidateApiCache([`/api${config.basePath}`]);
     setRefreshTick((tick) => tick + 1);
-  }, []);
+  }, [config.basePath]);
 
   const lastSearchRef = useRef(filters.search);
 
@@ -109,10 +146,10 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
 
   useEffect(() => {
     const controller = new AbortController();
-    // Debounce typing only; pagination, sorting, and filter clicks fetch now.
     const searchChanged = lastSearchRef.current !== filters.search;
     lastSearchRef.current = filters.search;
-    const timer = window.setTimeout(() => {
+
+    const run = () => {
       listActivities(moduleType, queryState, tenantSlug, controller.signal)
         .then((response) => {
           setActivities(response.items);
@@ -123,12 +160,18 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
         .catch((err) => {
           if (controller.signal.aborted) return;
           setFetchError(
-            err instanceof Error ? err.message : "Failed to load records",
+            err instanceof Error ? err.message : "__load_records_failed__",
           );
           setLoading(false);
         });
-    }, searchChanged ? 140 : 0);
+    };
 
+    if (!searchChanged) {
+      run();
+      return () => controller.abort();
+    }
+
+    const timer = window.setTimeout(run, 140);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -209,7 +252,12 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
   const handleSingleDelete = async () => {
     if (!deleteTarget) return;
     await deleteActivity(moduleType, deleteTarget.id, tenantSlug);
-    toast.success(`Deleted ${deleteTarget.subject}`);
+    toast.success(
+      tr(
+        `Deleted ${deleteTarget.subject}`,
+        `Đã xóa ${deleteTarget.subject}`,
+      ),
+    );
     setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
     setDeleteTarget(null);
     triggerRefresh();
@@ -222,7 +270,10 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
       tenantSlug,
     );
     toast.success(
-      `Deleted ${result.deletedCount} ${config.plural.toLowerCase()}`,
+      tr(
+        `Deleted ${result.deletedCount} ${config.plural.toLowerCase()}`,
+        `Đã xóa ${result.deletedCount} ${config.plural.toLowerCase()}`,
+      ),
     );
     clearSelection();
     triggerRefresh();
@@ -244,7 +295,7 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <FilterIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            <span>Filters</span>
+            <span>{tr("Filters", "Bộ lọc")}</span>
             {activeFilterCount > 0 ? (
               <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-xs font-semibold text-blue-700">
                 {activeFilterCount}
@@ -260,7 +311,7 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
               className="h-4 w-4 text-slate-500"
               aria-hidden="true"
             />
-            <span>Export</span>
+            <span>{tr("Export", "Xuất dữ liệu")}</span>
           </Button>
 
           <Button
@@ -271,12 +322,12 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
               className="h-4 w-4 text-slate-500"
               aria-hidden="true"
             />
-            <span>Print View</span>
+            <span>{tr("Print View", "Bản in")}</span>
           </Button>
 
           <Menu>
             <MenuTrigger className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
-              <span>Actions</span>
+              <span>{tr("Actions", "Thao tác")}</span>
               <ChevronDownIcon
                 className="h-4 w-4 text-slate-500"
                 aria-hidden="true"
@@ -295,7 +346,7 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
                 <MenuItemIcon>
                   <PencilLineIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Mass Update
+                {tr("Mass Update", "Cập nhật hàng loạt")}
               </MenuItem>
               <MenuItem
                 onSelect={() => setExportOpen(true)}
@@ -304,7 +355,10 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
                 <MenuItemIcon>
                   <DownloadIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Export {config.plural}
+                {tr(
+                  `Export ${config.plural}`,
+                  `Xuất ${config.plural.toLowerCase()}`,
+                )}
               </MenuItem>
               <MenuItem
                 render={<Link href={printHref} />}
@@ -313,7 +367,7 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
                 <MenuItemIcon>
                   <PrinterIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Print View
+                {tr("Print View", "Bản in")}
               </MenuItem>
               <MenuSeparator className="my-1 h-px bg-slate-100" />
               <MenuItem
@@ -325,7 +379,7 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
                 <MenuItemIcon>
                   <Trash2Icon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Mass Delete
+                {tr("Mass Delete", "Xóa hàng loạt")}
               </MenuItem>
             </MenuContent>
           </Menu>
@@ -335,7 +389,10 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
               setLoading(true);
               triggerRefresh();
             }}
-            aria-label={`Refresh ${config.plural.toLowerCase()}`}
+            aria-label={tr(
+              `Refresh ${config.plural.toLowerCase()}`,
+              `Làm mới danh sách ${config.plural.toLowerCase()}`,
+            )}
             className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
           >
             <RefreshCwIcon className="h-4 w-4" aria-hidden="true" />
@@ -346,7 +403,12 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
             className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
           >
             <PlusIcon className="h-4 w-4" aria-hidden="true" />
-            <span>Create {config.singular}</span>
+            <span>
+              {tr(
+                `Create ${config.singular}`,
+                `Tạo ${config.singular.toLowerCase()}`,
+              )}
+            </span>
           </Button>
         </div>
       </div>
@@ -356,48 +418,11 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
         >
-          {fetchError}
+          {fetchError === "__load_records_failed__"
+            ? tr("Failed to load records", "Không thể tải dữ liệu")
+            : fetchError}
         </div>
       ) : null}
-
-      <BulkActionBar
-        selectedCount={selectedIds.length}
-        pageCount={activities.length}
-        totalMatching={total}
-        selectAllMatching={selectAllMatching}
-        onSelectAllMatching={setSelectAllMatching}
-        onClearSelection={clearSelection}
-        entityLabel={config.plural.toLowerCase()}
-      >
-        <Button
-          onClick={() => setMassUpdateOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <PencilLineIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Mass Update</span>
-        </Button>
-        <Button
-          onClick={() => setExportOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <DownloadIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Export</span>
-        </Button>
-        <Button
-          render={<Link href={printHref} />}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <PrinterIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Print</span>
-        </Button>
-        <Button
-          onClick={() => setMassDeleteOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-red-600 px-2.5 text-xs font-medium text-white hover:bg-red-700"
-        >
-          <Trash2Icon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Mass Delete</span>
-        </Button>
-      </BulkActionBar>
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         {showFilters ? (
@@ -429,6 +454,51 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
             onResetFilters={
               activeFilterCount > 0 ? handleResetFilters : undefined
             }
+            topBar={
+              <BulkActionBar
+                selectedCount={selectedIds.length}
+                pageCount={activities.length}
+                totalMatching={total}
+                selectAllMatching={selectAllMatching}
+                onSelectAllMatching={setSelectAllMatching}
+                onClearSelection={clearSelection}
+                entityLabel={config.plural.toLowerCase()}
+              >
+                <BulkActionGroup label={t("bulk.group.primary")}>
+                  <BulkActionButton
+                    onClick={() => setMassUpdateOpen(true)}
+                    icon={<PencilLineIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.update")}
+                  </BulkActionButton>
+                </BulkActionGroup>
+                <BulkActionSeparator />
+                <BulkActionGroup label={t("bulk.group.output")}>
+                  <BulkActionButton
+                    onClick={() => setExportOpen(true)}
+                    icon={<DownloadIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.export")}
+                  </BulkActionButton>
+                  <BulkActionLink
+                    href={printHref}
+                    icon={<PrinterIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.print")}
+                  </BulkActionLink>
+                </BulkActionGroup>
+                <BulkActionSeparator />
+                <BulkActionGroup label={t("bulk.group.danger")}>
+                  <BulkActionButton
+                    variant="danger"
+                    onClick={() => setMassDeleteOpen(true)}
+                    icon={<Trash2Icon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.delete")}
+                  </BulkActionButton>
+                </BulkActionGroup>
+              </BulkActionBar>
+            }
           />
 
           <PaginationBar
@@ -452,51 +522,76 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
         }}
         title={
           deleteTarget
-            ? `Delete ${deleteTarget.subject}?`
-            : `Delete ${config.singular}?`
+            ? tr(
+                `Delete ${deleteTarget.subject}?`,
+                `Xóa ${deleteTarget.subject}?`,
+              )
+            : tr(
+                `Delete ${config.singular}?`,
+                `Xóa ${config.singular.toLowerCase()}?`,
+              )
         }
-        description={`This permanently removes the ${config.singular.toLowerCase()} from this workspace.`}
-        confirmLabel={`Delete ${config.singular}`}
+        description={tr(
+          `This permanently removes the ${config.singular.toLowerCase()} from this workspace.`,
+          `Thao tác này sẽ xóa vĩnh viễn ${config.singular.toLowerCase()} khỏi không gian làm việc này.`,
+        )}
+        confirmLabel={tr(
+          `Delete ${config.singular}`,
+          `Xóa ${config.singular.toLowerCase()}`,
+        )}
         onConfirm={handleSingleDelete}
       />
 
       <ConfirmDeleteDialog
         open={massDeleteOpen}
         onOpenChange={setMassDeleteOpen}
-        title={`Delete ${selectedCount} selected ${config.plural.toLowerCase()}?`}
-        description={`This permanently deletes all selected ${config.plural.toLowerCase()} from this workspace.`}
-        confirmLabel={`Delete ${selectedCount} ${config.singular}${
-          selectedCount === 1 ? "" : "s"
-        }`}
+        title={tr(
+          `Delete ${selectedCount} selected ${config.plural.toLowerCase()}?`,
+          `Xóa ${selectedCount} ${config.plural.toLowerCase()} đã chọn?`,
+        )}
+        description={tr(
+          `This permanently deletes all selected ${config.plural.toLowerCase()} from this workspace.`,
+          `Thao tác này sẽ xóa vĩnh viễn tất cả ${config.plural.toLowerCase()} đã chọn khỏi không gian làm việc này.`,
+        )}
+        confirmLabel={tr(
+          `Delete ${selectedCount} ${config.singular}${
+            selectedCount === 1 ? "" : "s"
+          }`,
+          `Xóa ${selectedCount} ${config.singular.toLowerCase()}`,
+        )}
         onConfirm={handleMassDelete}
       />
 
-      <MassUpdateDialog
-        moduleType={moduleType}
-        open={massUpdateOpen}
-        onOpenChange={setMassUpdateOpen}
-        target={bulkTarget}
-        targetCount={selectedCount}
-        tenantSlug={tenantSlug}
-        members={members}
-        onSuccess={() => {
-          clearSelection();
-          triggerRefresh();
-        }}
-      />
+      {massUpdateOpen ? (
+        <MassUpdateDialog
+          moduleType={moduleType}
+          open={massUpdateOpen}
+          onOpenChange={setMassUpdateOpen}
+          target={bulkTarget}
+          targetCount={selectedCount}
+          tenantSlug={tenantSlug}
+          members={members}
+          onSuccess={() => {
+            clearSelection();
+            triggerRefresh();
+          }}
+        />
+      ) : null}
 
-      <ExportActivitiesDialog
-        moduleType={moduleType}
-        open={exportOpen}
-        onOpenChange={setExportOpen}
-        selectedIds={selectedIds}
-        selectAllMatching={selectAllMatching}
-        totalMatching={total}
-        filters={filters}
-        sortBy={sortBy}
-        sortOrder={sortOrder}
-        tenantSlug={tenantSlug}
-      />
+      {exportOpen ? (
+        <ExportActivitiesDialog
+          moduleType={moduleType}
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          selectedIds={selectedIds}
+          selectAllMatching={selectAllMatching}
+          totalMatching={total}
+          filters={filters}
+          sortBy={sortBy}
+          sortOrder={sortOrder}
+          tenantSlug={tenantSlug}
+        />
+      ) : null}
     </div>
   );
 }

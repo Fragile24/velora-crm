@@ -3,7 +3,7 @@
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   CRM_FORM_ALERT_CLASS,
   CRM_FORM_BAR_CLASS,
@@ -15,6 +15,7 @@ import {
   CRM_FORM_SUBTITLE_CLASS,
   CRM_FORM_TITLE_CLASS,
 } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   createActivity,
@@ -24,9 +25,9 @@ import {
   updateActivity,
 } from "../activities.api";
 import {
-  ACTIVITY_MODULE_CONFIG,
   activityToFormValues,
   createEmptyActivityForm,
+  getLocalizedActivityModuleConfig,
 } from "../activities.constants";
 import type {
   AccountOption,
@@ -50,9 +51,13 @@ export function ActivityForm({
   mode,
   initialActivity,
 }: ActivityFormProps) {
-  const config = ACTIVITY_MODULE_CONFIG[moduleType];
   const router = useRouter();
   const { tenantSlug, members } = useTenant();
+  const { tr, locale } = useI18n();
+  const config = useMemo(
+    () => getLocalizedActivityModuleConfig(moduleType, locale),
+    [moduleType, locale],
+  );
   const formRef = useRef<HTMLFormElement>(null);
   const subjectRef = useRef<HTMLInputElement>(null);
   const intentRef = useRef<"save" | "save-and-new">("save");
@@ -158,7 +163,12 @@ export function ActivityForm({
           values,
           tenantSlug,
         );
-        toast.success(`Updated ${config.singular.toLowerCase()} ${updated.subject}`);
+        toast.success(
+          tr(
+            `Updated ${config.singular.toLowerCase()} ${updated.subject}`,
+            `Đã cập nhật ${config.singular.toLowerCase()} ${updated.subject}`,
+          ),
+        );
         if (intent === "save-and-new") {
           router.push(`${config.basePath}/new`);
         } else {
@@ -167,7 +177,10 @@ export function ActivityForm({
       } else {
         const created = await createActivity(moduleType, values, tenantSlug);
         toast.success(
-          `Created ${config.singular.toLowerCase()} ${created.subject}`,
+          tr(
+            `Created ${config.singular.toLowerCase()} ${created.subject}`,
+            `Đã tạo ${config.singular.toLowerCase()} ${created.subject}`,
+          ),
         );
         if (intent === "save-and-new") {
           setValues({
@@ -181,7 +194,9 @@ export function ActivityForm({
       }
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Failed to save record";
+        err instanceof Error
+          ? err.message
+          : tr("Failed to save record", "Không thể lưu bản ghi");
       setSubmitError(message);
       toast.error(message);
     } finally {
@@ -215,14 +230,23 @@ export function ActivityForm({
           <div>
             <h1 id="activity-form-heading" className={CRM_FORM_TITLE_CLASS}>
               {mode === "edit"
-                ? `Edit ${config.singular}${
-                    initialActivity ? ` — ${initialActivity.subject}` : ""
-                  }`
-                : `Create ${config.singular}`}
+                ? tr(
+                    `Edit ${config.singular}${
+                      initialActivity ? ` — ${initialActivity.subject}` : ""
+                    }`,
+                    `Chỉnh sửa ${config.singular.toLowerCase()}${
+                      initialActivity ? ` — ${initialActivity.subject}` : ""
+                    }`,
+                  )
+                : tr(
+                    `Create ${config.singular}`,
+                    `Tạo ${config.singular.toLowerCase()}`,
+                  )}
             </h1>
             <p className={CRM_FORM_SUBTITLE_CLASS}>
-              Fields marked with <span className="text-red-600">*</span> are
-              required.
+              {tr("Fields marked with", "Các trường đánh dấu")}{" "}
+              <span className="text-red-600">*</span>{" "}
+              {tr("are required.", "là bắt buộc.")}
             </p>
           </div>
 
@@ -233,7 +257,7 @@ export function ActivityForm({
               onClick={handleCancel}
               className={CRM_FORM_BTN_SECONDARY_CLASS}
             >
-              Cancel
+              {tr("Cancel", "Hủy")}
             </Button>
 
             <Button
@@ -243,7 +267,7 @@ export function ActivityForm({
               onClick={() => triggerSubmit("save-and-new")}
               className={CRM_FORM_BTN_OUTLINE_CLASS}
             >
-              Save and New
+              {tr("Save and New", "Lưu và tạo mới")}
             </Button>
 
             <Button
@@ -255,7 +279,7 @@ export function ActivityForm({
               }}
               className={CRM_FORM_BTN_PRIMARY_CLASS}
             >
-              {submitting ? "Saving…" : "Save"}
+              {submitting ? tr("Saving…", "Đang lưu…") : tr("Save", "Lưu")}
             </Button>
           </div>
         </div>

@@ -1,19 +1,13 @@
 "use client";
 
 import { PencilIcon, Trash2Icon } from "lucide-react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { sanitizeNoteHtml } from "../notes.html";
 import type { NoteRecord } from "../notes.types";
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).slice(0, 2);
   return parts.map((part) => part[0]?.toUpperCase() ?? "").join("") || "?";
-}
-
-function formatTimestamp(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
 }
 
 function wasEdited(note: NoteRecord): boolean {
@@ -39,7 +33,9 @@ export function NoteCard({
   onEdit: (note: NoteRecord) => void;
   onDelete: (note: NoteRecord) => void;
 }) {
-  const authorName = note.author?.name ?? "Removed member";
+  const { tr, locale, formatDateTime } = useI18n();
+  const authorName =
+    note.author?.name ?? tr("Removed member", "Thành viên đã rời nhóm");
   const html = sanitizeNoteHtml(note.bodyHtml);
 
   return (
@@ -66,9 +62,9 @@ export function NoteCard({
               </p>
               <p className="text-xs text-slate-500">
                 <time dateTime={note.createdAt}>
-                  {formatTimestamp(note.createdAt)}
+                  {formatDateTime(note.createdAt)}
                 </time>
-                {wasEdited(note) ? " · Edited" : ""}
+                {wasEdited(note) ? tr(" · Edited", " · Đã chỉnh sửa") : ""}
               </p>
             </div>
 
@@ -77,8 +73,12 @@ export function NoteCard({
                 {canEdit ? (
                   <button
                     type="button"
-                    aria-label={`Edit note by ${authorName}`}
-                    title="Edit note"
+                    aria-label={
+                      locale === "vi"
+                        ? `Chỉnh sửa ghi chú của ${authorName}`
+                        : `Edit note by ${authorName}`
+                    }
+                    title={tr("Edit note", "Chỉnh sửa ghi chú")}
                     onClick={() => onEdit(note)}
                     className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                   >
@@ -88,8 +88,12 @@ export function NoteCard({
                 {canDelete ? (
                   <button
                     type="button"
-                    aria-label={`Delete note by ${authorName}`}
-                    title="Delete note"
+                    aria-label={
+                      locale === "vi"
+                        ? `Xóa ghi chú của ${authorName}`
+                        : `Delete note by ${authorName}`
+                    }
+                    title={tr("Delete note", "Xóa ghi chú")}
                     onClick={() => onDelete(note)}
                     className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                   >
@@ -106,7 +110,9 @@ export function NoteCard({
               dangerouslySetInnerHTML={{ __html: html }}
             />
           ) : (
-            <p className="text-sm italic text-slate-400">This note is empty.</p>
+            <p className="text-sm italic text-slate-400">
+              {tr("This note is empty.", "Ghi chú này trống.")}
+            </p>
           )}
         </div>
       </div>

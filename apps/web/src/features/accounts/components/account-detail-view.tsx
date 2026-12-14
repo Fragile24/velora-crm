@@ -28,11 +28,13 @@ import {
 } from "@/components/crm/form-styles";
 import { DocumentsSection } from "@/features/documents/components/documents-section";
 import { NotesSection } from "@/features/notes/components/notes-section";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { deleteAccount, getAccount } from "../accounts.api";
 import {
   formatAccountRevenue,
   getAccountTypeLabel,
+  getIndustryLabel,
   TYPE_BADGE_CLASSES,
 } from "../accounts.constants";
 import type { AccountRecord } from "../accounts.types";
@@ -40,6 +42,8 @@ import type { AccountRecord } from "../accounts.types";
 export function AccountDetailView({ accountId }: { accountId: string }) {
   const router = useRouter();
   const { tenantSlug } = useTenant();
+  const { tr, locale, formatDateTime } = useI18n();
+  const numberLocale = locale === "vi" ? "vi-VN" : "en-US";
   const [account, setAccount] = useState<AccountRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +60,9 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
       })
       .catch((err) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : "Account not found");
+        setError(
+          err instanceof Error && err.message ? err.message : "__not_found__",
+        );
         setLoading(false);
       });
     return () => {
@@ -67,14 +73,18 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
   const handleDelete = async () => {
     if (!account) return;
     await deleteAccount(account.id, tenantSlug);
-    toast.success(`Deleted account ${account.name}`);
+    toast.success(
+      tr(`Deleted account ${account.name}`, `Đã xóa công ty ${account.name}`),
+    );
     router.push("/accounts");
   };
 
   if (loading) {
     return (
       <div className={CRM_FORM_BODY_CLASS}>
-        <p className="text-sm text-slate-500">Loading account details…</p>
+        <p className="text-sm text-slate-500">
+          {tr("Loading account details…", "Đang tải thông tin công ty…")}
+        </p>
       </div>
     );
   }
@@ -83,13 +93,15 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
     return (
       <div className={`${CRM_FORM_BODY_CLASS} space-y-4`}>
         <p role="alert" className="text-sm text-red-600">
-          {error ?? "Account not found"}
+          {error && error !== "__not_found__"
+            ? error
+            : tr("Account not found", "Không tìm thấy công ty")}
         </p>
         <Link
           href="/accounts"
           className="text-sm font-medium text-blue-700 hover:underline"
         >
-          ← Back to Accounts
+          {tr("← Back to Accounts", "← Quay lại danh sách công ty")}
         </Link>
       </div>
     );
@@ -105,7 +117,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
               className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900"
             >
               <ArrowLeftIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Back to Accounts</span>
+              <span>{tr("Back to Accounts", "Quay lại danh sách công ty")}</span>
             </Link>
 
             <div className="flex flex-wrap items-center gap-3">
@@ -122,11 +134,16 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
                   <span
                     className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${TYPE_BADGE_CLASSES[account.type]}`}
                   >
-                    {getAccountTypeLabel(account.type)}
+                    {getAccountTypeLabel(account.type, locale)}
                   </span>
                 </div>
                 <p className={CRM_FORM_SUBTITLE_CLASS}>
-                  {[account.domain, account.industry]
+                  {[
+                    account.domain,
+                    account.industry
+                      ? getIndustryLabel(account.industry, locale)
+                      : null,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
@@ -140,21 +157,21 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               <PrinterIcon className="h-4 w-4" aria-hidden="true" />
-              <span>Print</span>
+              <span>{tr("Print", "In")}</span>
             </Button>
             <Button
               render={<Link href={`/accounts/${account.id}/edit`} />}
               className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
             >
               <PencilIcon className="h-4 w-4" aria-hidden="true" />
-              <span>Edit Account</span>
+              <span>{tr("Edit Account", "Chỉnh sửa")}</span>
             </Button>
             <Button
               onClick={() => setDeleteOpen(true)}
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-sm font-medium text-red-600 hover:bg-red-50"
             >
               <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-              <span>Delete</span>
+              <span>{tr("Delete", "Xóa")}</span>
             </Button>
           </div>
         </div>
@@ -167,73 +184,124 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
           }
         >
           <section className={CRM_FORM_SECTION_CLASS}>
-            <h2 className={CRM_FORM_LEGEND_CLASS}>Account Information</h2>
+            <h2 className={CRM_FORM_LEGEND_CLASS}>
+              {tr("Account Information", "Thông tin công ty")}
+            </h2>
             <dl className={CRM_FORM_GRID_CLASS}>
               <DetailField
-                label="Account Owner"
-                value={account.owner?.name ?? "Unassigned"}
+                label={tr("Account Owner", "Người phụ trách")}
+                value={account.owner?.name ?? tr("Unassigned", "Chưa phân công")}
               />
-              <DetailField label="Account Name" value={account.name} />
-              <DetailField label="Domain" value={account.domain} />
               <DetailField
-                label="Type"
-                value={getAccountTypeLabel(account.type)}
+                label={tr("Account Name", "Tên công ty")}
+                value={account.name}
               />
-              <DetailField label="Industry" value={account.industry} />
-              <DetailField label="Email" value={account.email} />
-              <DetailField label="Phone" value={account.phone} />
-              <DetailField label="Fax" value={account.fax} />
-              <DetailField label="Website" value={account.website} />
               <DetailField
-                label="No. of Employees"
+                label={tr("Domain", "Tên miền")}
+                value={account.domain}
+              />
+              <DetailField
+                label={tr("Type", "Loại")}
+                value={getAccountTypeLabel(account.type, locale)}
+              />
+              <DetailField
+                label={tr("Industry", "Ngành nghề")}
                 value={
-                  account.noOfEmployees !== null
-                    ? String(account.noOfEmployees)
+                  account.industry
+                    ? getIndustryLabel(account.industry, locale)
                     : null
                 }
               />
               <DetailField
-                label="Annual Revenue"
-                value={formatAccountRevenue(account.annualRevenue)}
+                label={tr("Email", "Email")}
+                value={account.email}
               />
               <DetailField
-                label="Contacts"
+                label={tr("Phone", "Điện thoại")}
+                value={account.phone}
+              />
+              <DetailField label={tr("Fax", "Fax")} value={account.fax} />
+              <DetailField
+                label={tr("Website", "Website")}
+                value={account.website}
+              />
+              <DetailField
+                label={tr("No. of Employees", "Số nhân viên")}
+                value={
+                  account.noOfEmployees !== null
+                    ? account.noOfEmployees.toLocaleString(numberLocale)
+                    : null
+                }
+              />
+              <DetailField
+                label={tr("Annual Revenue", "Doanh thu năm")}
+                value={formatAccountRevenue(account.annualRevenue, locale)}
+              />
+              <DetailField
+                label={tr("Contacts", "Liên hệ")}
                 value={String(account.contactCount)}
               />
-              <DetailField label="Deals" value={String(account.dealCount)} />
               <DetailField
-                label="Created"
-                value={new Date(account.createdAt).toLocaleString()}
+                label={tr("Deals", "Cơ hội")}
+                value={String(account.dealCount)}
               />
               <DetailField
-                label="Last Updated"
-                value={new Date(account.updatedAt).toLocaleString()}
+                label={tr("Created", "Ngày tạo")}
+                value={formatDateTime(account.createdAt)}
               />
-            </dl>
-          </section>
-
-          <section className={CRM_FORM_SECTION_CLASS}>
-            <h2 className={CRM_FORM_LEGEND_CLASS}>Address</h2>
-            <dl className={CRM_FORM_GRID_CLASS}>
-              <DetailField label="Country / Region" value={account.country} />
               <DetailField
-                label="Flat / House No. / Building / Apartment Name"
-                value={account.building}
+                label={tr("Last Updated", "Cập nhật gần nhất")}
+                value={formatDateTime(account.updatedAt)}
               />
-              <DetailField label="Street Address" value={account.street} />
-              <DetailField label="City" value={account.city} />
-              <DetailField label="State / Province" value={account.state} />
-              <DetailField label="Zip / Postal Code" value={account.zipCode} />
-              <DetailField label="Coordinates" value={account.coordinates} />
             </dl>
           </section>
 
           <section className={CRM_FORM_SECTION_CLASS}>
             <h2 className={CRM_FORM_LEGEND_CLASS}>
-              Description Information
+              {tr("Address", "Địa chỉ")}
+            </h2>
+            <dl className={CRM_FORM_GRID_CLASS}>
+              <DetailField
+                label={tr("Country / Region", "Quốc gia / Khu vực")}
+                value={account.country}
+              />
+              <DetailField
+                label={tr(
+                  "Flat / House No. / Building / Apartment Name",
+                  "Số nhà / Căn hộ / Tòa nhà",
+                )}
+                value={account.building}
+              />
+              <DetailField
+                label={tr("Street Address", "Đường / Phố")}
+                value={account.street}
+              />
+              <DetailField
+                label={tr("City", "Thành phố")}
+                value={account.city}
+              />
+              <DetailField
+                label={tr("State / Province", "Tỉnh / Bang")}
+                value={account.state}
+              />
+              <DetailField
+                label={tr("Zip / Postal Code", "Mã bưu chính")}
+                value={account.zipCode}
+              />
+              <DetailField
+                label={tr("Coordinates", "Tọa độ")}
+                value={account.coordinates}
+              />
+            </dl>
+          </section>
+
+          <section className={CRM_FORM_SECTION_CLASS}>
+            <h2 className={CRM_FORM_LEGEND_CLASS}>
+              {tr("Description Information", "Thông tin mô tả")}
             </h2>
             <p className="whitespace-pre-wrap text-base leading-7 text-slate-700">
-              {account.description || "No description provided."}
+              {account.description ||
+                tr("No description provided.", "Chưa có mô tả.")}
             </p>
           </section>
 
@@ -253,9 +321,12 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
       <ConfirmDeleteDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        title={`Delete ${account.name}?`}
-        description="This permanently deletes this account. Its contacts and deals stay, but will no longer be linked to a account."
-        confirmLabel="Delete Account"
+        title={tr(`Delete ${account.name}?`, `Xóa ${account.name}?`)}
+        description={tr(
+          "This permanently deletes this account. Its contacts and deals stay, but will no longer be linked to an account.",
+          "Thao tác này sẽ xóa vĩnh viễn công ty này. Các liên hệ và cơ hội liên quan vẫn được giữ lại nhưng sẽ không còn liên kết với công ty.",
+        )}
+        confirmLabel={tr("Delete Account", "Xóa công ty")}
         onConfirm={handleDelete}
       />
     </div>

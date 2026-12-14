@@ -9,10 +9,8 @@ import {
 } from "@ui-sdk/react/tabs";
 import { HistoryIcon, LayoutDashboardIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
-
-const TAB_CLASS =
-  "-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-1 pb-3 pt-1 text-sm font-medium text-slate-500 transition-colors hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30 focus-visible:ring-offset-2 data-selected:border-blue-700 data-selected:text-slate-900";
 
 export function DetailTabs({
   children,
@@ -22,37 +20,39 @@ export function DetailTabs({
   timeline?: ReactNode;
 }) {
   const { can } = useTenant();
+  const { t } = useI18n();
   const showTimeline = Boolean(timeline) && can("history:read");
+
+  if (!showTimeline) {
+    return <div className="flex flex-col gap-7">{children}</div>;
+  }
 
   return (
     <Tabs defaultValue="overview" className="flex flex-col gap-5">
-      <TabsList
-        aria-label="Record views"
-        className="no-print relative flex w-fit items-center gap-6 border-b border-slate-200"
-      >
-        <TabsTab value="overview" className={TAB_CLASS}>
-          <TabsTabIcon>
-            <LayoutDashboardIcon className="h-4 w-4" aria-hidden="true" />
-          </TabsTabIcon>
-          <span>Overview</span>
-        </TabsTab>
-        {showTimeline ? (
-          <TabsTab value="timeline" className={TAB_CLASS}>
+      <div className="no-print flex items-center justify-between gap-4">
+        <TabsList aria-label="Record views" className="detail-tabs-list">
+          <TabsTab value="overview" className="detail-tab">
+            <TabsTabIcon>
+              <LayoutDashboardIcon className="h-4 w-4" aria-hidden="true" />
+            </TabsTabIcon>
+            <span>{t("timeline.overviewTab")}</span>
+          </TabsTab>
+          <TabsTab value="timeline" className="detail-tab">
             <TabsTabIcon>
               <HistoryIcon className="h-4 w-4" aria-hidden="true" />
             </TabsTabIcon>
-            <span>Timeline</span>
+            <span>{t("timeline.tab")}</span>
           </TabsTab>
-        ) : null}
-      </TabsList>
+        </TabsList>
+      </div>
 
-      <TabsPanel value="overview" keepMounted>
+      <TabsPanel value="overview" keepMounted className="detail-tab-panel">
         <div className="flex flex-col gap-7">{children}</div>
       </TabsPanel>
 
-      {showTimeline ? (
-        <TabsPanel value="timeline">{timeline}</TabsPanel>
-      ) : null}
+      <TabsPanel value="timeline" className="detail-tab-panel">
+        <div>{timeline}</div>
+      </TabsPanel>
     </Tabs>
   );
 }

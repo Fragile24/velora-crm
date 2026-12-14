@@ -1,3 +1,4 @@
+import { getLocaleTag, type LocaleCode } from "@/lib/i18n/locales";
 import type {
   DealFilters,
   DealFormValues,
@@ -14,6 +15,25 @@ export const DEAL_STAGE_OPTIONS: { value: DealStage; label: string }[] = [
   { value: "LOST", label: "Lost" },
 ];
 
+const DEAL_STAGE_LABELS_VI: Record<DealStage, string> = {
+  LEAD: "Khách hàng tiềm năng",
+  QUALIFIED: "Đạt tiêu chuẩn",
+  PROPOSAL: "Đề xuất",
+  NEGOTIATION: "Đàm phán",
+  WON: "Thành công",
+  LOST: "Thất bại",
+};
+
+export function getDealStageOptions(
+  locale: LocaleCode,
+): { value: DealStage; label: string }[] {
+  if (locale !== "vi") return DEAL_STAGE_OPTIONS;
+  return DEAL_STAGE_OPTIONS.map((item) => ({
+    value: item.value,
+    label: DEAL_STAGE_LABELS_VI[item.value] ?? item.label,
+  }));
+}
+
 export const CURRENCY_OPTIONS: { value: string; label: string }[] = [
   { value: "USD", label: "USD — US Dollar" },
   { value: "EUR", label: "EUR — Euro" },
@@ -26,6 +46,29 @@ export const CURRENCY_OPTIONS: { value: string; label: string }[] = [
   { value: "BRL", label: "BRL — Brazilian Real" },
   { value: "SEK", label: "SEK — Swedish Krona" },
 ];
+
+const CURRENCY_LABELS_VI: Record<string, string> = {
+  USD: "USD — Đô la Mỹ",
+  EUR: "EUR — Euro",
+  GBP: "GBP — Bảng Anh",
+  CAD: "CAD — Đô la Canada",
+  AUD: "AUD — Đô la Úc",
+  JPY: "JPY — Yên Nhật",
+  CHF: "CHF — Franc Thụy Sĩ",
+  INR: "INR — Rupee Ấn Độ",
+  BRL: "BRL — Real Brazil",
+  SEK: "SEK — Krona Thụy Điển",
+};
+
+export function getCurrencyOptions(
+  locale: LocaleCode,
+): { value: string; label: string }[] {
+  if (locale !== "vi") return CURRENCY_OPTIONS;
+  return CURRENCY_OPTIONS.map((item) => ({
+    value: item.value,
+    label: CURRENCY_LABELS_VI[item.value] ?? item.label,
+  }));
+}
 
 export const EXPORT_COLUMNS = [
   { key: "ownerName", label: "Deal Owner" },
@@ -40,6 +83,35 @@ export const EXPORT_COLUMNS = [
   { key: "createdAt", label: "Created At" },
   { key: "updatedAt", label: "Updated At" },
 ] as const;
+
+const EXPORT_COLUMN_LABELS_VI: Record<
+  (typeof EXPORT_COLUMNS)[number]["key"],
+  string
+> = {
+  ownerName: "Người phụ trách",
+  title: "Tên cơ hội",
+  accountName: "Công ty",
+  contactName: "Liên hệ",
+  stage: "Giai đoạn",
+  value: "Giá trị",
+  currency: "Tiền tệ",
+  expectedCloseAt: "Ngày chốt dự kiến",
+  description: "Mô tả",
+  createdAt: "Ngày tạo",
+  updatedAt: "Cập nhật lần cuối",
+};
+
+export function getExportColumns(
+  locale: LocaleCode,
+): { key: (typeof EXPORT_COLUMNS)[number]["key"]; label: string }[] {
+  if (locale !== "vi") {
+    return EXPORT_COLUMNS.map((col) => ({ key: col.key, label: col.label }));
+  }
+  return EXPORT_COLUMNS.map((col) => ({
+    key: col.key,
+    label: EXPORT_COLUMN_LABELS_VI[col.key] ?? col.label,
+  }));
+}
 
 export const CORE_EXPORT_COLUMN_KEYS = [
   "title",
@@ -91,7 +163,13 @@ export function dealToFormValues(deal: DealRecord): DealFormValues {
   };
 }
 
-export function getStageLabel(stage: DealStage): string {
+export function getStageLabel(
+  stage: DealStage,
+  locale: LocaleCode = "en",
+): string {
+  if (locale === "vi") {
+    return DEAL_STAGE_LABELS_VI[stage] ?? stage;
+  }
   return (
     DEAL_STAGE_OPTIONS.find((item) => item.value === stage)?.label ?? stage
   );
@@ -109,22 +187,27 @@ export const STAGE_BADGE_CLASSES: Record<DealStage, string> = {
 export function formatDealValue(
   value: number | null,
   currency: string,
+  locale: LocaleCode = "en",
 ): string {
   if (value === null || Number.isNaN(value)) return "—";
+  const tag = getLocaleTag(locale);
   try {
-    return new Intl.NumberFormat("en-US", {
+    return new Intl.NumberFormat(tag, {
       style: "currency",
       currency: currency || "USD",
       maximumFractionDigits: 0,
     }).format(value);
   } catch {
-    return `${currency} ${value.toLocaleString()}`;
+    return `${currency} ${value.toLocaleString(tag)}`;
   }
 }
 
-export function formatDealDate(value: string | null): string {
+export function formatDealDate(
+  value: string | null,
+  locale: LocaleCode = "en",
+): string {
   if (!value) return "—";
-  return new Date(value).toLocaleDateString();
+  return new Date(value).toLocaleDateString(getLocaleTag(locale));
 }
 
 export function countActiveFilters(filters: DealFilters): number {

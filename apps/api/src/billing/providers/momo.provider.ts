@@ -143,6 +143,9 @@ export interface MomoIpnPayload extends MomoApiPayload {
 export function verifyMomoIpn(payload: MomoIpnPayload): boolean {
   const config = getMomoConfig();
   if (!config.enabled || !payload.signature) return false;
+  if (payload.partnerCode && payload.partnerCode !== config.partnerCode) {
+    return false;
+  }
 
   const expected = buildMomoIpnSignature({
     accessKey: config.accessKey,

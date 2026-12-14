@@ -87,6 +87,7 @@ describe('TenantGuard', () => {
       slug: 'velora',
       name: 'Velora Inc',
       status: 'ACTIVE',
+      plan: 'PRO',
     });
     const { context, request } = createHttpContext({
       'x-tenant-slug': 'velora',
@@ -98,12 +99,39 @@ describe('TenantGuard', () => {
         tenantId: 't_active',
         slug: 'velora',
         name: 'Velora Inc',
+        plan: 'PRO',
       });
       expect(tenantContext.getOrThrow()).toEqual({
         tenantId: 't_active',
         slug: 'velora',
         name: 'Velora Inc',
+        plan: 'PRO',
       });
+    });
+  });
+
+  it('auto-downgrades an expired non-Stripe paid subscription to FREE on entry', async () => {
+    vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
+    findFirstMock.mockResolvedValue({
+      id: 't_expired',
+      slug: 'velora',
+      name: 'Velora Inc',
+      status: 'ACTIVE',
+      plan: 'PRO',
+      billingSubscription: {
+        plan: 'PRO',
+        currentPeriodEnd: new Date(Date.now() - 60_000),
+        stripeSubscriptionId: null,
+      },
+    });
+    const { context, request } = createHttpContext({
+      'x-tenant-slug': 'velora',
+    });
+
+    await tenantContext.runWithScope(async () => {
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request.tenant?.plan).toBe('FREE');
+      expect(tenantContext.getOrThrow().plan).toBe('FREE');
     });
   });
 });

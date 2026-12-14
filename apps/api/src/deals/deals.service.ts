@@ -2,7 +2,9 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import {
   buildPaginatedResponse,
   type PaginatedResponse,
@@ -41,7 +43,10 @@ import type {
 
 @Injectable()
 export class DealsService {
-  constructor(private readonly dealsRepository: DealsRepository) {}
+  constructor(
+    private readonly dealsRepository: DealsRepository,
+    @Optional() private readonly entitlements?: PlanEntitlementsService,
+  ) {}
 
   async findAll(
     rawQuery: Record<string, string | string[] | undefined>,
@@ -66,9 +71,14 @@ export class DealsService {
 
   async create(input: CreateDealDto): Promise<DealResponseDto> {
     const normalized = this.normalizeDealPayload(input, true);
-    const deal = await this.dealsRepository.create(
-      normalized as CreateDealDto,
-    );
+    const run = async () => {
+      await this.entitlements?.assertRecordCapacity(1);
+      return this.dealsRepository.create(normalized as CreateDealDto);
+    };
+    const deal =
+      typeof this.entitlements?.runWithQuotaLock === 'function'
+        ? await this.entitlements.runWithQuotaLock('records', run)
+        : await run();
     return toDealResponse(deal);
   }
 

@@ -30,10 +30,12 @@ import { DocumentsSection } from "@/features/documents/components/documents-sect
 import { NotesSection } from "@/features/notes/components/notes-section";
 import { LeadCampaignsSection } from "@/features/record-links/components/lead-campaigns-section";
 import { LeadDealsSection } from "@/features/record-links/components/lead-deals-section";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { deleteLead, getLead } from "../leads.api";
 import {
   formatCurrency,
+  getIndustryLabel,
   getRatingLabel,
   getSourceLabel,
   getStatusLabel,
@@ -44,6 +46,7 @@ import type { LeadRecord } from "../leads.types";
 export function LeadDetailView({ leadId }: { leadId: string }) {
   const router = useRouter();
   const { tenantSlug } = useTenant();
+  const { tr, locale } = useI18n();
   const [lead, setLead] = useState<LeadRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +63,7 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
       })
       .catch((err) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : "Lead not found");
+        setError(err instanceof Error ? err.message : "__not_found__");
         setLoading(false);
       });
     return () => {
@@ -71,14 +74,21 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
   const handleDelete = async () => {
     if (!lead) return;
     await deleteLead(lead.id, tenantSlug);
-    toast.success(`Deleted lead ${lead.fullName}`);
+    toast.success(
+      tr(
+        `Deleted lead ${lead.fullName}`,
+        `Đã xóa khách hàng tiềm năng ${lead.fullName}`,
+      ),
+    );
     router.push("/leads");
   };
 
   if (loading) {
     return (
       <div className={CRM_FORM_BODY_CLASS}>
-        <p className="text-sm text-slate-500">Loading lead details…</p>
+        <p className="text-sm text-slate-500">
+          {tr("Loading lead details…", "Đang tải thông tin khách hàng tiềm năng…")}
+        </p>
       </div>
     );
   }
@@ -87,13 +97,15 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
     return (
       <div className={`${CRM_FORM_BODY_CLASS} space-y-4`}>
         <p role="alert" className="text-sm text-red-600">
-          {error ?? "Lead not found"}
+          {error && error !== "__not_found__"
+            ? error
+            : tr("Lead not found", "Không tìm thấy khách hàng tiềm năng")}
         </p>
         <Link
           href="/leads"
           className="text-sm font-medium text-blue-700 hover:underline"
         >
-          ← Back to Leads
+          {tr("← Back to Leads", "← Quay lại danh sách")}
         </Link>
       </div>
     );
@@ -109,7 +121,7 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
               className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900"
             >
               <ArrowLeftIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Back to Leads</span>
+              <span>{tr("Back to Leads", "Quay lại danh sách")}</span>
             </Link>
 
             <div className="flex flex-wrap items-center gap-3">
@@ -124,7 +136,7 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
                   <span
                     className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${STATUS_BADGE_CLASSES[lead.leadStatus]}`}
                   >
-                    {getStatusLabel(lead.leadStatus)}
+                    {getStatusLabel(lead.leadStatus, locale)}
                   </span>
                 </div>
                 <p className={CRM_FORM_SUBTITLE_CLASS}>
@@ -140,21 +152,21 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               <PrinterIcon className="h-4 w-4" aria-hidden="true" />
-              <span>Print</span>
+              <span>{tr("Print", "In")}</span>
             </Button>
             <Button
               render={<Link href={`/leads/${lead.id}/edit`} />}
               className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
             >
               <PencilIcon className="h-4 w-4" aria-hidden="true" />
-              <span>Edit Lead</span>
+              <span>{tr("Edit Lead", "Chỉnh sửa")}</span>
             </Button>
             <Button
               onClick={() => setDeleteOpen(true)}
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-sm font-medium text-red-600 hover:bg-red-50"
             >
               <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-              <span>Delete</span>
+              <span>{tr("Delete", "Xóa")}</span>
             </Button>
           </div>
         </div>
@@ -167,36 +179,62 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
           }
         >
           <section className={CRM_FORM_SECTION_CLASS}>
-            <h2 className={CRM_FORM_LEGEND_CLASS}>Lead Information</h2>
+            <h2 className={CRM_FORM_LEGEND_CLASS}>
+              {tr("Lead Information", "Thông tin khách hàng tiềm năng")}
+            </h2>
             <dl className={CRM_FORM_GRID_CLASS}>
               <DetailField
-                label="Lead Owner"
-                value={lead.owner?.name ?? "Unassigned"}
+                label={tr("Lead Owner", "Người phụ trách")}
+                value={lead.owner?.name ?? tr("Unassigned", "Chưa phân công")}
               />
-              <DetailField label="First Name" value={lead.firstName} />
-              <DetailField label="Last Name" value={lead.lastName} />
-              <DetailField label="Company" value={lead.company} />
-              <DetailField label="Title" value={lead.title} />
-              <DetailField label="Email" value={lead.email} />
               <DetailField
-                label="Secondary Email"
+                label={tr("First Name", "Tên")}
+                value={lead.firstName}
+              />
+              <DetailField
+                label={tr("Last Name", "Họ")}
+                value={lead.lastName}
+              />
+              <DetailField
+                label={tr("Company", "Công ty")}
+                value={lead.company}
+              />
+              <DetailField
+                label={tr("Title", "Chức danh")}
+                value={lead.title}
+              />
+              <DetailField label={tr("Email", "Email")} value={lead.email} />
+              <DetailField
+                label={tr("Secondary Email", "Email phụ")}
                 value={lead.secondaryEmail}
               />
-              <DetailField label="Phone" value={lead.phone} />
-              <DetailField label="Mobile" value={lead.mobile} />
-              <DetailField label="Fax" value={lead.fax} />
-              <DetailField label="Website" value={lead.website} />
               <DetailField
-                label="Lead Source"
-                value={getSourceLabel(lead.leadSource)}
+                label={tr("Phone", "Điện thoại")}
+                value={lead.phone}
               />
               <DetailField
-                label="Lead Status"
-                value={getStatusLabel(lead.leadStatus)}
+                label={tr("Mobile", "Di động")}
+                value={lead.mobile}
               />
-              <DetailField label="Industry" value={lead.industry} />
+              <DetailField label={tr("Fax", "Fax")} value={lead.fax} />
               <DetailField
-                label="No. of Employees"
+                label={tr("Website", "Website")}
+                value={lead.website}
+              />
+              <DetailField
+                label={tr("Lead Source", "Nguồn khách hàng")}
+                value={getSourceLabel(lead.leadSource, locale)}
+              />
+              <DetailField
+                label={tr("Lead Status", "Trạng thái")}
+                value={getStatusLabel(lead.leadStatus, locale)}
+              />
+              <DetailField
+                label={tr("Industry", "Ngành nghề")}
+                value={lead.industry ? getIndustryLabel(lead.industry, locale) : null}
+              />
+              <DetailField
+                label={tr("No. of Employees", "Số nhân viên")}
                 value={
                   lead.noOfEmployees !== null
                     ? String(lead.noOfEmployees)
@@ -204,44 +242,74 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
                 }
               />
               <DetailField
-                label="Annual Revenue"
+                label={tr("Annual Revenue", "Doanh thu hằng năm")}
                 value={formatCurrency(lead.annualRevenue)}
               />
               <DetailField
-                label="Rating"
-                value={getRatingLabel(lead.rating)}
+                label={tr("Rating", "Đánh giá")}
+                value={getRatingLabel(lead.rating, locale)}
               />
               <DetailField
-                label="Email Opt Out"
-                value={lead.emailOptOut ? "Yes" : "No"}
+                label={tr("Email Opt Out", "Từ chối nhận email")}
+                value={lead.emailOptOut ? tr("Yes", "Có") : tr("No", "Không")}
               />
-              <DetailField label="Skype ID" value={lead.skypeId} />
-              <DetailField label="Twitter" value={lead.twitter} />
-            </dl>
-          </section>
-
-          <section className={CRM_FORM_SECTION_CLASS}>
-            <h2 className={CRM_FORM_LEGEND_CLASS}>Address</h2>
-            <dl className={CRM_FORM_GRID_CLASS}>
-              <DetailField label="Country / Region" value={lead.country} />
               <DetailField
-                label="Flat / House No. / Building / Apartment Name"
-                value={lead.building}
+                label={tr("Skype ID", "Skype ID")}
+                value={lead.skypeId}
               />
-              <DetailField label="Street Address" value={lead.street} />
-              <DetailField label="City" value={lead.city} />
-              <DetailField label="State / Province" value={lead.state} />
-              <DetailField label="Zip / Postal Code" value={lead.zipCode} />
-              <DetailField label="Coordinates" value={lead.coordinates} />
+              <DetailField
+                label={tr("Twitter", "Twitter")}
+                value={lead.twitter}
+              />
             </dl>
           </section>
 
           <section className={CRM_FORM_SECTION_CLASS}>
             <h2 className={CRM_FORM_LEGEND_CLASS}>
-              Description Information
+              {tr("Address", "Địa chỉ")}
+            </h2>
+            <dl className={CRM_FORM_GRID_CLASS}>
+              <DetailField
+                label={tr("Country / Region", "Quốc gia / Khu vực")}
+                value={lead.country}
+              />
+              <DetailField
+                label={tr(
+                  "Flat / House No. / Building / Apartment Name",
+                  "Căn hộ / Số nhà / Tòa nhà",
+                )}
+                value={lead.building}
+              />
+              <DetailField
+                label={tr("Street Address", "Địa chỉ đường phố")}
+                value={lead.street}
+              />
+              <DetailField
+                label={tr("City", "Thành phố")}
+                value={lead.city}
+              />
+              <DetailField
+                label={tr("State / Province", "Tỉnh / Bang")}
+                value={lead.state}
+              />
+              <DetailField
+                label={tr("Zip / Postal Code", "Mã bưu chính")}
+                value={lead.zipCode}
+              />
+              <DetailField
+                label={tr("Coordinates", "Tọa độ")}
+                value={lead.coordinates}
+              />
+            </dl>
+          </section>
+
+          <section className={CRM_FORM_SECTION_CLASS}>
+            <h2 className={CRM_FORM_LEGEND_CLASS}>
+              {tr("Description Information", "Mô tả")}
             </h2>
             <p className="whitespace-pre-wrap text-base leading-7 text-slate-700">
-              {lead.description || "No description provided."}
+              {lead.description ||
+                tr("No description provided.", "Chưa có mô tả.")}
             </p>
           </section>
 
@@ -260,9 +328,12 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
       <ConfirmDeleteDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        title={`Delete ${lead.fullName}?`}
-        description="This permanently deletes this lead from the workspace."
-        confirmLabel="Delete Lead"
+        title={tr(`Delete ${lead.fullName}?`, `Xóa ${lead.fullName}?`)}
+        description={tr(
+          "This permanently deletes this lead from the workspace.",
+          "Thao tác này sẽ xóa vĩnh viễn khách hàng tiềm năng này khỏi không gian làm việc.",
+        )}
+        confirmLabel={tr("Delete Lead", "Xóa khách hàng tiềm năng")}
         onConfirm={handleDelete}
       />
     </div>

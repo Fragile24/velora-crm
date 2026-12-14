@@ -1,58 +1,92 @@
 "use client";
 
 import { Button } from "@ui-sdk/react/button";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import {
-  BILLING_PROVIDER_LABELS,
-  BILLING_STATUS_LABELS,
   billingStatusClass,
   formatBillingAmount,
   formatBillingDate,
+  getBillingProviderLabel,
+  getBillingStatusLabel,
+  PLAN_LABELS,
 } from "../billing.format";
 import type { BillingPayment } from "../billing.types";
 
 interface BillingPaymentHistoryProps {
   payments: BillingPayment[];
-  canManage: boolean;
+  canReview: boolean;
   busy: string | null;
-  locale: string;
+  locale?: string;
   onConfirm: (paymentId: string) => void;
   onReject: (paymentId: string) => void;
 }
 
+function formatPaymentDescription(
+  payment: BillingPayment,
+  locale: string,
+): string {
+  const planLabel = PLAN_LABELS[payment.plan];
+  if (locale === "vi") {
+    if (!payment.description) {
+      return `Gói ${planLabel}`;
+    }
+    const match = /^(.+?)\s+plan,\s+(monthly|yearly)$/i.exec(
+      payment.description.trim(),
+    );
+    if (match) {
+      const [, matchedPlan, matchedInterval] = match;
+      const intervalVi =
+        matchedInterval.toLowerCase() === "yearly" ? "theo năm" : "theo tháng";
+      return `Gói ${matchedPlan}, ${intervalVi}`;
+    }
+    return payment.description;
+  }
+  return payment.description ?? `${planLabel} plan`;
+}
+
 export function BillingPaymentHistory({
   payments,
-  canManage,
+  canReview,
   busy,
   locale,
   onConfirm,
   onReject,
 }: BillingPaymentHistoryProps) {
+  const { tr, locale: ctxLocale } = useI18n();
+  const activeLocale = locale ?? ctxLocale;
+
   return (
-    <section aria-label="Payment history" className="space-y-3">
+    <section
+      aria-label={tr("Payment history", "Lịch sử thanh toán")}
+      className="crm-deferred-section space-y-3"
+    >
       <div>
-        <h2 className="text-base font-semibold text-slate-900">
-          Payment history
+        <h2 className="text-base font-semibold text-[var(--text-primary)]">
+          {tr("Payment history", "Lịch sử thanh toán")}
         </h2>
-        <p className="mt-0.5 text-sm text-slate-600">
-          Recent charges and transfers for this workspace.
+        <p className="mt-0.5 text-sm text-[var(--text-muted)]">
+          {tr(
+            "Recent charges and transfers for this workspace.",
+            "Các khoản thanh toán và chuyển khoản gần đây của không gian làm việc này.",
+          )}
         </p>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="crm-surface-card overflow-hidden rounded-xl border border-[var(--border-card)] bg-[var(--surface-card)]">
         <div className="crm-table-wrapper">
           <table className="crm-table">
             <thead>
               <tr>
-                <th scope="col">Date</th>
-                <th scope="col">Description</th>
-                <th scope="col">Method</th>
+                <th scope="col">{tr("Date", "Ngày")}</th>
+                <th scope="col">{tr("Description", "Mô tả")}</th>
+                <th scope="col">{tr("Method", "Phương thức")}</th>
                 <th scope="col" className="text-right">
-                  Amount
+                  {tr("Amount", "Số tiền")}
                 </th>
-                <th scope="col">Status</th>
-                {canManage ? (
+                <th scope="col">{tr("Status", "Trạng thái")}</th>
+                {canReview ? (
                   <th scope="col" className="w-40 text-right">
-                    Actions
+                    {tr("Actions", "Thao tác")}
                   </th>
                 ) : null}
               </tr>
@@ -61,38 +95,42 @@ export function BillingPaymentHistory({
               {payments.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={canManage ? 6 : 5}
-                    className="py-10 text-center text-sm text-slate-500"
+                    colSpan={canReview ? 6 : 5}
+                    className="py-10 text-center text-sm text-[var(--text-muted)]"
                   >
-                    No payments yet. Your first paid plan will appear here.
+                    {tr(
+                      "No payments yet. Your first paid plan will appear here.",
+                      "Chưa có giao dịch thanh toán nào. Giao dịch đầu tiên sẽ hiển thị tại đây.",
+                    )}
                   </td>
                 </tr>
               ) : (
                 payments.map((payment) => {
                   const reviewable =
-                    canManage &&
+                    canReview &&
                     payment.provider === "BANK" &&
                     (payment.status === "PENDING" ||
                       payment.status === "AWAITING_REVIEW");
                   return (
                     <tr key={payment.id}>
-                      <td className="whitespace-nowrap text-sm text-slate-600">
-                        {formatBillingDate(payment.createdAt, locale) ?? "—"}
+                      <td className="whitespace-nowrap text-sm text-[var(--text-muted)]">
+                        {formatBillingDate(payment.createdAt, activeLocale) ??
+                          "—"}
                       </td>
-                      <td className="text-sm text-slate-900">
-                        {payment.description ?? `${payment.plan} plan`}
-                        <span className="ml-2 font-mono text-xs text-slate-500">
+                      <td className="text-sm text-[var(--text-primary)]">
+                        {formatPaymentDescription(payment, activeLocale)}
+                        <span className="ml-2 font-mono text-xs text-[var(--text-muted)]">
                           {payment.reference}
                         </span>
                       </td>
-                      <td className="text-sm text-slate-700">
-                        {BILLING_PROVIDER_LABELS[payment.provider]}
+                      <td className="text-sm text-[var(--text-secondary)]">
+                        {getBillingProviderLabel(payment.provider, activeLocale)}
                       </td>
-                      <td className="whitespace-nowrap text-right text-sm font-medium text-slate-900 tabular-nums">
+                      <td className="whitespace-nowrap text-right text-sm font-medium text-[var(--text-primary)] tabular-nums">
                         {formatBillingAmount(
                           payment.amount,
                           payment.currency,
-                          locale,
+                          activeLocale,
                         )}
                       </td>
                       <td>
@@ -101,10 +139,10 @@ export function BillingPaymentHistory({
                             payment.status,
                           )}`}
                         >
-                          {BILLING_STATUS_LABELS[payment.status]}
+                          {getBillingStatusLabel(payment.status, activeLocale)}
                         </span>
                       </td>
-                      {canManage ? (
+                      {canReview ? (
                         <td className="text-right">
                           {reviewable ? (
                             <div className="inline-flex items-center gap-1.5">
@@ -112,21 +150,21 @@ export function BillingPaymentHistory({
                                 type="button"
                                 disabled={busy !== null}
                                 onClick={() => onConfirm(payment.id)}
-                                className="inline-flex h-7 items-center rounded-md bg-blue-700 px-2.5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-60"
+                                className="inline-flex h-7 items-center rounded-md bg-[var(--accent)] px-2.5 text-xs font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
                               >
                                 {busy === `confirm:${payment.id}`
-                                  ? "Saving…"
-                                  : "Confirm"}
+                                  ? tr("Saving…", "Đang lưu…")
+                                  : tr("Confirm", "Xác nhận")}
                               </Button>
                               <Button
                                 type="button"
                                 disabled={busy !== null}
                                 onClick={() => onReject(payment.id)}
-                                className="inline-flex h-7 items-center rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                                className="inline-flex h-7 items-center rounded-md border border-[var(--border-control)] bg-[var(--surface-control-on-card)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-control-hover)] disabled:opacity-60"
                               >
                                 {busy === `reject:${payment.id}`
-                                  ? "Saving…"
-                                  : "Reject"}
+                                  ? tr("Saving…", "Đang lưu…")
+                                  : tr("Reject", "Từ chối")}
                               </Button>
                             </div>
                           ) : (

@@ -1,3 +1,4 @@
+import type { LocaleCode } from "@/lib/i18n/locales";
 import type {
   ContactFilters,
   ContactFormValues,
@@ -14,6 +15,21 @@ export const CONTACT_STATUS_OPTIONS: {
   { value: "INACTIVE", label: "Inactive" },
 ];
 
+export const CONTACT_STATUS_VI_LABELS: Record<ContactStatus, string> = {
+  LEAD: "Khách hàng tiềm năng",
+  ACTIVE: "Đang hoạt động",
+  INACTIVE: "Không hoạt động",
+};
+
+export function getLocalizedContactStatusOptions(
+  locale: LocaleCode,
+): { value: ContactStatus; label: string }[] {
+  return CONTACT_STATUS_OPTIONS.map((option) => ({
+    value: option.value,
+    label: locale === "vi" ? CONTACT_STATUS_VI_LABELS[option.value] : option.label,
+  }));
+}
+
 export const DEPARTMENT_OPTIONS = [
   "Sales",
   "Marketing",
@@ -27,6 +43,39 @@ export const DEPARTMENT_OPTIONS = [
   "Procurement",
   "Other",
 ];
+
+export const DEPARTMENT_VI_LABELS: Record<string, string> = {
+  Sales: "Kinh doanh",
+  Marketing: "Tiếp thị",
+  Engineering: "Kỹ thuật",
+  Product: "Sản phẩm",
+  Finance: "Tài chính",
+  Operations: "Vận hành",
+  "Human Resources": "Nhân sự",
+  "Customer Support": "Hỗ trợ khách hàng",
+  Legal: "Pháp chế",
+  Procurement: "Mua sắm",
+  Other: "Khác",
+};
+
+export function getDepartmentLabel(
+  department: string,
+  locale: LocaleCode = "en",
+): string {
+  if (locale === "vi") {
+    return DEPARTMENT_VI_LABELS[department] ?? department;
+  }
+  return department;
+}
+
+export function getLocalizedDepartmentOptions(
+  locale: LocaleCode,
+): { value: string; label: string }[] {
+  return DEPARTMENT_OPTIONS.map((department) => ({
+    value: department,
+    label: getDepartmentLabel(department, locale),
+  }));
+}
 
 export const EXPORT_COLUMNS = [
   { key: "ownerName", label: "Contact Owner" },
@@ -55,6 +104,45 @@ export const EXPORT_COLUMNS = [
   { key: "description", label: "Description" },
   { key: "createdAt", label: "Created At" },
 ] as const;
+
+export type ExportColumnKey = (typeof EXPORT_COLUMNS)[number]["key"];
+
+export const EXPORT_COLUMN_VI_LABELS: Record<ExportColumnKey, string> = {
+  ownerName: "Người phụ trách",
+  firstName: "Tên",
+  lastName: "Họ",
+  accountName: "Công ty",
+  title: "Chức danh",
+  department: "Phòng ban",
+  email: "Email",
+  secondaryEmail: "Email phụ",
+  phone: "Điện thoại",
+  mobile: "Di động",
+  fax: "Fax",
+  website: "Trang web",
+  status: "Trạng thái liên hệ",
+  emailOptOut: "Từ chối nhận email",
+  skypeId: "Skype ID",
+  twitter: "Twitter",
+  country: "Quốc gia / Khu vực",
+  building: "Số nhà / Tòa nhà",
+  street: "Địa chỉ đường",
+  city: "Thành phố",
+  state: "Tỉnh / Bang",
+  zipCode: "Mã bưu chính",
+  coordinates: "Tọa độ",
+  description: "Mô tả",
+  createdAt: "Ngày tạo",
+};
+
+export function getLocalizedExportColumns(
+  locale: LocaleCode,
+): { key: ExportColumnKey; label: string }[] {
+  return EXPORT_COLUMNS.map((column) => ({
+    key: column.key,
+    label: locale === "vi" ? EXPORT_COLUMN_VI_LABELS[column.key] : column.label,
+  }));
+}
 
 export const CORE_EXPORT_COLUMN_KEYS = [
   "firstName",
@@ -139,7 +227,13 @@ export function contactToFormValues(contact: ContactRecord): ContactFormValues {
   };
 }
 
-export function getStatusLabel(status: ContactStatus): string {
+export function getStatusLabel(
+  status: ContactStatus,
+  locale: LocaleCode = "en",
+): string {
+  if (locale === "vi") {
+    return CONTACT_STATUS_VI_LABELS[status] ?? status;
+  }
   return (
     CONTACT_STATUS_OPTIONS.find((item) => item.value === status)?.label ??
     status

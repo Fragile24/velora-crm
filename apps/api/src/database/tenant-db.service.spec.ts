@@ -30,7 +30,7 @@ describe('TenantDbService', () => {
     const tenantDb = new TenantDbService(prisma, tenantContext);
 
     const result = await tenantContext.runWithTenant(
-      { tenantId: 'tenant_123', slug: 'acme', name: 'Acme' },
+      { tenantId: 'tenant_123', slug: 'acme', name: 'Acme', plan: 'PRO' },
       () =>
         tenantDb.withTenant(async (_client, tenantId) => {
           expect(executeRaw).toHaveBeenCalledTimes(1);

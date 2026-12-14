@@ -1,11 +1,10 @@
 "use client";
 
-import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
-import { RefreshCwIcon } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { invalidateApiCache } from "@/lib/api-client";
+import { invalidateApiCache, peekApiCache } from "@/lib/api-client";
+import { getErrorMessage } from "@/lib/i18n/error-messages";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
@@ -18,36 +17,41 @@ import {
   rejectBankTransfer,
   resumeBillingSubscription,
 } from "../billing.api";
-import { formatBillingDate } from "../billing.format";
 import type {
   BankTransferInfo,
   BillingInterval,
   BillingOverview,
   BillingPayment,
   BillingPlanId,
+  BillingPriceCurrency,
   BillingProviderId,
 } from "../billing.types";
 import { BillingBankTransfer } from "./billing-bank-transfer";
+import { BillingComparisonTable } from "./billing-comparison-table";
 import { BillingPaymentHistory } from "./billing-payment-history";
 import { BillingPlanGrid } from "./billing-plan-grid";
 import { BillingRejectDialog } from "./billing-reject-dialog";
-
-const PAID_PLAN_IDS: readonly BillingPlanId[] = ["PRO", "ENTERPRISE"];
+import { BillingUsageCard } from "./billing-usage-card";
+import { LegalFooterLinks } from "@/features/legal/components/legal-footer-links";
 
 export function BillingPanel() {
-  const { tenantSlug, can } = useTenant();
-  const { locale } = useI18n();
+  const { tenantSlug, activeTenant, can, refreshWorkspace } = useTenant();
+  const { tr, locale } = useI18n();
   const searchParams = useSearchParams();
   const checkoutParam = searchParams.get("checkout");
 
   const canRead = can("billing:read");
   const canManage = can("billing:manage");
 
-  const [overview, setOverview] = useState<BillingOverview | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [overview, setOverview] = useState<BillingOverview | null>(
+    () => peekApiCache<BillingOverview>("/api/billing", tenantSlug) ?? null,
+  );
+  const [loading, setLoading] = useState(() => !overview);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [interval, setInterval] = useState<BillingInterval>("MONTHLY");
+  const [currencyOverride, setCurrencyOverride] =
+    useState<BillingPriceCurrency | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [activePayment, setActivePayment] = useState<BillingPayment | null>(
     null,
@@ -57,19 +61,24 @@ export function BillingPanel() {
 
   const load = useCallback(async () => {
     if (!canRead) return;
-    invalidateApiCache();
+    invalidateApiCache(["/api/billing"]);
     try {
       const data = await fetchBillingOverview(tenantSlug);
       setOverview(data);
       setError(null);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not load billing details.",
+        getErrorMessage(
+          err,
+          "Could not load billing details.",
+          "Không thể tải thông tin thanh toán.",
+          locale,
+        ),
       );
     } finally {
       setLoading(false);
     }
-  }, [canRead, tenantSlug]);
+  }, [canRead, locale, tenantSlug]);
 
   useEffect(() => {
     if (!canRead) return;
@@ -83,9 +92,12 @@ export function BillingPanel() {
       .catch((err: unknown) => {
         if (!active) return;
         setError(
-          err instanceof Error
-            ? err.message
-            : "Could not load billing details.",
+          getErrorMessage(
+            err,
+            "Could not load billing details.",
+            "Không thể tải thông tin thanh toán.",
+            locale,
+          ),
         );
       })
       .finally(() => {
@@ -94,7 +106,7 @@ export function BillingPanel() {
     return () => {
       active = false;
     };
-  }, [canRead, tenantSlug]);
+  }, [canRead, locale, tenantSlug]);
 
   useEffect(() => {
     if (!checkoutParam || checkoutParam === "stripe-cancel") return;
@@ -104,6 +116,7 @@ export function BillingPanel() {
 
     const tick = async () => {
       await load();
+      await refreshWorkspace().catch(() => undefined);
       attempts += 1;
       if (!cancelled && attempts < 6) {
         timer = window.setTimeout(() => void tick(), 4_000);
@@ -115,7 +128,7 @@ export function BillingPanel() {
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-  }, [checkoutParam, load]);
+  }, [checkoutParam, load, refreshWorkspace]);
 
   const startCheckout = async (
     planId: BillingPlanId,
@@ -136,11 +149,21 @@ export function BillingPanel() {
       }
       setActivePayment(result.payment);
       setBankInfo(result.bank);
-      setNotice("Transfer the exact amount and keep the note unchanged.");
+      setNotice(
+        tr(
+          "Transfer the exact amount and keep the note unchanged.",
+          "Chuyển đúng số tiền và giữ nguyên nội dung chuyển khoản.",
+        ),
+      );
       await load();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not start the payment.",
+        getErrorMessage(
+          err,
+          "Could not start the payment.",
+          "Không thể khởi tạo thanh toán.",
+          locale,
+        ),
       );
     } finally {
       setBusy(null);
@@ -158,12 +181,20 @@ export function BillingPanel() {
       );
       setActivePayment(updated);
       setNotice(
-        "Transfer reported. An owner or admin will confirm it shortly.",
+        tr(
+          "Transfer reported. Our billing team will confirm it shortly.",
+          "Đã báo chuyển khoản. Bộ phận thanh toán sẽ xác nhận trong thời gian sớm nhất.",
+        ),
       );
       await load();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not update the payment.",
+        getErrorMessage(
+          err,
+          "Could not update the payment.",
+          "Không thể cập nhật trạng thái thanh toán.",
+          locale,
+        ),
       );
     } finally {
       setBusy(null);
@@ -175,15 +206,26 @@ export function BillingPanel() {
     setError(null);
     try {
       await confirmBankTransfer(tenantSlug, paymentId);
-      toast.success("Transfer confirmed. The plan is active.");
+      toast.success(
+        tr(
+          "Transfer confirmed. The plan is active.",
+          "Đã xác nhận chuyển khoản. Gói dịch vụ đã được kích hoạt.",
+        ),
+      );
       if (activePayment?.id === paymentId) {
         setActivePayment(null);
         setBankInfo(null);
       }
       await load();
+      await refreshWorkspace();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not confirm the transfer.",
+        getErrorMessage(
+          err,
+          "Could not confirm the transfer.",
+          "Không thể xác nhận chuyển khoản.",
+          locale,
+        ),
       );
     } finally {
       setBusy(null);
@@ -194,7 +236,12 @@ export function BillingPanel() {
     if (!rejectTarget) return;
     await rejectBankTransfer(tenantSlug, rejectTarget);
     setRejectTarget(null);
-    setNotice("Transfer rejected. The plan was not changed.");
+    setNotice(
+      tr(
+        "Transfer rejected. The plan was not changed.",
+        "Đã từ chối giao dịch chuyển khoản. Gói dịch vụ không thay đổi.",
+      ),
+    );
     await load();
   };
 
@@ -205,11 +252,20 @@ export function BillingPanel() {
       const next = await cancelBillingSubscription(tenantSlug);
       setOverview(next);
       setNotice(
-        "Your plan stays active until the end of the current period.",
+        tr(
+          "Your plan stays active until the end of the current period.",
+          "Gói của bạn vẫn duy trì đến hết chu kỳ hiện tại.",
+        ),
       );
+      await refreshWorkspace();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not change the plan.",
+        getErrorMessage(
+          err,
+          "Could not change the plan.",
+          "Không thể thay đổi gói dịch vụ.",
+          locale,
+        ),
       );
     } finally {
       setBusy(null);
@@ -222,10 +278,21 @@ export function BillingPanel() {
     try {
       const next = await resumeBillingSubscription(tenantSlug);
       setOverview(next);
-      setNotice("Your plan will keep renewing.");
+      setNotice(
+        tr(
+          "Your plan will keep renewing.",
+          "Gói dịch vụ của bạn sẽ tiếp tục gia hạn.",
+        ),
+      );
+      await refreshWorkspace();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not change the plan.",
+        getErrorMessage(
+          err,
+          "Could not change the plan.",
+          "Không thể thay đổi gói dịch vụ.",
+          locale,
+        ),
       );
     } finally {
       setBusy(null);
@@ -240,7 +307,12 @@ export function BillingPanel() {
       if (result.url) window.location.assign(result.url);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not open card settings.",
+        getErrorMessage(
+          err,
+          "Could not open card settings.",
+          "Không thể mở cổng quản lý thẻ.",
+          locale,
+        ),
       );
     } finally {
       setBusy(null);
@@ -249,40 +321,53 @@ export function BillingPanel() {
 
   if (!canRead) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
-        You do not have access to plan and billing for this workspace.
+      <div className="rounded-xl border border-[var(--border-card)] bg-[var(--surface-card)] p-8 text-center text-sm text-[var(--text-muted)]">
+        {tr(
+          "You do not have access to plan and billing for this workspace.",
+          "Bạn không có quyền xem gói dịch vụ và thanh toán của không gian làm việc này.",
+        )}
       </div>
     );
   }
 
   if (loading && !overview) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-        Loading plan and payments…
+      <div className="rounded-xl border border-[var(--border-card)] bg-[var(--surface-card)] p-10 text-center text-sm text-[var(--text-muted)]">
+        {tr("Loading plan and usage…", "Đang tải gói dịch vụ và mức sử dụng…")}
       </div>
     );
   }
 
   const currentPlan = overview?.plan ?? "FREE";
-  const subscription = overview?.subscription ?? null;
-  const planName =
-    overview?.plans.find((plan) => plan.id === currentPlan)?.name ?? "Free";
-  const periodEnd = formatBillingDate(
-    subscription?.currentPeriodEnd ?? null,
-    locale,
+  const currentPlanDef =
+    overview?.plans.find((plan) => plan.id === currentPlan) ?? null;
+  const displayCurrency: BillingPriceCurrency =
+    currencyOverride ??
+    (activeTenant?.defaultCurrency === "VND" || locale === "vi"
+      ? "VND"
+      : "USD");
+  const hasActiveCardSubscription = Boolean(
+    overview?.subscription?.hasCardSubscription &&
+      overview.subscription.status !== "CANCELED",
   );
   const message =
     notice ??
     (checkoutParam === "stripe-cancel"
-      ? "Payment cancelled. No charge was made."
+      ? tr(
+          "Payment cancelled. No charge was made.",
+          "Đã hủy thanh toán. Không có khoản phí nào được thu.",
+        )
       : checkoutParam
-        ? "Checking your payment. This can take a few seconds."
+        ? tr(
+            "Checking your payment. This can take a few seconds.",
+            "Đang kiểm tra trạng thái thanh toán. Quá trình này có thể mất vài giây.",
+          )
         : null);
 
   return (
     <div className="space-y-6">
       {message ? (
-        <p className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-sm text-blue-900">
+        <p className="rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-sm text-[var(--accent-text)]">
           {message}
         </p>
       ) : null}
@@ -296,78 +381,22 @@ export function BillingPanel() {
         </p>
       ) : null}
 
-      <section
-        aria-label="Current plan"
-        className="rounded-xl border border-slate-200 bg-white p-5"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-medium text-slate-500">Current plan</p>
-            <p className="mt-1 text-xl font-semibold text-slate-900">
-              {planName}
-            </p>
-            <p className="mt-0.5 text-sm text-slate-600">
-              {subscription?.status === "PAST_DUE"
-                ? "The last payment failed. Update your card to keep the plan."
-                : currentPlan === "FREE"
-                  ? "Core CRM access for your whole workspace."
-                  : periodEnd
-                    ? subscription?.cancelAtPeriodEnd
-                      ? `Access ends on ${periodEnd}.`
-                      : `Renews on ${periodEnd}.`
-                    : subscription?.hasCardSubscription
-                      ? "Card subscription active."
-                      : "Active."}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              onClick={() => void load()}
-              aria-label="Refresh billing details"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
-            >
-              <RefreshCwIcon className="h-4 w-4" aria-hidden="true" />
-            </Button>
-
-            {canManage && subscription?.hasCardSubscription ? (
-              <Button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => void openPortal()}
-                className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-              >
-                {busy === "portal" ? "Opening…" : "Manage card"}
-              </Button>
-            ) : null}
-
-            {canManage &&
-            subscription &&
-            PAID_PLAN_IDS.includes(currentPlan) ? (
-              subscription?.cancelAtPeriodEnd ? (
-                <Button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => void resumePlan()}
-                  className="inline-flex h-9 items-center rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60"
-                >
-                  {busy === "resume" ? "Saving…" : "Keep plan"}
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => void cancelPlan()}
-                  className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-                >
-                  {busy === "cancel" ? "Saving…" : "Cancel at period end"}
-                </Button>
-              )
-            ) : null}
-          </div>
-        </div>
-      </section>
+      {overview ? (
+        <BillingUsageCard
+          currentPlan={currentPlan}
+          planName={overview.planName}
+          planDefinition={currentPlanDef}
+          subscription={overview.subscription}
+          usage={overview.usage}
+          canManage={canManage}
+          busy={busy}
+          locale={locale}
+          onRefresh={() => void load()}
+          onOpenPortal={() => void openPortal()}
+          onCancelPlan={() => void cancelPlan()}
+          onResumePlan={() => void resumePlan()}
+        />
+      ) : null}
 
       {activePayment && bankInfo ? (
         <BillingBankTransfer
@@ -385,21 +414,35 @@ export function BillingPanel() {
           plans={overview.plans}
           interval={interval}
           onIntervalChange={setInterval}
+          currency={displayCurrency}
+          onCurrencyChange={setCurrencyOverride}
           providers={overview.providers}
           currentPlan={currentPlan}
+          hasActiveCardSubscription={hasActiveCardSubscription}
           canManage={canManage}
           busy={busy}
           locale={locale}
           onCheckout={(planId, provider) =>
             void startCheckout(planId, provider)
           }
+          onOpenPortal={() => void openPortal()}
+        />
+      ) : null}
+
+      {overview ? (
+        <BillingComparisonTable
+          plans={overview.plans}
+          currentPlan={currentPlan}
+          interval={interval}
+          currency={displayCurrency}
+          locale={locale}
         />
       ) : null}
 
       {overview ? (
         <BillingPaymentHistory
           payments={overview.payments}
-          canManage={canManage}
+          canReview={Boolean(canManage && overview.canReviewBankTransfers)}
           busy={busy}
           locale={locale}
           onConfirm={(paymentId) => void confirmTransfer(paymentId)}
@@ -414,6 +457,10 @@ export function BillingPanel() {
         }}
         onConfirm={rejectTransfer}
       />
+
+      <footer className="border-t border-[var(--border-subtle)] pt-4">
+        <LegalFooterLinks showEntityLine />
+      </footer>
     </div>
   );
 }

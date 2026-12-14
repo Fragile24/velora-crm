@@ -4,15 +4,25 @@ import type {
   HistoryListResponse,
 } from "./history.types";
 
+export function buildRecordHistoryPath(
+  entityType: HistoryEntityType,
+  entityId: string,
+): string {
+  const params = new URLSearchParams({ entityType, entityId });
+  return `/api/history?${params.toString()}`;
+}
+
 export function listRecordHistory(
   entityType: HistoryEntityType,
   entityId: string,
   tenantSlug: string,
   signal?: AbortSignal,
 ): Promise<HistoryListResponse> {
-  const params = new URLSearchParams({ entityType, entityId });
-  return apiFetch<HistoryListResponse>(`/api/history?${params.toString()}`, {
-    tenantSlug,
-    signal,
-  });
+  return apiFetch<HistoryListResponse>(
+    buildRecordHistoryPath(entityType, entityId),
+    {
+      tenantSlug,
+      signal,
+    },
+  );
 }

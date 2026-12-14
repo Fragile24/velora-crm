@@ -10,6 +10,15 @@ export interface SignInDto {
   tenantSlug?: string;
 }
 
+export interface SignUpDto {
+  name?: string;
+  email?: string;
+  password?: string;
+  workspaceName?: string;
+  locale?: string;
+  timezone?: string;
+}
+
 export interface ChangePasswordDto {
   currentPassword?: string;
   newPassword?: string;
@@ -28,6 +37,7 @@ export interface AuthUserDto {
   avatarUrl: string | null;
   preferredLocale: string | null;
   onboardingCompletedAt: Date | null;
+  isPlatformAdmin?: boolean;
 }
 
 export interface AuthWorkspaceDto {

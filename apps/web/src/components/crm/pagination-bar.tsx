@@ -24,13 +24,43 @@ import {
   ChevronRightIcon,
   EllipsisIcon,
 } from "lucide-react";
+import { useMemo } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 
-const PAGE_SIZE_OPTIONS = [
-  { value: "10", label: "10 / page" },
-  { value: "25", label: "25 / page" },
-  { value: "50", label: "50 / page" },
-  { value: "100", label: "100 / page" },
-];
+const PAGE_SIZE_VALUES = ["10", "25", "50", "100"] as const;
+
+const ENTITY_LABELS_VI: Record<string, string> = {
+  lead: "khách hàng tiềm năng",
+  leads: "khách hàng tiềm năng",
+  contact: "liên hệ",
+  contacts: "liên hệ",
+  account: "tổ chức",
+  accounts: "tổ chức",
+  deal: "cơ hội",
+  deals: "cơ hội",
+  task: "công việc",
+  tasks: "công việc",
+  meeting: "cuộc họp",
+  meetings: "cuộc họp",
+  call: "cuộc gọi",
+  calls: "cuộc gọi",
+  campaign: "chiến dịch",
+  campaigns: "chiến dịch",
+  document: "tài liệu",
+  documents: "tài liệu",
+  note: "ghi chú",
+  notes: "ghi chú",
+  record: "bản ghi",
+  records: "bản ghi",
+  member: "thành viên",
+  members: "thành viên",
+  invitation: "lời mời",
+  invitations: "lời mời",
+  event: "sự kiện",
+  events: "sự kiện",
+  activity: "hoạt động",
+  activities: "hoạt động",
+};
 
 interface PaginationBarProps {
   page: number;
@@ -49,20 +79,54 @@ export function PaginationBar({
   onPageSizeChange,
   entityLabel = "records",
 }: PaginationBarProps) {
+  const { tr, locale } = useI18n();
   const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, total);
+
+  const normalizedEntity = entityLabel.trim().toLowerCase();
+  const localizedEntityLabel =
+    locale === "vi"
+      ? (ENTITY_LABELS_VI[normalizedEntity] ?? entityLabel)
+      : entityLabel;
+
+  const pageSizeOptions = useMemo(
+    () =>
+      PAGE_SIZE_VALUES.map((value) => ({
+        value,
+        label: tr(`${value} / page`, `${value} / trang`),
+      })),
+    [tr],
+  );
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm shadow-xs">
       <div className="flex flex-wrap items-center gap-4 text-slate-600 tabular-nums">
         <span>
-          Showing <strong className="font-semibold text-slate-900">{start}–{end}</strong>{" "}
-          of <strong className="font-semibold text-slate-900">{total}</strong>{" "}
-          {entityLabel}
+          {locale === "vi" ? (
+            <>
+              Hiển thị{" "}
+              <strong className="font-semibold text-slate-900">
+                {start}–{end}
+              </strong>{" "}
+              trong tổng số{" "}
+              <strong className="font-semibold text-slate-900">{total}</strong>{" "}
+              {localizedEntityLabel}
+            </>
+          ) : (
+            <>
+              Showing{" "}
+              <strong className="font-semibold text-slate-900">
+                {start}–{end}
+              </strong>{" "}
+              of{" "}
+              <strong className="font-semibold text-slate-900">{total}</strong>{" "}
+              {localizedEntityLabel}
+            </>
+          )}
         </span>
 
         <Select
-          items={PAGE_SIZE_OPTIONS}
+          items={pageSizeOptions}
           value={String(pageSize)}
           onValueChange={(next) => {
             if (typeof next === "string" && next) {
@@ -71,14 +135,14 @@ export function PaginationBar({
           }}
         >
           <SelectTrigger
-            aria-label="Records per page"
+            aria-label={tr("Records per page", "Số bản ghi mỗi trang")}
             className="inline-flex h-8 items-center gap-2 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
             <SelectValue />
             <ChevronDownIcon className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
           </SelectTrigger>
           <SelectContent className="min-w-28 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-            {PAGE_SIZE_OPTIONS.map((option) => (
+            {pageSizeOptions.map((option) => (
               <SelectItem
                 key={option.value}
                 value={option.value}
@@ -95,7 +159,10 @@ export function PaginationBar({
       </div>
 
       <Pagination
-        aria-label={`${entityLabel} pagination`}
+        aria-label={tr(
+          `${localizedEntityLabel} pagination`,
+          `Phân trang ${localizedEntityLabel}`,
+        )}
         total={Math.max(1, total)}
         pageSize={pageSize}
         page={page}
@@ -107,7 +174,7 @@ export function PaginationBar({
               <PaginationItem>
                 <PaginationPrevious className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 data-disabled:opacity-40">
                   <ChevronLeftIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Prev</span>
+                  <span>{tr("Prev", "Trước")}</span>
                 </PaginationPrevious>
               </PaginationItem>
 
@@ -128,7 +195,7 @@ export function PaginationBar({
 
               <PaginationItem>
                 <PaginationNext className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 data-disabled:opacity-40">
-                  <span>Next</span>
+                  <span>{tr("Next", "Sau")}</span>
                   <ChevronRightIcon className="h-3.5 w-3.5" aria-hidden="true" />
                 </PaginationNext>
               </PaginationItem>

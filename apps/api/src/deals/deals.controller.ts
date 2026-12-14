@@ -12,6 +12,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { RequirePlanFeature } from '../billing/require-plan-feature.decorator.js';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
 import type { LinkLeadToDealDto } from '../record-links/dto/link-record.dto.js';
@@ -39,6 +40,7 @@ export class DealsController {
 
   @Patch('mass-update')
   @RequirePermissions(PERMISSIONS.DEALS_BULK)
+  @RequirePlanFeature('bulkActions')
   massUpdate(@Body() body: MassUpdateDealsDto) {
     return this.dealsService.massUpdate(body);
   }
@@ -46,6 +48,7 @@ export class DealsController {
   @Post('mass-delete')
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.DEALS_DELETE, PERMISSIONS.DEALS_BULK)
+  @RequirePlanFeature('bulkActions')
   massDelete(@Body() body: MassDeleteDealsDto) {
     return this.dealsService.massDelete(body);
   }
@@ -54,6 +57,7 @@ export class DealsController {
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   @RequirePermissions(PERMISSIONS.DEALS_EXPORT)
+  @RequirePlanFeature('dataExport')
   async exportDeals(
     @Body() body: ExportDealsDto,
     @Res({ passthrough: true }) res: Response,

@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { CHART_COLORS, formatMetricValue } from "../../analytics.format";
 import type { FunnelWidgetData } from "../../analytics.types";
 
@@ -8,10 +9,12 @@ interface FunnelWidgetProps {
 }
 
 export function FunnelWidget({ data }: FunnelWidgetProps) {
+  const { tr } = useI18n();
+
   if (data.stages.length === 0) {
     return (
       <p className="py-10 text-center text-sm text-slate-500">
-        No funnel stages available.
+        {tr("No funnel stages available.", "Chưa có giai đoạn phễu nào.")}
       </p>
     );
   }
@@ -19,9 +22,10 @@ export function FunnelWidget({ data }: FunnelWidgetProps) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between text-xs text-slate-500">
-        <span>Stage progression</span>
+        <span>{tr("Stage progression", "Tiến độ theo giai đoạn")}</span>
         <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700 tabular-nums">
-          End-stage share: {data.overallConversionPercent}%
+          {tr("End-stage share", "Tỷ lệ đạt giai đoạn cuối")}:{" "}
+          {data.overallConversionPercent}%
         </span>
       </div>
 
@@ -40,7 +44,7 @@ export function FunnelWidget({ data }: FunnelWidgetProps) {
                   {stage.label}
                 </p>
                 <p className="text-[11px] text-slate-500 tabular-nums">
-                  {stage.count} records
+                  {stage.count} {tr("records", "bản ghi")}
                 </p>
               </div>
 
@@ -60,9 +64,12 @@ export function FunnelWidget({ data }: FunnelWidgetProps) {
 
               <div className="text-right text-xs text-slate-500 tabular-nums">
                 {stage.conversionFromPrevious !== null ? (
-                  <span>{stage.conversionFromPrevious}% from prev</span>
+                  <span>
+                    {stage.conversionFromPrevious}%{" "}
+                    {tr("from prev", "so với bước trước")}
+                  </span>
                 ) : (
-                  <span>Entry stage</span>
+                  <span>{tr("Entry stage", "Giai đoạn đầu")}</span>
                 )}
               </div>
             </li>

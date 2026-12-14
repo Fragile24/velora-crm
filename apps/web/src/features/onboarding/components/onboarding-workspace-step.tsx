@@ -1,18 +1,36 @@
 "use client";
 
+import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from "@ui-sdk/react/select";
+import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import { useMemo } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import {
   COMMON_TIMEZONES,
   DATE_FORMAT_OPTIONS,
+  formatOrgCurrency,
+  formatOrgDate,
   SUPPORTED_CURRENCIES,
 } from "@/lib/i18n/locales";
 import {
   ONBOARDING_HINT_CLASS,
   ONBOARDING_INPUT_CLASS,
   ONBOARDING_LABEL_CLASS,
-  ONBOARDING_SELECT_CLASS,
+  ONBOARDING_SELECT_CONTENT_CLASS,
+  ONBOARDING_SELECT_ITEM_CLASS,
+  ONBOARDING_SELECT_TRIGGER_CLASS,
 } from "../onboarding-form-styles";
 import type { OnboardingWorkspaceValues } from "../onboarding.types";
+
+const PREVIEW_SAMPLE_DATE = new Date("2026-12-13T14:30:00Z");
 
 export function OnboardingWorkspaceStep({
   values,
@@ -24,36 +42,56 @@ export function OnboardingWorkspaceStep({
     value: OnboardingWorkspaceValues[K],
   ) => void;
 }) {
+  const { t, locale } = useI18n();
+
+  const timezoneItems = useMemo(() => {
+    const base = [...COMMON_TIMEZONES] as { value: string; label: string }[];
+    if (
+      values.timezone &&
+      !base.some((item) => item.value === values.timezone)
+    ) {
+      return [{ value: values.timezone, label: values.timezone }, ...base];
+    }
+    return base;
+  }, [values.timezone]);
+
+  const currencyItems = useMemo(() => [...SUPPORTED_CURRENCIES], []);
+  const dateFormatItems = useMemo(() => [...DATE_FORMAT_OPTIONS], []);
+
+  const previewCurrency = formatOrgCurrency(
+    values.defaultCurrency === "VND" ? 25000000 : 12500,
+    values.defaultCurrency,
+    locale,
+  );
+  const previewDate = formatOrgDate(PREVIEW_SAMPLE_DATE, {
+    locale,
+    timezone: values.timezone,
+    dateFormat: values.dateFormat,
+  });
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label
-            htmlFor="onboarding-workspace-name"
-            className={ONBOARDING_LABEL_CLASS}
-          >
-            Workspace name
-          </label>
+        <Field name="workspaceName" className="sm:col-span-2">
+          <FieldLabel className={ONBOARDING_LABEL_CLASS}>
+            {t("onboarding.workspace.name")}
+          </FieldLabel>
           <Input
-            id="onboarding-workspace-name"
             name="workspaceName"
             value={values.name}
             onValueChange={(value) => onChange("name", value)}
             autoComplete="organization"
-            placeholder="Northstar Robotics"
-            className={`mt-1.5 ${ONBOARDING_INPUT_CLASS}`}
+            placeholder={t("onboarding.workspace.namePlaceholder")}
+            required
+            className={ONBOARDING_INPUT_CLASS}
           />
-        </div>
+        </Field>
 
-        <div>
-          <label
-            htmlFor="onboarding-workspace-website"
-            className={ONBOARDING_LABEL_CLASS}
-          >
-            Website
-          </label>
+        <Field name="website">
+          <FieldLabel className={ONBOARDING_LABEL_CLASS}>
+            {t("onboarding.workspace.website")}
+          </FieldLabel>
           <Input
-            id="onboarding-workspace-website"
             name="website"
             type="url"
             value={values.website}
@@ -63,101 +101,177 @@ export function OnboardingWorkspaceStep({
             autoCapitalize="none"
             spellCheck={false}
             placeholder="https://company.com"
-            className={`mt-1.5 ${ONBOARDING_INPUT_CLASS}`}
+            className={ONBOARDING_INPUT_CLASS}
           />
-        </div>
+        </Field>
 
-        <div>
-          <label
-            htmlFor="onboarding-workspace-industry"
-            className={ONBOARDING_LABEL_CLASS}
-          >
-            Industry
-          </label>
+        <Field name="industry">
+          <FieldLabel className={ONBOARDING_LABEL_CLASS}>
+            {t("onboarding.workspace.industry")}
+          </FieldLabel>
           <Input
-            id="onboarding-workspace-industry"
             name="industry"
             value={values.industry}
             onValueChange={(value) => onChange("industry", value)}
-            placeholder="Manufacturing"
-            className={`mt-1.5 ${ONBOARDING_INPUT_CLASS}`}
+            placeholder={t("onboarding.workspace.industryPlaceholder")}
+            className={ONBOARDING_INPUT_CLASS}
           />
+        </Field>
+      </div>
+
+      <div className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
+        <p className="text-sm font-medium text-[var(--text-primary)]">
+          {t("onboarding.workspace.regionalHeading")}
+        </p>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field name="timezone" className="sm:col-span-2">
+            <FieldLabel className={ONBOARDING_LABEL_CLASS}>
+              {t("onboarding.workspace.timezone")}
+            </FieldLabel>
+            <Select
+              items={timezoneItems}
+              value={values.timezone}
+              onValueChange={(next) => {
+                if (typeof next === "string" && next) {
+                  onChange("timezone", next);
+                }
+              }}
+            >
+              <SelectTrigger className={ONBOARDING_SELECT_TRIGGER_CLASS}>
+                <span className="truncate">
+                  <SelectValue />
+                </span>
+                <ChevronDownIcon
+                  className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
+                  aria-hidden="true"
+                />
+              </SelectTrigger>
+              <SelectContent
+                sideOffset={4}
+                className={ONBOARDING_SELECT_CONTENT_CLASS}
+              >
+                {timezoneItems.map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    className={ONBOARDING_SELECT_ITEM_CLASS}
+                  >
+                    <span className="truncate">{item.label}</span>
+                    <SelectItemIndicator>
+                      <CheckIcon
+                        className="h-4 w-4 shrink-0 text-[var(--accent-text)]"
+                        aria-hidden="true"
+                      />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Field name="defaultCurrency">
+            <FieldLabel className={ONBOARDING_LABEL_CLASS}>
+              {t("onboarding.workspace.currency")}
+            </FieldLabel>
+            <Select
+              items={currencyItems}
+              value={values.defaultCurrency}
+              onValueChange={(next) => {
+                if (typeof next === "string" && next) {
+                  onChange("defaultCurrency", next);
+                }
+              }}
+            >
+              <SelectTrigger className={ONBOARDING_SELECT_TRIGGER_CLASS}>
+                <span className="truncate">
+                  <SelectValue />
+                </span>
+                <ChevronDownIcon
+                  className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
+                  aria-hidden="true"
+                />
+              </SelectTrigger>
+              <SelectContent
+                sideOffset={4}
+                className={ONBOARDING_SELECT_CONTENT_CLASS}
+              >
+                {currencyItems.map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    className={ONBOARDING_SELECT_ITEM_CLASS}
+                  >
+                    <span className="truncate">{item.label}</span>
+                    <SelectItemIndicator>
+                      <CheckIcon
+                        className="h-4 w-4 shrink-0 text-[var(--accent-text)]"
+                        aria-hidden="true"
+                      />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Field name="dateFormat">
+            <FieldLabel className={ONBOARDING_LABEL_CLASS}>
+              {t("onboarding.workspace.dateFormat")}
+            </FieldLabel>
+            <Select
+              items={dateFormatItems}
+              value={values.dateFormat}
+              onValueChange={(next) => {
+                if (typeof next === "string" && next) {
+                  onChange("dateFormat", next);
+                }
+              }}
+            >
+              <SelectTrigger className={ONBOARDING_SELECT_TRIGGER_CLASS}>
+                <span className="truncate">
+                  <SelectValue />
+                </span>
+                <ChevronDownIcon
+                  className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
+                  aria-hidden="true"
+                />
+              </SelectTrigger>
+              <SelectContent
+                sideOffset={4}
+                className={ONBOARDING_SELECT_CONTENT_CLASS}
+              >
+                {dateFormatItems.map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    className={ONBOARDING_SELECT_ITEM_CLASS}
+                  >
+                    <span className="truncate">{item.label}</span>
+                    <SelectItemIndicator>
+                      <CheckIcon
+                        className="h-4 w-4 shrink-0 text-[var(--accent-text)]"
+                        aria-hidden="true"
+                      />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
         </div>
 
-        <div>
-          <label
-            htmlFor="onboarding-workspace-timezone"
-            className={ONBOARDING_LABEL_CLASS}
-          >
-            Timezone
-          </label>
-          <select
-            id="onboarding-workspace-timezone"
-            name="timezone"
-            value={values.timezone}
-            onChange={(event) => onChange("timezone", event.target.value)}
-            className={`mt-1.5 ${ONBOARDING_SELECT_CLASS}`}
-          >
-            {COMMON_TIMEZONES.map((timezone) => (
-              <option key={timezone.value} value={timezone.value}>
-                {timezone.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label
-            htmlFor="onboarding-workspace-currency"
-            className={ONBOARDING_LABEL_CLASS}
-          >
-            Default currency
-          </label>
-          <select
-            id="onboarding-workspace-currency"
-            name="defaultCurrency"
-            value={values.defaultCurrency}
-            onChange={(event) =>
-              onChange("defaultCurrency", event.target.value)
-            }
-            className={`mt-1.5 ${ONBOARDING_SELECT_CLASS}`}
-          >
-            {SUPPORTED_CURRENCIES.map((currency) => (
-              <option key={currency.value} value={currency.value}>
-                {currency.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label
-            htmlFor="onboarding-workspace-date-format"
-            className={ONBOARDING_LABEL_CLASS}
-          >
-            Date format
-          </label>
-          <select
-            id="onboarding-workspace-date-format"
-            name="dateFormat"
-            value={values.dateFormat}
-            onChange={(event) => onChange("dateFormat", event.target.value)}
-            className={`mt-1.5 ${ONBOARDING_SELECT_CLASS}`}
-          >
-            {DATE_FORMAT_OPTIONS.map((format) => (
-              <option key={format.value} value={format.value}>
-                {format.label}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--surface-inset)] px-3 py-2 text-xs">
+          <span className="text-[var(--text-muted)]">
+            {t("onboarding.workspace.previewLabel")}
+          </span>
+          <span className="font-mono text-[var(--text-primary)]">
+            {previewCurrency} · {previewDate}
+          </span>
         </div>
       </div>
 
-      <p className={ONBOARDING_HINT_CLASS}>
-        These defaults are used across every team member&apos;s workspace. You
-        can fine-tune language, localization, and fiscal settings later in
-        Organization settings.
-      </p>
+      <p className={ONBOARDING_HINT_CLASS}>{t("onboarding.workspace.hint")}</p>
     </div>
   );
 }

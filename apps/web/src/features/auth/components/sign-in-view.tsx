@@ -11,6 +11,7 @@ import {
   EyeOffIcon,
   KeyRoundIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -28,6 +29,7 @@ import type {
 } from "@/features/auth/auth.types";
 import { BrandMark } from "@/components/crm/brand-mark";
 import { LanguageSwitcher } from "@/components/crm/language-switcher";
+import { LegalFooterLinks } from "@/features/legal/components/legal-footer-links";
 import { ApiError } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TranslationKey } from "@/lib/i18n/messages";
@@ -310,7 +312,21 @@ export function SignInView({
             </div>
           ) : null}
 
-          <p className="mt-6 text-xs leading-5 text-slate-500">
+          <p className="mt-6 text-sm text-slate-600">
+            {t("auth.noAccountPrompt")}{" "}
+            <Link
+              href={
+                email.trim()
+                  ? `/signup?email=${encodeURIComponent(email.trim())}`
+                  : "/signup"
+              }
+              className="font-medium text-blue-700 hover:underline"
+            >
+              {t("auth.createAccountLink")}
+            </Link>
+          </p>
+
+          <p className="mt-4 text-xs leading-5 text-slate-500">
             {t("auth.oneDeviceBody")}
           </p>
           <p className="mt-2 text-xs leading-5 text-slate-500">
@@ -348,6 +364,12 @@ export function SignInView({
           ) : null}
         </div>
       </main>
+
+      <footer className="border-t border-[var(--border-subtle)] px-4 py-4 sm:px-6">
+        <div className="mx-auto max-w-4xl">
+          <LegalFooterLinks showEntityLine />
+        </div>
+      </footer>
     </div>
   );
 }

@@ -1,12 +1,17 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
-import type { MemberRole, MemberStatus } from '../generated/prisma/client.js';
+import type {
+  MemberRole,
+  MemberStatus,
+  TenantPlan,
+} from '../generated/prisma/client.js';
 import type { Permission } from '../rbac/permissions.constants.js';
 
 export interface ActiveTenant {
   tenantId: string;
   slug: string;
   name: string;
+  plan: TenantPlan;
 }
 
 export interface ActiveActor {

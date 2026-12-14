@@ -21,23 +21,19 @@ const ACTION_META: Record<
   HistoryAction,
   {
     icon: typeof PlusIcon;
-    badgeClass: string;
     labelKey: TranslationKey;
   }
 > = {
   CREATED: {
     icon: PlusIcon,
-    badgeClass: "bg-emerald-100 text-emerald-700 ring-emerald-50",
     labelKey: "timeline.actionLabel.created",
   },
   UPDATED: {
     icon: PencilLineIcon,
-    badgeClass: "bg-blue-100 text-blue-700 ring-blue-50",
     labelKey: "timeline.actionLabel.edited",
   },
   DELETED: {
     icon: Trash2Icon,
-    badgeClass: "bg-red-100 text-red-700 ring-red-50",
     labelKey: "timeline.actionLabel.deleted",
   },
 };
@@ -45,9 +41,11 @@ const ACTION_META: Record<
 export function TimelineEntry({
   entry,
   entityLabel,
+  isLast = false,
 }: {
   entry: HistoryEntry;
   entityLabel: string;
+  isLast?: boolean;
 }) {
   const {
     t,
@@ -70,48 +68,65 @@ export function TimelineEntry({
   }).format(new Date(entry.createdAt));
 
   return (
-    <li className="flex gap-4 px-6 py-4 transition-colors hover:bg-slate-50/60 sm:px-8">
-      <div className="relative mt-0.5 shrink-0">
-        <CrmAvatar name={entry.actor?.name ?? ""} size="sm" />
+    <li className={`relative pl-10 ${isLast ? "pb-1" : "pb-6"}`}>
+      {!isLast ? (
         <span
-          className={`absolute -bottom-1 -right-1 inline-flex h-5 w-5 items-center justify-center rounded-full ring-2 ring-white ${meta.badgeClass}`}
-          title={t(meta.labelKey)}
-        >
-          <ActionIcon className="h-3 w-3" aria-hidden="true" />
-        </span>
-      </div>
+          aria-hidden="true"
+          className="absolute bottom-0 left-[13px] top-7 w-px bg-[var(--border-subtle)]"
+        />
+      ) : null}
 
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-          <p className="min-w-0 text-sm leading-6 text-slate-600">
-            <span className="font-semibold text-slate-900">{actorName}</span>{" "}
-            {describeAction(entry, entityLabel, changeCount, t)}
-            {entry.isBulk ? (
-              <span className="ml-2 inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
-                {t("timeline.bulkBadge")}
-              </span>
-            ) : null}
-          </p>
+      <span
+        data-action={entry.action}
+        title={t(meta.labelKey)}
+        className="timeline-node absolute left-0 top-0"
+      >
+        <ActionIcon className="h-3.5 w-3.5" aria-hidden="true" />
+      </span>
+
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <CrmAvatar
+              name={entry.actor?.name ?? ""}
+              size="xs"
+              className="h-6 w-6 text-[10px]"
+            />
+            <p className="min-w-0 text-sm leading-6 text-[var(--text-secondary)]">
+              <span className="font-medium text-[var(--text-primary)]">
+                {actorName}
+              </span>{" "}
+              {describeAction(entry, entityLabel, changeCount, t)}
+              {entry.isBulk ? (
+                <span className="ml-2 inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                  {t("timeline.bulkBadge")}
+                </span>
+              ) : null}
+            </p>
+          </div>
+
           <time
             dateTime={entry.createdAt}
             title={formatDateTime(entry.createdAt)}
-            className="shrink-0 font-mono text-xs text-slate-500"
+            className="shrink-0 font-mono text-xs tabular-nums text-[var(--text-muted)]"
           >
             {timeLabel}
           </time>
         </div>
 
         {changeCount > 0 ? (
-          <ul className="mt-2.5 space-y-1.5">
-            {entry.changes.map((change) => (
-              <TimelineChangeRow
-                key={`${entry.id}-${change.field}`}
-                change={change}
-                formatDate={formatDate}
-                formatDateTime={formatDateTime}
-              />
-            ))}
-          </ul>
+          <div className="mt-2.5 overflow-hidden rounded-lg bg-[var(--surface-inset)]">
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {entry.changes.map((change) => (
+                <TimelineChangeRow
+                  key={`${entry.id}-${change.field}`}
+                  change={change}
+                  formatDate={formatDate}
+                  formatDateTime={formatDateTime}
+                />
+              ))}
+            </ul>
+          </div>
         ) : null}
       </div>
     </li>
@@ -179,50 +194,47 @@ function TimelineChangeRow({
     formatDate,
     formatDateTime,
   );
+  const notSetLabel = t("timeline.notSet");
 
   return (
-    <li className="flex flex-wrap items-center gap-1.5 text-xs">
-      <span className="font-medium text-slate-700">
+    <li className="grid grid-cols-1 gap-1 px-3.5 py-2 text-xs sm:grid-cols-[minmax(8.5rem,11.5rem)_1fr] sm:items-baseline sm:gap-3">
+      <span className="truncate font-medium text-[var(--text-muted)]">
         {getHistoryFieldLabel(change.field, change.label, locale)}
       </span>
-      <ValuePill value={from} notSetLabel={t("timeline.notSet")} />
-      <ArrowRightIcon
-        className="h-3.5 w-3.5 shrink-0 text-slate-300"
-        aria-hidden="true"
-      />
-      <ValuePill value={to} emphasized notSetLabel={t("timeline.notSet")} />
+
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        {from ? (
+          <span
+            title={from}
+            className="max-w-56 truncate text-[var(--text-muted)] line-through decoration-[var(--border-strong)]"
+          >
+            {from}
+          </span>
+        ) : (
+          <span className="italic text-[var(--text-placeholder)]">
+            {notSetLabel}
+          </span>
+        )}
+
+        <ArrowRightIcon
+          className="h-3 w-3 shrink-0 text-[var(--text-placeholder)]"
+          aria-hidden="true"
+        />
+
+        {to ? (
+          <span
+            title={to}
+            className="max-w-64 truncate rounded bg-[var(--surface-card)] px-1.5 py-0.5 font-medium text-[var(--text-primary)] ring-1 ring-inset ring-[var(--border-subtle)]"
+          >
+            {to}
+          </span>
+        ) : (
+          <span className="italic text-[var(--text-placeholder)]">
+            {notSetLabel}
+          </span>
+        )}
+      </div>
     </li>
-  );
-}
-
-function ValuePill({
-  value,
-  emphasized = false,
-  notSetLabel = "Not set",
-}: {
-  value: string | null;
-  emphasized?: boolean;
-  notSetLabel?: string;
-}) {
-  if (!value) {
-    return (
-      <span className="rounded-md bg-slate-50 px-2 py-0.5 text-slate-400 italic ring-1 ring-slate-200 ring-inset">
-        {notSetLabel}
-      </span>
-    );
-  }
-
-  return (
-    <span
-      title={value}
-      className={`inline-block max-w-60 truncate rounded-md px-2 py-0.5 ring-1 ring-inset ${
-        emphasized
-          ? "bg-blue-50 font-medium text-blue-800 ring-blue-100"
-          : "bg-white text-slate-600 ring-slate-200"
-      }`}
-    >
-      {value}
-    </span>
   );
 }
 

@@ -15,6 +15,7 @@ import {
   CRM_FORM_SUBTITLE_CLASS,
   CRM_FORM_TITLE_CLASS,
 } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { createAccount, updateAccount } from "../accounts.api";
 import {
@@ -33,6 +34,7 @@ interface AccountFormProps {
 export function AccountForm({ mode, initialAccount }: AccountFormProps) {
   const router = useRouter();
   const { tenantSlug, members } = useTenant();
+  const { tr } = useI18n();
   const formRef = useRef<HTMLFormElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const intentRef = useRef<"save" | "save-and-new">("save");
@@ -69,7 +71,12 @@ export function AccountForm({ mode, initialAccount }: AccountFormProps) {
           values,
           tenantSlug,
         );
-        toast.success(`Updated account ${updated.name}`);
+        toast.success(
+          tr(
+            `Updated account ${updated.name}`,
+            `Đã cập nhật công ty ${updated.name}`,
+          ),
+        );
         if (intent === "save-and-new") {
           router.push("/accounts/new");
         } else {
@@ -77,7 +84,12 @@ export function AccountForm({ mode, initialAccount }: AccountFormProps) {
         }
       } else {
         const created = await createAccount(values, tenantSlug);
-        toast.success(`Created account ${created.name}`);
+        toast.success(
+          tr(
+            `Created account ${created.name}`,
+            `Đã tạo công ty ${created.name}`,
+          ),
+        );
         if (intent === "save-and-new") {
           setValues({
             ...EMPTY_ACCOUNT_FORM,
@@ -90,7 +102,9 @@ export function AccountForm({ mode, initialAccount }: AccountFormProps) {
       }
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Failed to save account";
+        err instanceof Error && err.message
+          ? err.message
+          : tr("Failed to save account", "Không thể lưu công ty");
       setSubmitError(message);
       toast.error(message);
     } finally {
@@ -124,12 +138,16 @@ export function AccountForm({ mode, initialAccount }: AccountFormProps) {
           <div>
             <h1 id="account-form-heading" className={CRM_FORM_TITLE_CLASS}>
               {mode === "edit"
-                ? `Edit Account${initialAccount ? ` — ${initialAccount.name}` : ""}`
-                : "Create Account"}
+                ? tr(
+                    `Edit Account${initialAccount ? ` — ${initialAccount.name}` : ""}`,
+                    `Chỉnh sửa công ty${initialAccount ? ` — ${initialAccount.name}` : ""}`,
+                  )
+                : tr("Create Account", "Tạo công ty")}
             </h1>
             <p className={CRM_FORM_SUBTITLE_CLASS}>
-              Fields marked with <span className="text-red-600">*</span> are
-              required.
+              {tr("Fields marked with ", "Các trường có dấu ")}
+              <span className="text-red-600">*</span>
+              {tr(" are required.", " là bắt buộc.")}
             </p>
           </div>
 
@@ -140,7 +158,7 @@ export function AccountForm({ mode, initialAccount }: AccountFormProps) {
               onClick={handleCancel}
               className={CRM_FORM_BTN_SECONDARY_CLASS}
             >
-              Cancel
+              {tr("Cancel", "Hủy")}
             </Button>
 
             <Button
@@ -150,7 +168,7 @@ export function AccountForm({ mode, initialAccount }: AccountFormProps) {
               onClick={() => triggerSubmit("save-and-new")}
               className={CRM_FORM_BTN_OUTLINE_CLASS}
             >
-              Save and New
+              {tr("Save and New", "Lưu và tạo mới")}
             </Button>
 
             <Button
@@ -162,7 +180,7 @@ export function AccountForm({ mode, initialAccount }: AccountFormProps) {
               }}
               className={CRM_FORM_BTN_PRIMARY_CLASS}
             >
-              {submitting ? "Saving…" : "Save"}
+              {submitting ? tr("Saving…", "Đang lưu…") : tr("Save", "Lưu")}
             </Button>
           </div>
         </div>

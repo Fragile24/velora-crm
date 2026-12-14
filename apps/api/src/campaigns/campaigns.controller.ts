@@ -12,6 +12,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { RequirePlanFeature } from '../billing/require-plan-feature.decorator.js';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
 import type { LinkLeadToCampaignDto } from '../record-links/dto/link-record.dto.js';
@@ -28,6 +29,7 @@ import type {
 } from './dto/create-campaign.dto.js';
 
 @Controller('campaigns')
+@RequirePlanFeature('campaigns')
 export class CampaignsController {
   constructor(
     private readonly campaignsService: CampaignsService,
@@ -42,6 +44,7 @@ export class CampaignsController {
 
   @Patch('mass-update')
   @RequirePermissions(PERMISSIONS.CAMPAIGNS_BULK)
+  @RequirePlanFeature('bulkActions')
   massUpdate(@Body() body: MassUpdateCampaignsDto) {
     return this.campaignsService.massUpdate(body);
   }
@@ -49,6 +52,7 @@ export class CampaignsController {
   @Post('mass-delete')
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.CAMPAIGNS_DELETE, PERMISSIONS.CAMPAIGNS_BULK)
+  @RequirePlanFeature('bulkActions')
   massDelete(@Body() body: MassDeleteCampaignsDto) {
     return this.campaignsService.massDelete(body);
   }
@@ -57,6 +61,7 @@ export class CampaignsController {
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   @RequirePermissions(PERMISSIONS.CAMPAIGNS_EXPORT)
+  @RequirePlanFeature('dataExport')
   async exportCampaigns(
     @Body() body: ExportCampaignsDto,
     @Res({ passthrough: true }) res: Response,

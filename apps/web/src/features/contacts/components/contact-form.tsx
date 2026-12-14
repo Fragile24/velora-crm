@@ -15,6 +15,7 @@ import {
   CRM_FORM_SUBTITLE_CLASS,
   CRM_FORM_TITLE_CLASS,
 } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { createContact, listAccountOptions, updateContact } from "../contacts.api";
 import {
@@ -37,6 +38,7 @@ interface ContactFormProps {
 export function ContactForm({ mode, initialContact }: ContactFormProps) {
   const router = useRouter();
   const { tenantSlug, members } = useTenant();
+  const { tr } = useI18n();
   const formRef = useRef<HTMLFormElement>(null);
   const firstNameRef = useRef<HTMLInputElement>(null);
   const intentRef = useRef<"save" | "save-and-new">("save");
@@ -96,7 +98,12 @@ export function ContactForm({ mode, initialContact }: ContactFormProps) {
           values,
           tenantSlug,
         );
-        toast.success(`Updated contact ${updated.fullName}`);
+        toast.success(
+          tr(
+            `Updated contact ${updated.fullName}`,
+            `Đã cập nhật liên hệ ${updated.fullName}`,
+          ),
+        );
         if (intent === "save-and-new") {
           router.push("/contacts/new");
         } else {
@@ -104,7 +111,12 @@ export function ContactForm({ mode, initialContact }: ContactFormProps) {
         }
       } else {
         const created = await createContact(values, tenantSlug);
-        toast.success(`Created contact ${created.fullName}`);
+        toast.success(
+          tr(
+            `Created contact ${created.fullName}`,
+            `Đã tạo liên hệ ${created.fullName}`,
+          ),
+        );
         if (intent === "save-and-new") {
           setValues({
             ...EMPTY_CONTACT_FORM,
@@ -117,7 +129,9 @@ export function ContactForm({ mode, initialContact }: ContactFormProps) {
       }
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Failed to save contact";
+        err instanceof Error
+          ? err.message
+          : tr("Failed to save contact", "Không thể lưu liên hệ");
       setSubmitError(message);
       toast.error(message);
     } finally {
@@ -151,12 +165,18 @@ export function ContactForm({ mode, initialContact }: ContactFormProps) {
           <div>
             <h1 id="contact-form-heading" className={CRM_FORM_TITLE_CLASS}>
               {mode === "edit"
-                ? `Edit Contact${initialContact ? ` — ${initialContact.fullName}` : ""}`
-                : "Create Contact"}
+                ? initialContact
+                  ? tr(
+                      `Edit Contact — ${initialContact.fullName}`,
+                      `Chỉnh sửa liên hệ — ${initialContact.fullName}`,
+                    )
+                  : tr("Edit Contact", "Chỉnh sửa liên hệ")
+                : tr("Create Contact", "Tạo liên hệ")}
             </h1>
             <p className={CRM_FORM_SUBTITLE_CLASS}>
-              Fields marked with <span className="text-red-600">*</span> are
-              required.
+              {tr("Fields marked with", "Các trường có dấu")}{" "}
+              <span className="text-red-600">*</span>{" "}
+              {tr("are required.", "là bắt buộc.")}
             </p>
           </div>
 
@@ -167,7 +187,7 @@ export function ContactForm({ mode, initialContact }: ContactFormProps) {
               onClick={handleCancel}
               className={CRM_FORM_BTN_SECONDARY_CLASS}
             >
-              Cancel
+              {tr("Cancel", "Hủy")}
             </Button>
 
             <Button
@@ -177,7 +197,7 @@ export function ContactForm({ mode, initialContact }: ContactFormProps) {
               onClick={() => triggerSubmit("save-and-new")}
               className={CRM_FORM_BTN_OUTLINE_CLASS}
             >
-              Save and New
+              {tr("Save and New", "Lưu và tạo mới")}
             </Button>
 
             <Button
@@ -189,7 +209,7 @@ export function ContactForm({ mode, initialContact }: ContactFormProps) {
               }}
               className={CRM_FORM_BTN_PRIMARY_CLASS}
             >
-              {submitting ? "Saving…" : "Save"}
+              {submitting ? tr("Saving…", "Đang lưu…") : tr("Save", "Lưu")}
             </Button>
           </div>
         </div>

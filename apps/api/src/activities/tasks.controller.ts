@@ -12,6 +12,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { RequirePlanFeature } from '../billing/require-plan-feature.decorator.js';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
 import { ActivitiesService } from './activities.service.js';
@@ -37,6 +38,7 @@ export class TasksController {
 
   @Patch('mass-update')
   @RequirePermissions(PERMISSIONS.ACTIVITIES_BULK)
+  @RequirePlanFeature('bulkActions')
   massUpdate(@Body() body: MassUpdateActivitiesDto) {
     return this.activitiesService.massUpdate('TASK', body);
   }
@@ -44,6 +46,7 @@ export class TasksController {
   @Post('mass-delete')
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.ACTIVITIES_DELETE, PERMISSIONS.ACTIVITIES_BULK)
+  @RequirePlanFeature('bulkActions')
   massDelete(@Body() body: MassDeleteActivitiesDto) {
     return this.activitiesService.massDelete('TASK', body);
   }
@@ -52,6 +55,7 @@ export class TasksController {
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   @RequirePermissions(PERMISSIONS.ACTIVITIES_EXPORT)
+  @RequirePlanFeature('dataExport')
   async exportRecords(
     @Body() body: ExportActivitiesDto,
     @Res({ passthrough: true }) res: Response,

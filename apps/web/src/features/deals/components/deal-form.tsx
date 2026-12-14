@@ -15,6 +15,7 @@ import {
   CRM_FORM_SUBTITLE_CLASS,
   CRM_FORM_TITLE_CLASS,
 } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   createDeal,
@@ -40,6 +41,7 @@ interface DealFormProps {
 export function DealForm({ mode, initialDeal }: DealFormProps) {
   const router = useRouter();
   const { tenantSlug, members } = useTenant();
+  const { tr } = useI18n();
   const formRef = useRef<HTMLFormElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const intentRef = useRef<"save" | "save-and-new">("save");
@@ -124,7 +126,9 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
           values,
           tenantSlug,
         );
-        toast.success(`Updated deal ${updated.title}`);
+        toast.success(
+          tr(`Updated deal ${updated.title}`, `Đã cập nhật cơ hội ${updated.title}`),
+        );
         if (intent === "save-and-new") {
           router.push("/deals/new");
         } else {
@@ -132,7 +136,9 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
         }
       } else {
         const created = await createDeal(values, tenantSlug);
-        toast.success(`Created deal ${created.title}`);
+        toast.success(
+          tr(`Created deal ${created.title}`, `Đã tạo cơ hội ${created.title}`),
+        );
         if (intent === "save-and-new") {
           setValues({
             ...EMPTY_DEAL_FORM,
@@ -145,7 +151,9 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
       }
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Failed to save deal";
+        err instanceof Error
+          ? err.message
+          : tr("Failed to save deal", "Không thể lưu cơ hội");
       setSubmitError(message);
       toast.error(message);
     } finally {
@@ -179,12 +187,13 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
           <div>
             <h1 id="deal-form-heading" className={CRM_FORM_TITLE_CLASS}>
               {mode === "edit"
-                ? `Edit Deal${initialDeal ? ` — ${initialDeal.title}` : ""}`
-                : "Create Deal"}
+                ? `${tr("Edit Deal", "Chỉnh sửa cơ hội")}${initialDeal ? ` — ${initialDeal.title}` : ""}`
+                : tr("Create Deal", "Tạo cơ hội")}
             </h1>
             <p className={CRM_FORM_SUBTITLE_CLASS}>
-              Fields marked with <span className="text-red-600">*</span> are
-              required.
+              {tr("Fields marked with ", "Các trường có dấu ")}
+              <span className="text-red-600">*</span>
+              {tr(" are required.", " là bắt buộc.")}
             </p>
           </div>
 
@@ -195,7 +204,7 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
               onClick={handleCancel}
               className={CRM_FORM_BTN_SECONDARY_CLASS}
             >
-              Cancel
+              {tr("Cancel", "Hủy")}
             </Button>
 
             <Button
@@ -205,7 +214,7 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
               onClick={() => triggerSubmit("save-and-new")}
               className={CRM_FORM_BTN_OUTLINE_CLASS}
             >
-              Save and New
+              {tr("Save and New", "Lưu và tạo mới")}
             </Button>
 
             <Button
@@ -217,7 +226,7 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
               }}
               className={CRM_FORM_BTN_PRIMARY_CLASS}
             >
-              {submitting ? "Saving…" : "Save"}
+              {submitting ? tr("Saving…", "Đang lưu…") : tr("Save", "Lưu")}
             </Button>
           </div>
         </div>

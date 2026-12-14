@@ -893,3 +893,14 @@ model BillingEvent {
   @@index([createdAt])
   @@map("billing_events")
 }
+
+model PlatformSetting {
+  key           String   @id
+  value         Json
+  updatedById   String?  @map("updated_by_id")
+  updatedByMail String?  @map("updated_by_email")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
+}

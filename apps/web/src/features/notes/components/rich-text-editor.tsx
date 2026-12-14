@@ -24,6 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import {
   isNoteHtmlEmpty,
   normalizeLinkHref,
@@ -140,10 +141,12 @@ export function RichTextEditor({
   value,
   onChange,
   ariaLabel,
-  placeholder = "Write a note…",
+  placeholder,
   disabled = false,
   minHeightClassName = "min-h-36",
 }: RichTextEditorProps) {
+  const { tr } = useI18n();
+  const resolvedPlaceholder = placeholder ?? tr("Write a note…", "Viết ghi chú…");
   const linkInputId = useId();
   const editorRef = useRef<HTMLDivElement>(null);
   const savedRangeRef = useRef<Range | null>(null);
@@ -241,7 +244,12 @@ export function RichTextEditor({
   const applyLink = () => {
     const href = normalizeLinkHref(linkValue);
     if (!href) {
-      setLinkError("Enter a valid http(s), mailto or tel link.");
+      setLinkError(
+        tr(
+          "Enter a valid http(s), mailto or tel link.",
+          "Nhập liên kết http(s), mailto hoặc tel hợp lệ.",
+        ),
+      );
       return;
     }
 
@@ -320,12 +328,12 @@ export function RichTextEditor({
     <div className={EDITOR_SHELL_CLASS}>
       <div
         role="toolbar"
-        aria-label="Text formatting"
+        aria-label={tr("Text formatting", "Định dạng văn bản")}
         aria-disabled={disabled}
         className="flex flex-wrap items-center gap-0.5 border-b border-slate-200 px-2 py-1.5"
       >
         <ToolbarButton
-          label="Bold"
+          label={tr("Bold", "In đậm")}
           active={active.bold}
           disabled={disabled}
           onClick={() => execute("bold")}
@@ -333,7 +341,7 @@ export function RichTextEditor({
           <BoldIcon className="h-4 w-4" aria-hidden="true" />
         </ToolbarButton>
         <ToolbarButton
-          label="Italic"
+          label={tr("Italic", "In nghiêng")}
           active={active.italic}
           disabled={disabled}
           onClick={() => execute("italic")}
@@ -341,7 +349,7 @@ export function RichTextEditor({
           <ItalicIcon className="h-4 w-4" aria-hidden="true" />
         </ToolbarButton>
         <ToolbarButton
-          label="Underline"
+          label={tr("Underline", "Gạch chân")}
           active={active.underline}
           disabled={disabled}
           onClick={() => execute("underline")}
@@ -349,7 +357,7 @@ export function RichTextEditor({
           <UnderlineIcon className="h-4 w-4" aria-hidden="true" />
         </ToolbarButton>
         <ToolbarButton
-          label="Strikethrough"
+          label={tr("Strikethrough", "Gạch ngang")}
           active={active.strikeThrough}
           disabled={disabled}
           onClick={() => execute("strikeThrough")}
@@ -360,7 +368,7 @@ export function RichTextEditor({
         <ToolbarDivider />
 
         <ToolbarButton
-          label="Heading"
+          label={tr("Heading", "Tiêu đề")}
           active={active.h2}
           disabled={disabled}
           onClick={() => toggleHeading("h2")}
@@ -368,7 +376,7 @@ export function RichTextEditor({
           <Heading2Icon className="h-4 w-4" aria-hidden="true" />
         </ToolbarButton>
         <ToolbarButton
-          label="Bulleted list"
+          label={tr("Bulleted list", "Danh sách dấu đầu dòng")}
           active={active.insertUnorderedList}
           disabled={disabled}
           onClick={() => execute("insertUnorderedList")}
@@ -376,7 +384,7 @@ export function RichTextEditor({
           <ListIcon className="h-4 w-4" aria-hidden="true" />
         </ToolbarButton>
         <ToolbarButton
-          label="Numbered list"
+          label={tr("Numbered list", "Danh sách đánh số")}
           active={active.insertOrderedList}
           disabled={disabled}
           onClick={() => execute("insertOrderedList")}
@@ -384,7 +392,7 @@ export function RichTextEditor({
           <ListOrderedIcon className="h-4 w-4" aria-hidden="true" />
         </ToolbarButton>
         <ToolbarButton
-          label="Quote"
+          label={tr("Quote", "Trích dẫn")}
           active={active.blockquote}
           disabled={disabled}
           onClick={toggleBlockquote}
@@ -395,7 +403,7 @@ export function RichTextEditor({
         <ToolbarDivider />
 
         <ToolbarButton
-          label="Insert link"
+          label={tr("Insert link", "Chèn liên kết")}
           active={linkOpen}
           disabled={disabled}
           onClick={() => (linkOpen ? closeLinkPanel() : openLinkPanel())}
@@ -403,14 +411,14 @@ export function RichTextEditor({
           <Link2Icon className="h-4 w-4" aria-hidden="true" />
         </ToolbarButton>
         <ToolbarButton
-          label="Remove link"
+          label={tr("Remove link", "Gỡ liên kết")}
           disabled={disabled}
           onClick={removeLink}
         >
           <Unlink2Icon className="h-4 w-4" aria-hidden="true" />
         </ToolbarButton>
         <ToolbarButton
-          label="Clear formatting"
+          label={tr("Clear formatting", "Xóa định dạng")}
           disabled={disabled}
           onClick={clearFormatting}
         >
@@ -420,14 +428,14 @@ export function RichTextEditor({
         <ToolbarDivider />
 
         <ToolbarButton
-          label="Undo"
+          label={tr("Undo", "Hoàn tác")}
           disabled={disabled}
           onClick={() => execute("undo")}
         >
           <Undo2Icon className="h-4 w-4" aria-hidden="true" />
         </ToolbarButton>
         <ToolbarButton
-          label="Redo"
+          label={tr("Redo", "Làm lại")}
           disabled={disabled}
           onClick={() => execute("redo")}
         >
@@ -441,7 +449,7 @@ export function RichTextEditor({
             htmlFor={linkInputId}
             className="text-xs font-medium text-slate-600"
           >
-            Link URL
+            {tr("Link URL", "URL liên kết")}
           </label>
           <input
             id={linkInputId}
@@ -462,14 +470,14 @@ export function RichTextEditor({
             onClick={applyLink}
             className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
           >
-            Apply
+            {tr("Apply", "Áp dụng")}
           </button>
           <button
             type="button"
             onClick={closeLinkPanel}
             className="inline-flex h-8 items-center rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
-            Cancel
+            {tr("Cancel", "Hủy")}
           </button>
           {linkError ? (
             <p role="alert" className="w-full text-xs text-red-600">
@@ -485,7 +493,7 @@ export function RichTextEditor({
             aria-hidden="true"
             className="pointer-events-none absolute left-4 top-3 text-sm text-slate-400"
           >
-            {placeholder}
+            {resolvedPlaceholder}
           </p>
         ) : null}
         <div
@@ -493,7 +501,7 @@ export function RichTextEditor({
           role="textbox"
           aria-label={ariaLabel}
           aria-multiline="true"
-          aria-placeholder={placeholder}
+          aria-placeholder={resolvedPlaceholder}
           contentEditable={!disabled}
           suppressContentEditableWarning
           spellCheck

@@ -1,13 +1,20 @@
 export const ONBOARDING_LABEL_CLASS =
-  "text-sm font-medium text-slate-700";
+  "text-xs font-medium text-[var(--text-secondary)]";
 
 export const ONBOARDING_INPUT_CLASS =
-  "h-11 w-full rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:border-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600 disabled:opacity-60";
+  "h-10 w-full rounded-lg border border-[var(--border-control)] bg-[var(--surface-control-on-card)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)] disabled:opacity-60";
 
-export const ONBOARDING_SELECT_CLASS =
-  "h-11 w-full rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus-visible:border-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600 disabled:opacity-60";
+export const ONBOARDING_SELECT_TRIGGER_CLASS =
+  "flex h-10 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--border-control)] bg-[var(--surface-control-on-card)] px-3 text-sm text-[var(--text-primary)] hover:bg-[var(--surface-control-hover)] disabled:opacity-60";
+
+export const ONBOARDING_SELECT_CONTENT_CLASS =
+  "max-h-60 min-w-(--anchor-width) overflow-y-auto rounded-lg border border-[var(--border-elevated)] bg-[var(--surface-elevated)] p-1";
+
+export const ONBOARDING_SELECT_ITEM_CLASS =
+  "flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm text-[var(--text-secondary)] data-highlighted:bg-[var(--surface-hover)] data-highlighted:text-[var(--text-primary)]";
 
 export const ONBOARDING_TEXTAREA_CLASS =
-  "min-h-32 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:border-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600";
+  "min-h-28 max-h-56 w-full rounded-lg border border-[var(--border-control)] bg-[var(--surface-control-on-card)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)] disabled:opacity-60";
 
-export const ONBOARDING_HINT_CLASS = "text-xs leading-5 text-slate-500";
+export const ONBOARDING_HINT_CLASS =
+  "text-xs leading-5 text-[var(--text-muted)]";

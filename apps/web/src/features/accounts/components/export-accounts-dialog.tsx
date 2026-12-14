@@ -16,12 +16,16 @@ import {
 } from "@ui-sdk/react/dialog";
 import { toast } from "@ui-sdk/react/toast";
 import { CheckIcon, DownloadIcon, MinusIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { SortOrder } from "@/components/crm/data-table";
+import { PlanUpgradeNotice } from "@/components/crm/plan-upgrade-notice";
+import { useI18n } from "@/lib/i18n/i18n-context";
+import { useTenant } from "@/lib/tenant-context";
 import { exportAccounts, serializeAccountFilters } from "../accounts.api";
 import {
   CORE_EXPORT_COLUMN_KEYS,
   EXPORT_COLUMNS,
+  getExportColumns,
 } from "../accounts.constants";
 import type { AccountFilters } from "../accounts.types";
 
@@ -52,6 +56,10 @@ export function ExportAccountsDialog({
   sortOrder,
   tenantSlug,
 }: ExportAccountsDialogProps) {
+  const { hasFeature } = useTenant();
+  const { tr, locale } = useI18n();
+  const exportColumns = useMemo(() => getExportColumns(locale), [locale]);
+  const dataExportEnabled = hasFeature("dataExport");
   const hasSelection = selectedIds.length > 0 || selectAllMatching;
   const [scope, setScope] = useState<ExportScope>(
     hasSelection ? "selected" : "filtered",
@@ -66,7 +74,12 @@ export function ExportAccountsDialog({
   const handleExport = async () => {
     setError(null);
     if (columns.length === 0) {
-      setError("Select at least one column to export.");
+      setError(
+        tr(
+          "Select at least one column to export.",
+          "Vui lòng chọn ít nhất một cột để xuất.",
+        ),
+      );
       return;
     }
 
@@ -85,14 +98,51 @@ export function ExportAccountsDialog({
         { ...target, format, columns, sortBy, sortOrder },
         tenantSlug,
       );
-      toast.success("Accounts exported", {
-        description: `Downloaded ${filename}`,
+      toast.success(tr("Accounts exported", "Đã xuất danh sách công ty"), {
+        description: tr(`Downloaded ${filename}`, `Đã tải xuống ${filename}`),
       });
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Export failed");
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : tr("Export failed", "Xuất dữ liệu thất bại"),
+      );
     }
   };
+
+  if (!dataExportEnabled) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogBackdrop className="fixed inset-0 bg-slate-900/45" />
+        <DialogContent className="w-full max-w-lg p-6">
+          <div className="flex items-start justify-between gap-4">
+            <DialogTitle className="flex items-center gap-2 text-base font-semibold text-[var(--text-primary)]">
+              <DownloadIcon className="h-4 w-4 text-[var(--accent-text)]" aria-hidden="true" />
+              {tr("Export Accounts", "Xuất danh sách công ty")}
+            </DialogTitle>
+            <DialogClose
+              aria-label={tr("Close export modal", "Đóng hộp thoại xuất dữ liệu")}
+              className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+            >
+              <XIcon className="h-4 w-4" aria-hidden="true" />
+            </DialogClose>
+          </div>
+          <div className="mt-4">
+            <PlanUpgradeNotice
+              compact
+              title={tr("CSV and JSON export", "Xuất dữ liệu CSV và JSON")}
+              description={tr(
+                "Exporting records is available on the Growth and Scale plans.",
+                "Tính năng xuất bản ghi có sẵn trên các gói Growth và Scale.",
+              )}
+              requiredPlanName="Growth"
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -105,14 +155,17 @@ export function ExportAccountsDialog({
                 className="h-4 w-4 text-blue-700"
                 aria-hidden="true"
               />
-              Export Accounts
+              {tr("Export Accounts", "Xuất danh sách công ty")}
             </DialogTitle>
             <DialogDescription className="text-sm text-slate-600">
-              Choose export scope, file format, and columns to include.
+              {tr(
+                "Choose export scope, file format, and columns to include.",
+                "Chọn phạm vi xuất, định dạng tệp và các cột cần đưa vào.",
+              )}
             </DialogDescription>
           </div>
           <DialogClose
-            aria-label="Close export modal"
+            aria-label={tr("Close export modal", "Đóng hộp thoại xuất dữ liệu")}
             className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100"
           >
             <XIcon className="h-4 w-4" aria-hidden="true" />
@@ -122,23 +175,32 @@ export function ExportAccountsDialog({
         <div className="mt-5 flex-1 space-y-5 overflow-y-auto pr-1">
           <fieldset className="space-y-2">
             <legend className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Scope
+              {tr("Scope", "Phạm vi")}
             </legend>
             <div className="grid gap-2 sm:grid-cols-3">
               {[
                 {
                   value: "selected" as const,
-                  label: `Selected (${selectAllMatching ? totalMatching : selectedIds.length})`,
+                  label: tr(
+                    `Selected (${selectAllMatching ? totalMatching : selectedIds.length})`,
+                    `Đã chọn (${selectAllMatching ? totalMatching : selectedIds.length})`,
+                  ),
                   disabled: !hasSelection,
                 },
                 {
                   value: "filtered" as const,
-                  label: `Filtered view (${totalMatching})`,
+                  label: tr(
+                    `Filtered view (${totalMatching})`,
+                    `Theo bộ lọc hiện tại (${totalMatching})`,
+                  ),
                   disabled: false,
                 },
                 {
                   value: "all" as const,
-                  label: "All workspace accounts",
+                  label: tr(
+                    "All workspace accounts",
+                    "Tất cả công ty trong không gian làm việc",
+                  ),
                   disabled: false,
                 },
               ].map((item) => (
@@ -169,7 +231,7 @@ export function ExportAccountsDialog({
 
           <fieldset className="space-y-2">
             <legend className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              File Format
+              {tr("File Format", "Định dạng tệp")}
             </legend>
             <div className="flex gap-3">
               {(["csv", "json"] as const).map((fmt) => (
@@ -198,7 +260,7 @@ export function ExportAccountsDialog({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Columns ({columns.length} / {EXPORT_COLUMNS.length})
+                {tr("Columns", "Cột")} ({columns.length} / {exportColumns.length})
               </span>
               <div className="flex items-center gap-2 text-xs">
                 <button
@@ -206,7 +268,7 @@ export function ExportAccountsDialog({
                   onClick={() => setColumns(CORE_EXPORT_COLUMN_KEYS)}
                   className="font-medium text-blue-700 hover:underline"
                 >
-                  Core Fields
+                  {tr("Core Fields", "Trường cơ bản")}
                 </button>
                 <span className="text-slate-300">|</span>
                 <button
@@ -214,13 +276,13 @@ export function ExportAccountsDialog({
                   onClick={() => setColumns([...ALL_COLUMN_KEYS])}
                   className="font-medium text-blue-700 hover:underline"
                 >
-                  All Fields
+                  {tr("All Fields", "Tất cả trường")}
                 </button>
               </div>
             </div>
 
             <CheckboxGroup
-              aria-label="Export columns"
+              aria-label={tr("Export columns", "Cột xuất dữ liệu")}
               value={columns}
               onValueChange={setColumns}
               allValues={[...ALL_COLUMN_KEYS]}
@@ -240,11 +302,11 @@ export function ExportAccountsDialog({
                     }
                   </CheckboxIndicator>
                 </Checkbox>
-                Select all columns
+                {tr("Select all columns", "Chọn tất cả cột")}
               </label>
 
               <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
-                {EXPORT_COLUMNS.map((column) => (
+                {exportColumns.map((column) => (
                   <label
                     key={column.key}
                     className="flex cursor-pointer items-center gap-2 text-xs text-slate-700"
@@ -273,15 +335,23 @@ export function ExportAccountsDialog({
 
         <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4">
           <DialogClose className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-            Cancel
+            {tr("Cancel", "Hủy")}
           </DialogClose>
           <Button
             onClick={handleExport}
-            pendingAnnouncement="Exporting accounts"
+            pendingAnnouncement={tr(
+              "Exporting accounts",
+              "Đang xuất danh sách công ty",
+            )}
             className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 data-pending:opacity-60"
           >
             <DownloadIcon className="h-4 w-4" aria-hidden="true" />
-            <span>Download {format.toUpperCase()}</span>
+            <span>
+              {tr(
+                `Download ${format.toUpperCase()}`,
+                `Tải xuống ${format.toUpperCase()}`,
+              )}
+            </span>
           </Button>
         </div>
       </DialogContent>

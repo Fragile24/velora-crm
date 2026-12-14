@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { formatMetricValue } from "../../analytics.format";
 import type { TargetMeterWidgetData } from "../../analytics.types";
 
@@ -10,28 +11,33 @@ interface TargetMeterWidgetProps {
 
 const STATUS_META: Record<
   TargetMeterWidgetData["status"],
-  { label: string; color: string; pillClass: string }
+  { labelEn: string; labelVi: string; color: string; pillClass: string }
 > = {
   ON_TRACK: {
-    label: "On Track",
+    labelEn: "On Track",
+    labelVi: "Đúng tiến độ",
     color: "#10b981",
     pillClass: "bg-emerald-50 text-emerald-700",
   },
   AT_RISK: {
-    label: "At Risk",
+    labelEn: "At Risk",
+    labelVi: "Có rủi ro",
     color: "#f59e0b",
     pillClass: "bg-amber-50 text-amber-800",
   },
   BEHIND: {
-    label: "Behind Target",
+    labelEn: "Behind Target",
+    labelVi: "Chậm tiến độ",
     color: "#ef4444",
     pillClass: "bg-red-50 text-red-700",
   },
 };
 
 export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
+  const { tr, locale } = useI18n();
   const clampedPct = Math.max(0, Math.min(100, data.percentage));
   const meta = STATUS_META[data.status];
+  const statusLabel = tr(meta.labelEn, meta.labelVi);
 
   if (style === "TRAFFIC_LIGHT") {
     return (
@@ -42,13 +48,14 @@ export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
               {data.percentage}%
             </p>
             <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-              {formatMetricValue(data.actual, data.unit, true)} of{" "}
+              {formatMetricValue(data.actual, data.unit, true)}{" "}
+              {tr("of", "trên")}{" "}
               {formatMetricValue(data.target, data.unit, true)}
             </p>
           </div>
 
           <div
-            aria-label={`Target status: ${meta.label}`}
+            aria-label={`${tr("Target status", "Trạng thái mục tiêu")}: ${statusLabel}`}
             className="flex items-center gap-2 rounded-full bg-slate-100 px-3 py-2"
           >
             <span
@@ -77,10 +84,11 @@ export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
 
         <div className="flex items-center justify-between text-xs">
           <span className={`rounded-full px-2.5 py-0.5 font-medium ${meta.pillClass}`}>
-            {meta.label}
+            {statusLabel}
           </span>
           <span className="text-slate-500 tabular-nums">
-            Remaining: {formatMetricValue(data.remaining, data.unit, true)}
+            {tr("Remaining", "Còn lại")}:{" "}
+            {formatMetricValue(data.remaining, data.unit, true)}
           </span>
         </div>
       </div>
@@ -96,11 +104,12 @@ export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
               {formatMetricValue(data.actual, data.unit, true)}
             </p>
             <p className="text-xs text-slate-500 tabular-nums">
-              Target: {formatMetricValue(data.target, data.unit, true)}
+              {tr("Target", "Mục tiêu")}:{" "}
+              {formatMetricValue(data.target, data.unit, true)}
             </p>
           </div>
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${meta.pillClass}`}>
-            {data.percentage}% · {meta.label}
+            {data.percentage}% · {statusLabel}
           </span>
         </div>
 
@@ -123,7 +132,8 @@ export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
         </div>
 
         <p className="text-xs text-slate-500 tabular-nums">
-          Remaining to goal: {formatMetricValue(data.remaining, data.unit, true)}
+          {tr("Remaining to goal", "Còn lại để đạt mục tiêu")}:{" "}
+          {formatMetricValue(data.remaining, data.unit, true)}
         </p>
       </div>
     );
@@ -139,7 +149,11 @@ export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
         <svg
           viewBox="0 0 180 105"
           role="img"
-          aria-label={`Target gauge at ${data.percentage}%`}
+          aria-label={
+            locale === "vi"
+              ? `Biểu đồ mục tiêu đạt ${data.percentage}%`
+              : `Target gauge at ${data.percentage}%`
+          }
           className="w-full"
         >
           <path
@@ -165,26 +179,26 @@ export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
             {data.percentage}%
           </p>
           <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${meta.pillClass}`}>
-            {meta.label}
+            {statusLabel}
           </span>
         </div>
       </div>
 
       <dl className="grid w-full grid-cols-3 gap-2 rounded-lg bg-slate-50 p-3 text-center text-xs">
         <div>
-          <dt className="text-slate-500">Actual</dt>
+          <dt className="text-slate-500">{tr("Actual", "Thực tế")}</dt>
           <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
             {formatMetricValue(data.actual, data.unit, true)}
           </dd>
         </div>
         <div>
-          <dt className="text-slate-500">Target</dt>
+          <dt className="text-slate-500">{tr("Target", "Mục tiêu")}</dt>
           <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
             {formatMetricValue(data.target, data.unit, true)}
           </dd>
         </div>
         <div>
-          <dt className="text-slate-500">Remaining</dt>
+          <dt className="text-slate-500">{tr("Remaining", "Còn lại")}</dt>
           <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
             {formatMetricValue(data.remaining, data.unit, true)}
           </dd>

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   formatCampaignDate,
@@ -21,6 +22,7 @@ import type {
 export function CampaignsPrintView() {
   const searchParams = useSearchParams();
   const { tenantSlug, activeTenant } = useTenant();
+  const { tr, locale, formatDateTime } = useI18n();
   const [campaigns, setCampaigns] = useState<CampaignRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -59,13 +61,16 @@ export function CampaignsPrintView() {
         setError(
           err instanceof Error
             ? err.message
-            : "Unable to load printable campaigns",
+            : tr(
+                "Unable to load printable campaigns",
+                "Không thể tải danh sách chiến dịch để in",
+              ),
         );
         setLoading(false);
       });
 
     return () => controller.abort();
-  }, [idsParam, queryString, tenantSlug]);
+  }, [idsParam, queryString, tenantSlug, tr]);
 
   return (
     <div className="mx-auto w-full max-w-6xl bg-white p-6 sm:p-8">
@@ -75,7 +80,9 @@ export function CampaignsPrintView() {
           className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
         >
           <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
-          <span>Back to Campaigns</span>
+          <span>
+            {tr("Back to Campaigns", "Quay lại danh sách chiến dịch")}
+          </span>
         </Button>
 
         <Button
@@ -83,22 +90,26 @@ export function CampaignsPrintView() {
           className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800"
         >
           <PrinterIcon className="h-4 w-4" aria-hidden="true" />
-          <span>Print / Save as PDF</span>
+          <span>{tr("Print / Save as PDF", "In / Lưu dưới dạng PDF")}</span>
         </Button>
       </div>
 
       <header className="mb-6 flex flex-wrap items-end justify-between gap-2 border-b border-slate-300 pb-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            Velora CRM — Campaigns Print View
+            {tr(
+              "Velora CRM — Campaigns Print View",
+              "Velora CRM — Bản in danh sách chiến dịch",
+            )}
           </h1>
           <p className="text-xs text-slate-600">
-            Workspace: {activeTenant?.name ?? tenantSlug} · {campaigns.length}{" "}
-            {campaigns.length === 1 ? "campaign" : "campaigns"}
+            {tr("Workspace", "Không gian làm việc")}:{" "}
+            {activeTenant?.name ?? tenantSlug} · {campaigns.length}{" "}
+            {tr(campaigns.length === 1 ? "campaign" : "campaigns", "chiến dịch")}
           </p>
         </div>
         <p className="text-xs text-slate-500">
-          Generated {new Date().toLocaleString()}
+          {tr("Generated", "Tạo lúc")} {formatDateTime(new Date())}
         </p>
       </header>
 
@@ -107,21 +118,31 @@ export function CampaignsPrintView() {
           {error}
         </p>
       ) : loading ? (
-        <p className="text-sm text-slate-500">Loading campaigns for print…</p>
+        <p className="text-sm text-slate-500">
+          {tr("Loading campaigns for print…", "Đang tải chiến dịch để in…")}
+        </p>
       ) : (
         <table className="print-table w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-slate-300 bg-slate-100 text-slate-700">
-              <th className="p-2 font-semibold">Campaign Name</th>
-              <th className="p-2 font-semibold">Type</th>
-              <th className="p-2 font-semibold">Status</th>
-              <th className="p-2 font-semibold">Start</th>
-              <th className="p-2 font-semibold">End</th>
-              <th className="p-2 text-right font-semibold">Budget</th>
-              <th className="p-2 text-right font-semibold">
-                Expected Revenue
+              <th className="p-2 font-semibold">
+                {tr("Campaign Name", "Tên chiến dịch")}
               </th>
-              <th className="p-2 font-semibold">Owner</th>
+              <th className="p-2 font-semibold">{tr("Type", "Loại")}</th>
+              <th className="p-2 font-semibold">
+                {tr("Status", "Trạng thái")}
+              </th>
+              <th className="p-2 font-semibold">{tr("Start", "Bắt đầu")}</th>
+              <th className="p-2 font-semibold">{tr("End", "Kết thúc")}</th>
+              <th className="p-2 text-right font-semibold">
+                {tr("Budget", "Ngân sách")}
+              </th>
+              <th className="p-2 text-right font-semibold">
+                {tr("Expected Revenue", "Doanh thu dự kiến")}
+              </th>
+              <th className="p-2 font-semibold">
+                {tr("Owner", "Người phụ trách")}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -130,21 +151,27 @@ export function CampaignsPrintView() {
                 <td className="p-2 font-medium text-slate-900">
                   {campaign.name}
                 </td>
-                <td className="p-2">{getCampaignTypeLabel(campaign.type)}</td>
                 <td className="p-2">
-                  {getCampaignStatusLabel(campaign.status)}
+                  {getCampaignTypeLabel(campaign.type, locale)}
                 </td>
                 <td className="p-2">
-                  {formatCampaignDate(campaign.startDate)}
+                  {getCampaignStatusLabel(campaign.status, locale)}
                 </td>
-                <td className="p-2">{formatCampaignDate(campaign.endDate)}</td>
+                <td className="p-2">
+                  {formatCampaignDate(campaign.startDate, locale)}
+                </td>
+                <td className="p-2">
+                  {formatCampaignDate(campaign.endDate, locale)}
+                </td>
                 <td className="p-2 text-right font-mono">
-                  {formatCampaignMoney(campaign.budget)}
+                  {formatCampaignMoney(campaign.budget, locale)}
                 </td>
                 <td className="p-2 text-right font-mono">
-                  {formatCampaignMoney(campaign.expectedRevenue)}
+                  {formatCampaignMoney(campaign.expectedRevenue, locale)}
                 </td>
-                <td className="p-2">{campaign.owner?.name ?? "Unassigned"}</td>
+                <td className="p-2">
+                  {campaign.owner?.name ?? tr("Unassigned", "Chưa phân công")}
+                </td>
               </tr>
             ))}
           </tbody>

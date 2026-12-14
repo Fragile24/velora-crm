@@ -1,14 +1,22 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
 } from '@nestjs/common';
+import { STRIPE_PAST_DUE_GRACE_MS } from '../billing/billing.config.js';
+import {
+  getNextUpgradePlan,
+  getPlanDefinition,
+  getPlanLabel,
+} from '../billing/billing.constants.js';
 import type {
   AuditTargetType,
   InvitationStatus,
   MemberRole,
   MemberStatus,
   Prisma,
+  TenantPlan,
 } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { rethrowPrismaError } from '../database/prisma-errors.js';
@@ -606,11 +614,27 @@ export class OrganizationRepository {
       if (!rawInvite) return null;
 
       await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${rawInvite.tenantId}, true)`;
+      // Serialize concurrent seat acceptances for this workspace.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quota:members:' || ${rawInvite.tenantId}))`;
       const invitation = await tx.organizationInvitation.findUnique({
         where: { id: rawInvite.id },
         include: {
           tenant: {
-            select: { id: true, name: true, slug: true, status: true },
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              status: true,
+              plan: true,
+              billingSubscription: {
+                select: {
+                  plan: true,
+                  status: true,
+                  currentPeriodEnd: true,
+                  stripeSubscriptionId: true,
+                },
+              },
+            },
           },
           organizationRole: {
             select: { id: true, name: true, slug: true, baseRole: true },
@@ -627,6 +651,10 @@ export class OrganizationRepository {
         return { invitation, accepted: false as const };
       }
 
+      if (invitation.tenant.status !== 'ACTIVE') {
+        throw new ForbiddenException('This organization workspace is suspended');
+      }
+
       const fallbackName = invitation.email.split('@')[0] || 'Member';
       const normalizedName = input.name?.trim();
       const existingUser = await tx.user.findUnique({
@@ -637,6 +665,58 @@ export class OrganizationRepository {
         throw new BadRequestException(
           'Create a password to finish joining this workspace',
         );
+      }
+
+      // Compute the workspace's true effective plan (handling expired paid periods)
+      // and enforce maxMembers even if the plan downgraded since invite creation.
+      const sub = invitation.tenant.billingSubscription;
+      const nowMs = Date.now();
+      let effectivePlan: TenantPlan = invitation.tenant.plan ?? 'FREE';
+      if (
+        effectivePlan !== 'FREE' &&
+        sub &&
+        (sub.status === 'CANCELED' ||
+          (!sub.stripeSubscriptionId &&
+            sub.currentPeriodEnd &&
+            sub.currentPeriodEnd.getTime() <= nowMs) ||
+          (sub.stripeSubscriptionId &&
+            sub.status === 'PAST_DUE' &&
+            sub.currentPeriodEnd &&
+            sub.currentPeriodEnd.getTime() + STRIPE_PAST_DUE_GRACE_MS <= nowMs))
+      ) {
+        effectivePlan = 'FREE';
+      }
+
+      const maxMembers = getPlanDefinition(effectivePlan).limits.maxMembers;
+      if (maxMembers !== null) {
+        const existingActiveMembership = existingUser
+          ? await tx.tenantMember.findFirst({
+              where: {
+                tenantId: invitation.tenantId,
+                userId: existingUser.id,
+                status: 'ACTIVE',
+              },
+              select: { id: true },
+            })
+          : null;
+
+        if (!existingActiveMembership) {
+          const activeMembers = await tx.tenantMember.count({
+            where: { tenantId: invitation.tenantId, status: 'ACTIVE' },
+          });
+          if (activeMembers + 1 > maxMembers) {
+            throw new ForbiddenException({
+              statusCode: 403,
+              code: 'PLAN_LIMIT_REACHED',
+              limitKey: 'maxMembers',
+              current: activeMembers,
+              limit: maxMembers,
+              currentPlan: effectivePlan,
+              requiredPlan: getNextUpgradePlan(effectivePlan),
+              message: `This workspace has reached its ${getPlanLabel(effectivePlan)} plan limit of ${maxMembers} team members. Ask an administrator to upgrade before accepting.`,
+            });
+          }
+        }
       }
 
       const user = await tx.user.upsert({
@@ -658,6 +738,22 @@ export class OrganizationRepository {
         },
       });
 
+      const claim = await tx.organizationInvitation.updateMany({
+        where: {
+          id: invitation.id,
+          status: 'PENDING',
+          expiresAt: { gt: new Date() },
+        },
+        data: {
+          status: 'ACCEPTED',
+          acceptedAt: new Date(),
+          acceptedById: user.id,
+        },
+      });
+      if (claim.count === 0) {
+        return { invitation, accepted: false as const };
+      }
+
       const resolvedRole =
         invitation.organizationRole?.baseRole ?? invitation.role;
       const member = await tx.tenantMember.upsert({
@@ -678,20 +774,11 @@ export class OrganizationRepository {
         },
       });
 
-      const updatedInvite = await tx.organizationInvitation.update({
-        where: { id: invitation.id },
-        data: {
-          status: 'ACCEPTED',
-          acceptedAt: new Date(),
-          acceptedById: user.id,
-        },
-      });
-
       await this.writeAuditLog(tx, invitation.tenantId, {
         actorId: user.id,
         action: 'INVITATION_ACCEPTED',
         targetType: 'INVITATION',
-        targetId: updatedInvite.id,
+        targetId: invitation.id,
         targetLabel: invitation.email,
         metadata: {
           role: invitation.organizationRole?.name ?? resolvedRole,

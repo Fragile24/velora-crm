@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDownRightIcon, ArrowUpRightIcon, MinusIcon } from "lucide-react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { CHART_COLORS, formatMetricValue } from "../../analytics.format";
 import type { KpiWidgetData } from "../../analytics.types";
 
@@ -10,13 +11,18 @@ interface KpiWidgetProps {
 }
 
 export function KpiWidget({ style, data }: KpiWidgetProps) {
+  const { tr, locale } = useI18n();
+
   if (style === "RANKING" && data.rankings) {
     const maxVal = Math.max(1, ...data.rankings.map((item) => item.value));
     return (
       <div className="space-y-3">
         {data.rankings.length === 0 ? (
           <p className="py-6 text-center text-sm text-slate-500">
-            No matching records in this filter window.
+            {tr(
+              "No matching records in this filter window.",
+              "Không có bản ghi nào khớp với bộ lọc hiện tại.",
+            )}
           </p>
         ) : (
           <ol className="space-y-3">
@@ -85,7 +91,7 @@ export function KpiWidget({ style, data }: KpiWidgetProps) {
             <span>
               {delta !== null
                 ? `${delta > 0 ? "+" : ""}${delta}%`
-                : "Steady"}
+                : tr("Steady", "Ổn định")}
             </span>
           </span>
         ) : null}
@@ -93,15 +99,18 @@ export function KpiWidget({ style, data }: KpiWidgetProps) {
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
         <span className="tabular-nums">
-          {data.recordCount.toLocaleString()} records
+          {data.recordCount.toLocaleString(locale === "vi" ? "vi-VN" : "en-US")}{" "}
+          {tr("records", "bản ghi")}
         </span>
         {style === "SCORECARD" ? (
           <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700 tabular-nums">
-            Exact: {formatMetricValue(data.value, data.unit, false)}
+            {tr("Exact", "Chính xác")}:{" "}
+            {formatMetricValue(data.value, data.unit, false)}
           </span>
         ) : data.previousValue > 0 ? (
           <span className="tabular-nums">
-            Prior: {formatMetricValue(data.previousValue, data.unit, true)}
+            {tr("Prior", "Kỳ trước")}:{" "}
+            {formatMetricValue(data.previousValue, data.unit, true)}
           </span>
         ) : null}
       </div>

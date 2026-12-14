@@ -21,13 +21,21 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BulkActionBar } from "@/components/crm/bulk-action-bar";
+import {
+  BulkActionBar,
+  BulkActionButton,
+  BulkActionGroup,
+  BulkActionLink,
+  BulkActionSeparator,
+} from "@/components/crm/bulk-action-bar";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import type { SortOrder } from "@/components/crm/data-table";
 import { PaginationBar } from "@/components/crm/pagination-bar";
-import { invalidateApiCache } from "@/lib/api-client";
+import { invalidateApiCache, peekApiCache } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   buildContactSearchParams,
@@ -45,15 +53,27 @@ import type {
   ContactFilters,
   ContactQueryState,
   ContactRecord,
+  PaginatedContactsResponse,
 } from "../contacts.types";
 import { ContactsFilterPanel } from "./contacts-filter-panel";
 import { ContactsTable } from "./contacts-table";
-import { ExportContactsDialog } from "./export-contacts-dialog";
-import { MassEmailDialog } from "./mass-email-dialog";
-import { MassUpdateDialog } from "./mass-update-dialog";
+
+const ExportContactsDialog = dynamic(
+  () => import("./export-contacts-dialog").then((m) => m.ExportContactsDialog),
+  { ssr: false },
+);
+const MassEmailDialog = dynamic(
+  () => import("./mass-email-dialog").then((m) => m.MassEmailDialog),
+  { ssr: false },
+);
+const MassUpdateDialog = dynamic(
+  () => import("./mass-update-dialog").then((m) => m.MassUpdateDialog),
+  { ssr: false },
+);
 
 export function ContactsWorkspace() {
   const { tenantSlug, members } = useTenant();
+  const { t, tr } = useI18n();
   const [showFilters, setShowFilters] = useState(true);
   const [filters, setFilters] = useState<ContactFilters>(EMPTY_CONTACT_FILTERS);
   const [page, setPage] = useState(1);
@@ -61,9 +81,26 @@ export function ContactsWorkspace() {
   const [sortBy, setSortBy] = useState("createdAt");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
 
-  const [contacts, setContacts] = useState<ContactRecord[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const initialCached = useMemo(
+    () =>
+      peekApiCache<PaginatedContactsResponse>(
+        `/api/contacts?${buildContactSearchParams({
+          filters: EMPTY_CONTACT_FILTERS,
+          page: 1,
+          pageSize: 25,
+          sortBy: "createdAt",
+          sortOrder: "desc",
+        }).toString()}`,
+        tenantSlug,
+      ),
+    [tenantSlug],
+  );
+
+  const [contacts, setContacts] = useState<ContactRecord[]>(
+    () => initialCached?.items ?? [],
+  );
+  const [total, setTotal] = useState(() => initialCached?.meta.total ?? 0);
+  const [loading, setLoading] = useState(() => !initialCached);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -82,7 +119,7 @@ export function ContactsWorkspace() {
   );
 
   const triggerRefresh = useCallback(() => {
-    invalidateApiCache();
+    invalidateApiCache(["/api/contacts"]);
     setRefreshTick((tick) => tick + 1);
   }, []);
 
@@ -90,10 +127,10 @@ export function ContactsWorkspace() {
 
   useEffect(() => {
     const controller = new AbortController();
-    // Debounce typing only; pagination, sorting, and filter clicks fetch now.
     const searchChanged = lastSearchRef.current !== filters.search;
     lastSearchRef.current = filters.search;
-    const timer = window.setTimeout(() => {
+
+    const run = () => {
       listContacts(queryState, tenantSlug, controller.signal)
         .then((response) => {
           setContacts(response.items);
@@ -104,17 +141,25 @@ export function ContactsWorkspace() {
         .catch((err) => {
           if (controller.signal.aborted) return;
           setFetchError(
-            err instanceof Error ? err.message : "Failed to load contacts",
+            err instanceof Error
+              ? err.message
+              : tr("Failed to load contacts", "Không thể tải danh sách liên hệ"),
           );
           setLoading(false);
         });
-    }, searchChanged ? 140 : 0);
+    };
 
+    if (!searchChanged) {
+      run();
+      return () => controller.abort();
+    }
+
+    const timer = window.setTimeout(run, 140);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [filters.search, queryState, tenantSlug, refreshTick]);
+  }, [filters.search, queryState, tenantSlug, refreshTick, tr]);
 
   const clearSelection = useCallback(() => {
     setSelectedIds([]);
@@ -195,7 +240,9 @@ export function ContactsWorkspace() {
   const handleSingleDelete = async () => {
     if (!deleteTarget) return;
     await deleteContact(deleteTarget.id, tenantSlug);
-    toast.success(`Deleted ${deleteTarget.fullName}`);
+    toast.success(
+      tr(`Deleted ${deleteTarget.fullName}`, `Đã xóa ${deleteTarget.fullName}`),
+    );
     setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
     setDeleteTarget(null);
     triggerRefresh();
@@ -203,7 +250,12 @@ export function ContactsWorkspace() {
 
   const handleMassDelete = async () => {
     const result = await massDeleteContacts(bulkTarget, tenantSlug);
-    toast.success(`Deleted ${result.deletedCount} contact(s)`);
+    toast.success(
+      tr(
+        `Deleted ${result.deletedCount} contact(s)`,
+        `Đã xóa ${result.deletedCount} liên hệ`,
+      ),
+    );
     clearSelection();
     triggerRefresh();
   };
@@ -213,10 +265,13 @@ export function ContactsWorkspace() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-            Contacts
+            {tr("Contacts", "Liên hệ")}
           </h1>
           <p className="text-sm text-slate-500">
-            People you work with, their accounts, and how to reach them.
+            {tr(
+              "People you work with, their accounts, and how to reach them.",
+              "Những người bạn làm việc cùng, công ty của họ và cách liên hệ.",
+            )}
           </p>
         </div>
 
@@ -226,7 +281,7 @@ export function ContactsWorkspace() {
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <FilterIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            <span>Filters</span>
+            <span>{tr("Filters", "Bộ lọc")}</span>
             {activeFilterCount > 0 ? (
               <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-xs font-semibold text-blue-700">
                 {activeFilterCount}
@@ -242,7 +297,7 @@ export function ContactsWorkspace() {
               className="h-4 w-4 text-slate-500"
               aria-hidden="true"
             />
-            <span>Export</span>
+            <span>{tr("Export", "Xuất dữ liệu")}</span>
           </Button>
 
           <Button
@@ -253,12 +308,12 @@ export function ContactsWorkspace() {
               className="h-4 w-4 text-slate-500"
               aria-hidden="true"
             />
-            <span>Print View</span>
+            <span>{tr("Print View", "Xem bản in")}</span>
           </Button>
 
           <Menu>
             <MenuTrigger className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
-              <span>Actions</span>
+              <span>{tr("Actions", "Thao tác")}</span>
               <ChevronDownIcon
                 className="h-4 w-4 text-slate-500"
                 aria-hidden="true"
@@ -277,7 +332,7 @@ export function ContactsWorkspace() {
                 <MenuItemIcon>
                   <PencilLineIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Mass Update
+                {tr("Mass Update", "Cập nhật hàng loạt")}
               </MenuItem>
               <MenuItem
                 disabled={!hasSelection}
@@ -287,7 +342,7 @@ export function ContactsWorkspace() {
                 <MenuItemIcon>
                   <MailIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Mass Email
+                {tr("Mass Email", "Gửi email hàng loạt")}
               </MenuItem>
               <MenuItem
                 onSelect={() => setExportOpen(true)}
@@ -296,7 +351,7 @@ export function ContactsWorkspace() {
                 <MenuItemIcon>
                   <DownloadIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Export Contacts
+                {tr("Export Contacts", "Xuất danh sách liên hệ")}
               </MenuItem>
               <MenuItem
                 render={<Link href={printHref} />}
@@ -305,7 +360,7 @@ export function ContactsWorkspace() {
                 <MenuItemIcon>
                   <PrinterIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Print View
+                {tr("Print View", "Xem bản in")}
               </MenuItem>
               <MenuSeparator className="my-1 h-px bg-slate-100" />
               <MenuItem
@@ -317,7 +372,7 @@ export function ContactsWorkspace() {
                 <MenuItemIcon>
                   <Trash2Icon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Mass Delete
+                {tr("Mass Delete", "Xóa hàng loạt")}
               </MenuItem>
             </MenuContent>
           </Menu>
@@ -327,7 +382,7 @@ export function ContactsWorkspace() {
               setLoading(true);
               triggerRefresh();
             }}
-            aria-label="Refresh contacts"
+            aria-label={tr("Refresh contacts", "Làm mới danh sách liên hệ")}
             className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
           >
             <RefreshCwIcon className="h-4 w-4" aria-hidden="true" />
@@ -338,7 +393,7 @@ export function ContactsWorkspace() {
             className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
           >
             <PlusIcon className="h-4 w-4" aria-hidden="true" />
-            <span>Create Contact</span>
+            <span>{tr("Create Contact", "Tạo liên hệ")}</span>
           </Button>
         </div>
       </div>
@@ -351,52 +406,6 @@ export function ContactsWorkspace() {
           {fetchError}
         </div>
       ) : null}
-
-      <BulkActionBar
-        selectedCount={selectedIds.length}
-        pageCount={contacts.length}
-        totalMatching={total}
-        selectAllMatching={selectAllMatching}
-        onSelectAllMatching={setSelectAllMatching}
-        onClearSelection={clearSelection}
-        entityLabel="contacts"
-      >
-        <Button
-          onClick={() => setMassUpdateOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <PencilLineIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Mass Update</span>
-        </Button>
-        <Button
-          onClick={() => setMassEmailOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <MailIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Mass Email</span>
-        </Button>
-        <Button
-          onClick={() => setExportOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <DownloadIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Export</span>
-        </Button>
-        <Button
-          render={<Link href={printHref} />}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <PrinterIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Print</span>
-        </Button>
-        <Button
-          onClick={() => setMassDeleteOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-red-600 px-2.5 text-xs font-medium text-white hover:bg-red-700"
-        >
-          <Trash2Icon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Mass Delete</span>
-        </Button>
-      </BulkActionBar>
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         {showFilters ? (
@@ -423,6 +432,57 @@ export function ContactsWorkspace() {
             onResetFilters={
               activeFilterCount > 0 ? handleResetFilters : undefined
             }
+            topBar={
+              <BulkActionBar
+                selectedCount={selectedIds.length}
+                pageCount={contacts.length}
+                totalMatching={total}
+                selectAllMatching={selectAllMatching}
+                onSelectAllMatching={setSelectAllMatching}
+                onClearSelection={clearSelection}
+                entityLabel="contacts"
+              >
+                <BulkActionGroup label={t("bulk.group.primary")}>
+                  <BulkActionButton
+                    onClick={() => setMassUpdateOpen(true)}
+                    icon={<PencilLineIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.update")}
+                  </BulkActionButton>
+                  <BulkActionButton
+                    onClick={() => setMassEmailOpen(true)}
+                    icon={<MailIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.email")}
+                  </BulkActionButton>
+                </BulkActionGroup>
+                <BulkActionSeparator />
+                <BulkActionGroup label={t("bulk.group.output")}>
+                  <BulkActionButton
+                    onClick={() => setExportOpen(true)}
+                    icon={<DownloadIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.export")}
+                  </BulkActionButton>
+                  <BulkActionLink
+                    href={printHref}
+                    icon={<PrinterIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.print")}
+                  </BulkActionLink>
+                </BulkActionGroup>
+                <BulkActionSeparator />
+                <BulkActionGroup label={t("bulk.group.danger")}>
+                  <BulkActionButton
+                    variant="danger"
+                    onClick={() => setMassDeleteOpen(true)}
+                    icon={<Trash2Icon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.delete")}
+                  </BulkActionButton>
+                </BulkActionGroup>
+              </BulkActionBar>
+            }
           />
 
           <PaginationBar
@@ -434,7 +494,7 @@ export function ContactsWorkspace() {
               setLoading(true);
             }}
             onPageSizeChange={handlePageSizeChange}
-            entityLabel="contacts"
+            entityLabel={tr("contacts", "liên hệ")}
           />
         </div>
       </div>
@@ -445,58 +505,78 @@ export function ContactsWorkspace() {
           if (!open) setDeleteTarget(null);
         }}
         title={
-          deleteTarget ? `Delete ${deleteTarget.fullName}?` : "Delete contact?"
+          deleteTarget
+            ? tr(`Delete ${deleteTarget.fullName}?`, `Xóa ${deleteTarget.fullName}?`)
+            : tr("Delete contact?", "Xóa liên hệ?")
         }
-        description="This permanently removes the contact record from this workspace."
-        confirmLabel="Delete Contact"
+        description={tr(
+          "This permanently removes the contact record from this workspace.",
+          "Thao tác này sẽ xóa vĩnh viễn liên hệ này khỏi không gian làm việc.",
+        )}
+        confirmLabel={tr("Delete Contact", "Xóa liên hệ")}
         onConfirm={handleSingleDelete}
       />
 
       <ConfirmDeleteDialog
         open={massDeleteOpen}
         onOpenChange={setMassDeleteOpen}
-        title={`Delete ${selectedCount} selected contact(s)?`}
-        description="This permanently deletes all selected contacts from this workspace. This action cannot be undone."
-        confirmLabel={`Delete ${selectedCount} Contact${selectedCount === 1 ? "" : "s"}`}
+        title={tr(
+          `Delete ${selectedCount} selected contact(s)?`,
+          `Xóa ${selectedCount} liên hệ đã chọn?`,
+        )}
+        description={tr(
+          "This permanently deletes all selected contacts from this workspace. This action cannot be undone.",
+          "Thao tác này sẽ xóa vĩnh viễn tất cả liên hệ đã chọn khỏi không gian làm việc và không thể hoàn tác.",
+        )}
+        confirmLabel={tr(
+          `Delete ${selectedCount} Contact${selectedCount === 1 ? "" : "s"}`,
+          `Xóa ${selectedCount} liên hệ`,
+        )}
         onConfirm={handleMassDelete}
       />
 
-      <MassUpdateDialog
-        open={massUpdateOpen}
-        onOpenChange={setMassUpdateOpen}
-        target={bulkTarget}
-        targetCount={selectedCount}
-        tenantSlug={tenantSlug}
-        members={members}
-        onSuccess={() => {
-          clearSelection();
-          triggerRefresh();
-        }}
-      />
+      {massUpdateOpen ? (
+        <MassUpdateDialog
+          open={massUpdateOpen}
+          onOpenChange={setMassUpdateOpen}
+          target={bulkTarget}
+          targetCount={selectedCount}
+          tenantSlug={tenantSlug}
+          members={members}
+          onSuccess={() => {
+            clearSelection();
+            triggerRefresh();
+          }}
+        />
+      ) : null}
 
-      <MassEmailDialog
-        open={massEmailOpen}
-        onOpenChange={setMassEmailOpen}
-        target={bulkTarget}
-        targetCount={selectedCount}
-        sampleContacts={selectedVisibleContacts}
-        tenantSlug={tenantSlug}
-        onSuccess={() => {
-          clearSelection();
-        }}
-      />
+      {massEmailOpen ? (
+        <MassEmailDialog
+          open={massEmailOpen}
+          onOpenChange={setMassEmailOpen}
+          target={bulkTarget}
+          targetCount={selectedCount}
+          sampleContacts={selectedVisibleContacts}
+          tenantSlug={tenantSlug}
+          onSuccess={() => {
+            clearSelection();
+          }}
+        />
+      ) : null}
 
-      <ExportContactsDialog
-        open={exportOpen}
-        onOpenChange={setExportOpen}
-        selectedIds={selectedIds}
-        selectAllMatching={selectAllMatching}
-        totalMatching={total}
-        filters={filters}
-        sortBy={sortBy}
-        sortOrder={sortOrder}
-        tenantSlug={tenantSlug}
-      />
+      {exportOpen ? (
+        <ExportContactsDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          selectedIds={selectedIds}
+          selectAllMatching={selectAllMatching}
+          totalMatching={total}
+          filters={filters}
+          sortBy={sortBy}
+          sortOrder={sortOrder}
+          tenantSlug={tenantSlug}
+        />
+      ) : null}
     </div>
   );
 }

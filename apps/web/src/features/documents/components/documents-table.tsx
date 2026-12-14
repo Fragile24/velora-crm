@@ -12,10 +12,11 @@ import {
   type DataTableColumn,
   type SortOrder,
 } from "@/components/crm/data-table";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import {
-  DOCUMENT_ENTITY_LABELS,
   formatDocumentSize,
   getDocumentEntityHref,
+  getDocumentEntityLabel,
 } from "../documents.constants";
 import type { DocumentRecord } from "../documents.types";
 
@@ -38,11 +39,13 @@ export function DocumentsTable({
   canDelete: boolean;
   loading?: boolean;
 }) {
+  const { tr, locale, formatDateTime } = useI18n();
+
   const columns = useMemo<DataTableColumn<DocumentRecord>[]>(
     () => [
       {
         key: "name",
-        header: "Document",
+        header: tr("Document", "Tài liệu"),
         sortKey: "name",
         renderCell: (document) => (
           <div className="flex min-w-52 items-center gap-2.5">
@@ -60,7 +63,7 @@ export function DocumentsTable({
                 {document.name}
               </p>
               <p className="truncate text-xs text-slate-500">
-                {document.mimeType || "File"}
+                {document.mimeType || tr("File", "Tệp")}
               </p>
             </div>
           </div>
@@ -68,17 +71,18 @@ export function DocumentsTable({
       },
       {
         key: "entity",
-        header: "Related Record",
+        header: tr("Related Record", "Bản ghi liên quan"),
         renderCell: (document) => {
           const href = getDocumentEntityHref(
             document.entityType,
             document.entityId,
           );
-          const recordName = document.entityName ?? "Record removed";
+          const recordName =
+            document.entityName ?? tr("Record removed", "Bản ghi đã bị xóa");
           return (
             <div className="min-w-40">
               <p className="text-xs font-medium text-slate-500">
-                {DOCUMENT_ENTITY_LABELS[document.entityType]}
+                {getDocumentEntityLabel(document.entityType, locale)}
               </p>
               {href && document.entityName ? (
                 <Link
@@ -96,7 +100,7 @@ export function DocumentsTable({
       },
       {
         key: "sizeBytes",
-        header: "Size",
+        header: tr("Size", "Dung lượng"),
         sortKey: "sizeBytes",
         align: "right",
         renderCell: (document) => (
@@ -107,33 +111,34 @@ export function DocumentsTable({
       },
       {
         key: "uploadedBy",
-        header: "Uploaded By",
+        header: tr("Uploaded By", "Người tải lên"),
         renderCell: (document) => (
           <span className="whitespace-nowrap text-slate-700">
-            {document.uploadedBy?.name ?? "Removed member"}
+            {document.uploadedBy?.name ??
+              tr("Removed member", "Thành viên đã rời nhóm")}
           </span>
         ),
       },
       {
         key: "createdAt",
-        header: "Uploaded",
+        header: tr("Uploaded", "Thời gian tải lên"),
         sortKey: "createdAt",
         renderCell: (document) => (
           <time
             dateTime={document.createdAt}
             className="whitespace-nowrap text-xs text-slate-500"
           >
-            {new Date(document.createdAt).toLocaleString()}
+            {formatDateTime(document.createdAt)}
           </time>
         ),
       },
     ],
-    [],
+    [formatDateTime, locale, tr],
   );
 
   return (
     <DataTable
-      caption="Documents"
+      caption={tr("Documents", "Tài liệu")}
       rows={documents}
       columns={columns}
       selectedIds={[]}
@@ -147,11 +152,13 @@ export function DocumentsTable({
       emptyState={
         <div className="space-y-1">
           <p className="text-sm font-medium text-slate-700">
-            No documents found
+            {tr("No documents found", "Không tìm thấy tài liệu nào")}
           </p>
           <p className="text-sm text-slate-500">
-            Upload documents from any lead, contact, account, deal, campaign, or
-            activity detail page.
+            {tr(
+              "Upload documents from any lead, contact, account, deal, campaign, or activity detail page.",
+              "Tải tài liệu lên từ trang chi tiết của khách hàng tiềm năng, liên hệ, tổ chức, cơ hội, chiến dịch hoặc hoạt động.",
+            )}
           </p>
         </div>
       }
@@ -159,8 +166,12 @@ export function DocumentsTable({
         <div className="flex items-center justify-end gap-1">
           <button
             type="button"
-            aria-label={`Download ${document.name}`}
-            title="Download"
+            aria-label={
+              locale === "vi"
+                ? `Tải xuống ${document.name}`
+                : `Download ${document.name}`
+            }
+            title={tr("Download", "Tải xuống")}
             onClick={() => onDownload(document)}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
           >
@@ -169,8 +180,12 @@ export function DocumentsTable({
           {canDelete ? (
             <button
               type="button"
-              aria-label={`Delete ${document.name}`}
-              title="Delete"
+              aria-label={
+                locale === "vi"
+                  ? `Xóa ${document.name}`
+                  : `Delete ${document.name}`
+              }
+              title={tr("Delete", "Xóa")}
               onClick={() => onRequestDelete(document)}
               className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
             >

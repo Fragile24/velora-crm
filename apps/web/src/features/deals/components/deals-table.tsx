@@ -15,12 +15,13 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import {
   DataTable,
   type DataTableColumn,
   type SortOrder,
 } from "@/components/crm/data-table";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import {
   formatDealDate,
   formatDealValue,
@@ -39,6 +40,7 @@ interface DealsTableProps {
   onRequestDelete: (deal: DealRecord) => void;
   loading?: boolean;
   onResetFilters?: () => void;
+  topBar?: ReactNode;
 }
 
 export function DealsTable({
@@ -51,12 +53,15 @@ export function DealsTable({
   onRequestDelete,
   loading,
   onResetFilters,
+  topBar,
 }: DealsTableProps) {
+  const { tr, locale, formatDate } = useI18n();
+
   const columns = useMemo<DataTableColumn<DealRecord>[]>(
     () => [
       {
         key: "title",
-        header: "Deal Title",
+        header: tr("Deal Title", "Tên cơ hội"),
         sortKey: "title",
         renderCell: (deal) => (
           <div className="min-w-52">
@@ -67,14 +72,14 @@ export function DealsTable({
               {deal.title}
             </Link>
             <p className="truncate text-xs text-slate-500">
-              {deal.contactName ?? "No contact"}
+              {deal.contactName ?? tr("No contact", "Chưa có liên hệ")}
             </p>
           </div>
         ),
       },
       {
         key: "account",
-        header: "Account",
+        header: tr("Account", "Công ty"),
         renderCell: (deal) => (
           <span className="whitespace-nowrap text-slate-700">
             {deal.accountName ?? "—"}
@@ -83,7 +88,7 @@ export function DealsTable({
       },
       {
         key: "contact",
-        header: "Contact",
+        header: tr("Contact", "Liên hệ"),
         renderCell: (deal) => (
           <div className="min-w-36">
             <p className="text-slate-700">{deal.contactName ?? "—"}</p>
@@ -95,66 +100,66 @@ export function DealsTable({
       },
       {
         key: "stage",
-        header: "Stage",
+        header: tr("Stage", "Giai đoạn"),
         sortKey: "stage",
         renderCell: (deal) => (
           <span
             className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${STAGE_BADGE_CLASSES[deal.stage]}`}
           >
-            {getStageLabel(deal.stage)}
+            {getStageLabel(deal.stage, locale)}
           </span>
         ),
       },
       {
         key: "valueCents",
-        header: "Value",
+        header: tr("Value", "Giá trị"),
         sortKey: "valueCents",
         align: "right",
         renderCell: (deal) => (
           <span className="whitespace-nowrap font-mono text-xs text-slate-800">
-            {formatDealValue(deal.value, deal.currency)}
+            {formatDealValue(deal.value, deal.currency, locale)}
           </span>
         ),
       },
       {
         key: "expectedCloseAt",
-        header: "Expected Close",
+        header: tr("Expected Close", "Ngày chốt dự kiến"),
         sortKey: "expectedCloseAt",
         renderCell: (deal) => (
           <span className="whitespace-nowrap text-xs text-slate-600">
-            {formatDealDate(deal.expectedCloseAt)}
+            {formatDealDate(deal.expectedCloseAt, locale)}
           </span>
         ),
       },
       {
         key: "owner",
-        header: "Deal Owner",
+        header: tr("Deal Owner", "Người phụ trách"),
         renderCell: (deal) => (
           <span className="whitespace-nowrap text-slate-700">
-            {deal.owner?.name ?? "Unassigned"}
+            {deal.owner?.name ?? tr("Unassigned", "Chưa phân công")}
           </span>
         ),
       },
       {
         key: "createdAt",
-        header: "Created",
+        header: tr("Created", "Ngày tạo"),
         sortKey: "createdAt",
         renderCell: (deal) => (
           <time
             dateTime={deal.createdAt}
             className="whitespace-nowrap text-xs text-slate-500"
           >
-            {new Date(deal.createdAt).toLocaleDateString()}
+            {formatDate(deal.createdAt)}
           </time>
         ),
       },
     ],
-    [],
+    [tr, locale, formatDate],
   );
 
   return (
     <DataTable
-      caption="CRM Deals pipeline"
+      caption={tr("CRM Deals pipeline", "Danh sách cơ hội CRM")}
       rows={deals}
       columns={columns}
       selectedIds={selectedIds}
@@ -162,12 +167,18 @@ export function DealsTable({
       sortBy={sortBy}
       sortOrder={sortOrder}
       onSortChange={onSortChange}
-      getRowLabel={(deal) => `${deal.title} (${deal.accountName ?? "No account"})`}
+      getRowLabel={(deal) =>
+        `${deal.title} (${deal.accountName ?? tr("No account", "Chưa có công ty")})`
+      }
       loading={loading}
+      topBar={topBar}
       renderRowActions={(deal) => (
         <Menu>
           <MenuTrigger
-            aria-label={`Actions for ${deal.title}`}
+            aria-label={tr(
+              `Actions for ${deal.title}`,
+              `Thao tác cho ${deal.title}`,
+            )}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
           >
             <EllipsisVerticalIcon className="h-4 w-4" aria-hidden="true" />
@@ -184,7 +195,7 @@ export function DealsTable({
               <MenuItemIcon>
                 <EyeIcon className="h-4 w-4" aria-hidden="true" />
               </MenuItemIcon>
-              View Deal
+              {tr("View Deal", "Xem cơ hội")}
             </MenuItem>
             <MenuItem
               render={<Link href={`/deals/${deal.id}/edit`} />}
@@ -193,7 +204,7 @@ export function DealsTable({
               <MenuItemIcon>
                 <PencilIcon className="h-4 w-4" aria-hidden="true" />
               </MenuItemIcon>
-              Modify Deal
+              {tr("Modify Deal", "Chỉnh sửa cơ hội")}
             </MenuItem>
             <MenuSeparator className="my-1 h-px bg-slate-100" />
             <MenuItem
@@ -204,7 +215,7 @@ export function DealsTable({
               <MenuItemIcon>
                 <Trash2Icon className="h-4 w-4" aria-hidden="true" />
               </MenuItemIcon>
-              Delete Deal
+              {tr("Delete Deal", "Xóa cơ hội")}
             </MenuItem>
           </MenuContent>
         </Menu>
@@ -212,7 +223,10 @@ export function DealsTable({
       emptyState={
         <div className="space-y-2 py-4">
           <p className="text-sm font-medium text-slate-700">
-            No deals match your current filters.
+            {tr(
+              "No deals match your current filters.",
+              "Không có cơ hội nào khớp với bộ lọc hiện tại.",
+            )}
           </p>
           <div className="flex items-center justify-center gap-3">
             {onResetFilters ? (
@@ -221,14 +235,14 @@ export function DealsTable({
                 onClick={onResetFilters}
                 className="text-sm font-medium text-blue-700 hover:underline"
               >
-                Reset filters
+                {tr("Reset filters", "Đặt lại bộ lọc")}
               </button>
             ) : null}
             <Link
               href="/deals/new"
               className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
             >
-              Create Deal
+              {tr("Create Deal", "Tạo cơ hội")}
             </Link>
           </div>
         </div>

@@ -20,13 +20,22 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BulkActionBar } from "@/components/crm/bulk-action-bar";
+import {
+  BulkActionBar,
+  BulkActionButton,
+  BulkActionGroup,
+  BulkActionLink,
+  BulkActionSeparator,
+} from "@/components/crm/bulk-action-bar";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import type { SortOrder } from "@/components/crm/data-table";
 import { PaginationBar } from "@/components/crm/pagination-bar";
-import { invalidateApiCache } from "@/lib/api-client";
+import { PlanUpgradeNotice } from "@/components/crm/plan-upgrade-notice";
+import { invalidateApiCache, peekApiCache } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   buildCampaignSearchParams,
@@ -47,11 +56,21 @@ import type {
 } from "../campaigns.types";
 import { CampaignsFilterPanel } from "./campaigns-filter-panel";
 import { CampaignsTable } from "./campaigns-table";
-import { ExportCampaignsDialog } from "./export-campaigns-dialog";
-import { MassUpdateDialog } from "./mass-update-dialog";
+
+const ExportCampaignsDialog = dynamic(
+  () =>
+    import("./export-campaigns-dialog").then((m) => m.ExportCampaignsDialog),
+  { ssr: false },
+);
+const MassUpdateDialog = dynamic(
+  () => import("./mass-update-dialog").then((m) => m.MassUpdateDialog),
+  { ssr: false },
+);
 
 export function CampaignsWorkspace() {
-  const { tenantSlug, members } = useTenant();
+  const { tenantSlug, members, hasFeature } = useTenant();
+  const { t, tr } = useI18n();
+  const campaignsEnabled = hasFeature("campaigns");
   const [showFilters, setShowFilters] = useState(true);
   const [filters, setFilters] = useState<CampaignFilters>(
     EMPTY_CAMPAIGN_FILTERS,
@@ -61,9 +80,26 @@ export function CampaignsWorkspace() {
   const [sortBy, setSortBy] = useState("createdAt");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
 
-  const [campaigns, setCampaigns] = useState<CampaignRecord[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const initialCached = useMemo(
+    () =>
+      peekApiCache<{ items: CampaignRecord[]; meta: { total: number } }>(
+        `/api/campaigns?${buildCampaignSearchParams({
+          filters: EMPTY_CAMPAIGN_FILTERS,
+          page: 1,
+          pageSize: 25,
+          sortBy: "createdAt",
+          sortOrder: "desc",
+        }).toString()}`,
+        tenantSlug,
+      ),
+    [tenantSlug],
+  );
+
+  const [campaigns, setCampaigns] = useState<CampaignRecord[]>(
+    () => initialCached?.items ?? [],
+  );
+  const [total, setTotal] = useState(() => initialCached?.meta.total ?? 0);
+  const [loading, setLoading] = useState(() => !initialCached);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -81,18 +117,19 @@ export function CampaignsWorkspace() {
   );
 
   const triggerRefresh = useCallback(() => {
-    invalidateApiCache();
+    invalidateApiCache(["/api/campaigns"]);
     setRefreshTick((tick) => tick + 1);
   }, []);
 
   const lastSearchRef = useRef(filters.search);
 
   useEffect(() => {
+    if (!campaignsEnabled) return;
     const controller = new AbortController();
-    // Debounce typing only; pagination, sorting, and filter clicks fetch now.
     const searchChanged = lastSearchRef.current !== filters.search;
     lastSearchRef.current = filters.search;
-    const timer = window.setTimeout(() => {
+
+    const run = () => {
       listCampaigns(queryState, tenantSlug, controller.signal)
         .then((response) => {
           setCampaigns(response.items);
@@ -103,17 +140,28 @@ export function CampaignsWorkspace() {
         .catch((err) => {
           if (controller.signal.aborted) return;
           setFetchError(
-            err instanceof Error ? err.message : "Failed to load campaigns",
+            err instanceof Error
+              ? err.message
+              : tr(
+                  "Failed to load campaigns",
+                  "Không thể tải danh sách chiến dịch",
+                ),
           );
           setLoading(false);
         });
-    }, searchChanged ? 140 : 0);
+    };
 
+    if (!searchChanged) {
+      run();
+      return () => controller.abort();
+    }
+
+    const timer = window.setTimeout(run, 140);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [filters.search, queryState, tenantSlug, refreshTick]);
+  }, [campaignsEnabled, filters.search, queryState, tenantSlug, refreshTick, tr]);
 
   const clearSelection = useCallback(() => {
     setSelectedIds([]);
@@ -189,7 +237,9 @@ export function CampaignsWorkspace() {
   const handleSingleDelete = async () => {
     if (!deleteTarget) return;
     await deleteCampaign(deleteTarget.id, tenantSlug);
-    toast.success(`Deleted ${deleteTarget.name}`);
+    toast.success(
+      tr(`Deleted ${deleteTarget.name}`, `Đã xóa ${deleteTarget.name}`),
+    );
     setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
     setDeleteTarget(null);
     triggerRefresh();
@@ -198,23 +248,47 @@ export function CampaignsWorkspace() {
   const handleMassDelete = async () => {
     const result = await massDeleteCampaigns(bulkTarget, tenantSlug);
     toast.success(
-      `Deleted ${result.deletedCount} ${
-        result.deletedCount === 1 ? "campaign" : "campaigns"
-      }`,
+      tr(
+        `Deleted ${result.deletedCount} ${
+          result.deletedCount === 1 ? "campaign" : "campaigns"
+        }`,
+        `Đã xóa ${result.deletedCount} chiến dịch`,
+      ),
     );
     clearSelection();
     triggerRefresh();
   };
+
+  if (!campaignsEnabled) {
+    return (
+      <div className="flex w-full flex-1 flex-col justify-center px-4 py-10 sm:px-6 lg:px-7">
+        <PlanUpgradeNotice
+          title={tr(
+            "Campaigns and lead attribution",
+            "Chiến dịch và ghi nhận nguồn khách hàng tiềm năng",
+          )}
+          description={tr(
+            "Plan marketing campaigns, track budgets and expected revenue, and link leads directly to campaigns on the Growth and Scale plans.",
+            "Lập kế hoạch chiến dịch tiếp thị, theo dõi ngân sách và doanh thu dự kiến, đồng thời liên kết trực tiếp khách hàng tiềm năng với chiến dịch trên gói Growth và Scale.",
+          )}
+          requiredPlanName="Growth"
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex w-full flex-1 flex-col gap-4 px-4 py-5 sm:px-6 lg:px-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-            Campaigns
+            {tr("Campaigns", "Chiến dịch")}
           </h1>
           <p className="text-sm text-slate-500">
-            Plan campaigns and track their budgets and results.
+            {tr(
+              "Plan campaigns and track their budgets and results.",
+              "Lập kế hoạch chiến dịch và theo dõi ngân sách cũng như kết quả.",
+            )}
           </p>
         </div>
 
@@ -224,7 +298,7 @@ export function CampaignsWorkspace() {
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <FilterIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            <span>Filters</span>
+            <span>{tr("Filters", "Bộ lọc")}</span>
             {activeFilterCount > 0 ? (
               <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-xs font-semibold text-blue-700">
                 {activeFilterCount}
@@ -240,7 +314,7 @@ export function CampaignsWorkspace() {
               className="h-4 w-4 text-slate-500"
               aria-hidden="true"
             />
-            <span>Export</span>
+            <span>{tr("Export", "Xuất dữ liệu")}</span>
           </Button>
 
           <Button
@@ -251,12 +325,12 @@ export function CampaignsWorkspace() {
               className="h-4 w-4 text-slate-500"
               aria-hidden="true"
             />
-            <span>Print View</span>
+            <span>{tr("Print View", "Bản in")}</span>
           </Button>
 
           <Menu>
             <MenuTrigger className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
-              <span>Actions</span>
+              <span>{tr("Actions", "Thao tác")}</span>
               <ChevronDownIcon
                 className="h-4 w-4 text-slate-500"
                 aria-hidden="true"
@@ -275,7 +349,7 @@ export function CampaignsWorkspace() {
                 <MenuItemIcon>
                   <PencilLineIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Mass Update
+                {tr("Mass Update", "Cập nhật hàng loạt")}
               </MenuItem>
               <MenuItem
                 onSelect={() => setExportOpen(true)}
@@ -284,7 +358,7 @@ export function CampaignsWorkspace() {
                 <MenuItemIcon>
                   <DownloadIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Export Campaigns
+                {tr("Export Campaigns", "Xuất chiến dịch")}
               </MenuItem>
               <MenuItem
                 render={<Link href={printHref} />}
@@ -293,7 +367,7 @@ export function CampaignsWorkspace() {
                 <MenuItemIcon>
                   <PrinterIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Print View
+                {tr("Print View", "Bản in")}
               </MenuItem>
               <MenuSeparator className="my-1 h-px bg-slate-100" />
               <MenuItem
@@ -305,7 +379,7 @@ export function CampaignsWorkspace() {
                 <MenuItemIcon>
                   <Trash2Icon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Mass Delete
+                {tr("Mass Delete", "Xóa hàng loạt")}
               </MenuItem>
             </MenuContent>
           </Menu>
@@ -315,7 +389,7 @@ export function CampaignsWorkspace() {
               setLoading(true);
               triggerRefresh();
             }}
-            aria-label="Refresh campaigns"
+            aria-label={tr("Refresh campaigns", "Làm mới danh sách chiến dịch")}
             className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
           >
             <RefreshCwIcon className="h-4 w-4" aria-hidden="true" />
@@ -326,7 +400,7 @@ export function CampaignsWorkspace() {
             className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
           >
             <PlusIcon className="h-4 w-4" aria-hidden="true" />
-            <span>Create Campaign</span>
+            <span>{tr("Create Campaign", "Tạo chiến dịch")}</span>
           </Button>
         </div>
       </div>
@@ -339,45 +413,6 @@ export function CampaignsWorkspace() {
           {fetchError}
         </div>
       ) : null}
-
-      <BulkActionBar
-        selectedCount={selectedIds.length}
-        pageCount={campaigns.length}
-        totalMatching={total}
-        selectAllMatching={selectAllMatching}
-        onSelectAllMatching={setSelectAllMatching}
-        onClearSelection={clearSelection}
-        entityLabel="campaigns"
-      >
-        <Button
-          onClick={() => setMassUpdateOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <PencilLineIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Mass Update</span>
-        </Button>
-        <Button
-          onClick={() => setExportOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <DownloadIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Export</span>
-        </Button>
-        <Button
-          render={<Link href={printHref} />}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <PrinterIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Print</span>
-        </Button>
-        <Button
-          onClick={() => setMassDeleteOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-red-600 px-2.5 text-xs font-medium text-white hover:bg-red-700"
-        >
-          <Trash2Icon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Mass Delete</span>
-        </Button>
-      </BulkActionBar>
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         {showFilters ? (
@@ -406,6 +441,51 @@ export function CampaignsWorkspace() {
             onResetFilters={
               activeFilterCount > 0 ? handleResetFilters : undefined
             }
+            topBar={
+              <BulkActionBar
+                selectedCount={selectedIds.length}
+                pageCount={campaigns.length}
+                totalMatching={total}
+                selectAllMatching={selectAllMatching}
+                onSelectAllMatching={setSelectAllMatching}
+                onClearSelection={clearSelection}
+                entityLabel="campaigns"
+              >
+                <BulkActionGroup label={t("bulk.group.primary")}>
+                  <BulkActionButton
+                    onClick={() => setMassUpdateOpen(true)}
+                    icon={<PencilLineIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.update")}
+                  </BulkActionButton>
+                </BulkActionGroup>
+                <BulkActionSeparator />
+                <BulkActionGroup label={t("bulk.group.output")}>
+                  <BulkActionButton
+                    onClick={() => setExportOpen(true)}
+                    icon={<DownloadIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.export")}
+                  </BulkActionButton>
+                  <BulkActionLink
+                    href={printHref}
+                    icon={<PrinterIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.print")}
+                  </BulkActionLink>
+                </BulkActionGroup>
+                <BulkActionSeparator />
+                <BulkActionGroup label={t("bulk.group.danger")}>
+                  <BulkActionButton
+                    variant="danger"
+                    onClick={() => setMassDeleteOpen(true)}
+                    icon={<Trash2Icon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.delete")}
+                  </BulkActionButton>
+                </BulkActionGroup>
+              </BulkActionBar>
+            }
           />
 
           <PaginationBar
@@ -417,7 +497,7 @@ export function CampaignsWorkspace() {
               setLoading(true);
             }}
             onPageSizeChange={handlePageSizeChange}
-            entityLabel="campaigns"
+            entityLabel={tr("campaigns", "chiến dịch")}
           />
         </div>
       </div>
@@ -428,50 +508,68 @@ export function CampaignsWorkspace() {
           if (!open) setDeleteTarget(null);
         }}
         title={
-          deleteTarget ? `Delete ${deleteTarget.name}?` : "Delete campaign?"
+          deleteTarget
+            ? tr(`Delete ${deleteTarget.name}?`, `Xóa ${deleteTarget.name}?`)
+            : tr("Delete campaign?", "Xóa chiến dịch?")
         }
-        description="This permanently removes the campaign from this workspace."
-        confirmLabel="Delete Campaign"
+        description={tr(
+          "This permanently removes the campaign from this workspace.",
+          "Thao tác này sẽ xóa vĩnh viễn chiến dịch khỏi không gian làm việc này.",
+        )}
+        confirmLabel={tr("Delete Campaign", "Xóa chiến dịch")}
         onConfirm={handleSingleDelete}
       />
 
       <ConfirmDeleteDialog
         open={massDeleteOpen}
         onOpenChange={setMassDeleteOpen}
-        title={`Delete ${selectedCount} selected ${
-          selectedCount === 1 ? "campaign" : "campaigns"
-        }?`}
-        description="This permanently deletes all selected campaigns from this workspace."
-        confirmLabel={`Delete ${selectedCount} ${
-          selectedCount === 1 ? "Campaign" : "Campaigns"
-        }`}
+        title={tr(
+          `Delete ${selectedCount} selected ${
+            selectedCount === 1 ? "campaign" : "campaigns"
+          }?`,
+          `Xóa ${selectedCount} chiến dịch đã chọn?`,
+        )}
+        description={tr(
+          "This permanently deletes all selected campaigns from this workspace.",
+          "Thao tác này sẽ xóa vĩnh viễn tất cả chiến dịch đã chọn khỏi không gian làm việc này.",
+        )}
+        confirmLabel={tr(
+          `Delete ${selectedCount} ${
+            selectedCount === 1 ? "Campaign" : "Campaigns"
+          }`,
+          `Xóa ${selectedCount} chiến dịch`,
+        )}
         onConfirm={handleMassDelete}
       />
 
-      <MassUpdateDialog
-        open={massUpdateOpen}
-        onOpenChange={setMassUpdateOpen}
-        target={bulkTarget}
-        targetCount={selectedCount}
-        tenantSlug={tenantSlug}
-        members={members}
-        onSuccess={() => {
-          clearSelection();
-          triggerRefresh();
-        }}
-      />
+      {massUpdateOpen ? (
+        <MassUpdateDialog
+          open={massUpdateOpen}
+          onOpenChange={setMassUpdateOpen}
+          target={bulkTarget}
+          targetCount={selectedCount}
+          tenantSlug={tenantSlug}
+          members={members}
+          onSuccess={() => {
+            clearSelection();
+            triggerRefresh();
+          }}
+        />
+      ) : null}
 
-      <ExportCampaignsDialog
-        open={exportOpen}
-        onOpenChange={setExportOpen}
-        selectedIds={selectedIds}
-        selectAllMatching={selectAllMatching}
-        totalMatching={total}
-        filters={filters}
-        sortBy={sortBy}
-        sortOrder={sortOrder}
-        tenantSlug={tenantSlug}
-      />
+      {exportOpen ? (
+        <ExportCampaignsDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          selectedIds={selectedIds}
+          selectAllMatching={selectAllMatching}
+          totalMatching={total}
+          filters={filters}
+          sortBy={sortBy}
+          sortOrder={sortOrder}
+          tenantSlug={tenantSlug}
+        />
+      ) : null}
     </div>
   );
 }

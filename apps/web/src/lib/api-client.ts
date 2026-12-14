@@ -1,3 +1,9 @@
+import {
+  localizeApiErrorPayload,
+  localizeNetworkError,
+  type ApiErrorFallbackKind,
+} from "@/lib/i18n/error-messages";
+
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -24,41 +30,144 @@ export interface ApiFetchOptions extends Omit<RequestInit, "body"> {
 }
 
 /**
- * Short-lived, in-memory read cache. CRM screens re-mount often (list <-> detail
- * <-> edit), and every mount used to refetch. Reusing a recent response makes
- * those transitions paint instantly while keeping staleness bounded.
+ * Stale-while-revalidate in-memory read cache with bounded LRU eviction.
+ * Fresh hits (< 30s) resolve immediately; stale hits (< 5m) return cached data
+ * via peekApiCache for zero-flash rendering while revalidating in the background.
  */
-const READ_CACHE_TTL_MS = 15_000;
-const readCache = new Map<string, { expiresAt: number; value: unknown }>();
-const inflightReads = new Map<string, Promise<unknown>>();
+const FRESH_TTL_MS = 30_000;
+const STALE_TTL_MS = 5 * 60_000;
+const MAX_CACHE_ENTRIES = 300;
 
-/** Drop cached reads, e.g. after an explicit refresh or a sign-out. */
-export function invalidateApiCache(): void {
-  readCache.clear();
+interface CacheEntry {
+  freshUntil: number;
+  staleUntil: number;
+  value: unknown;
 }
 
-function extractError(payload: unknown, fallback: string): {
+const readCache = new Map<string, CacheEntry>();
+const inflightReads = new Map<string, Promise<unknown>>();
+
+function makeCacheKey(path: string, tenantSlug = DEFAULT_TENANT_SLUG): string {
+  return `${tenantSlug}|${path}`;
+}
+
+function writeCache(key: string, value: unknown): void {
+  const now = Date.now();
+  if (readCache.has(key)) {
+    readCache.delete(key);
+  } else if (readCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = readCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      readCache.delete(oldestKey);
+    }
+  }
+  readCache.set(key, {
+    freshUntil: now + FRESH_TTL_MS,
+    staleUntil: now + STALE_TTL_MS,
+    value,
+  });
+}
+
+/**
+ * Synchronously read a cached GET response for instant first-frame hydration.
+ * Returns undefined if missing or past the stale window.
+ */
+export function peekApiCache<T>(
+  path: string,
+  tenantSlug = DEFAULT_TENANT_SLUG,
+): T | undefined {
+  const key = makeCacheKey(path, tenantSlug);
+  const entry = readCache.get(key);
+  if (!entry) return undefined;
+  if (entry.staleUntil <= Date.now()) {
+    readCache.delete(key);
+    return undefined;
+  }
+  return entry.value as T;
+}
+
+/**
+ * Drop cached reads. Pass path prefixes (e.g. `["/api/leads", "/api/analytics"]`)
+ * to invalidate only affected modules, or omit to clear everything.
+ */
+export function invalidateApiCache(pathPrefixes?: readonly string[]): void {
+  if (!pathPrefixes || pathPrefixes.length === 0) {
+    readCache.clear();
+    return;
+  }
+  for (const key of readCache.keys()) {
+    const sep = key.indexOf("|");
+    const path = sep >= 0 ? key.slice(sep + 1) : key;
+    if (pathPrefixes.some((prefix) => path.startsWith(prefix))) {
+      readCache.delete(key);
+    }
+  }
+}
+
+function deriveInvalidationPrefixes(mutationPath: string): string[] | undefined {
+  const clean = mutationPath.split("?")[0] ?? "";
+  const segments = clean.split("/").filter(Boolean);
+  if (segments[0] !== "api" || !segments[1]) return undefined;
+
+  const resource = segments[1];
+  const prefixes = [`/api/${resource}`];
+
+  if (
+    resource === "leads" ||
+    resource === "contacts" ||
+    resource === "accounts" ||
+    resource === "deals" ||
+    resource === "tasks" ||
+    resource === "calls" ||
+    resource === "meetings" ||
+    resource === "campaigns"
+  ) {
+    prefixes.push("/api/analytics", "/api/billing", "/api/history");
+  } else if (resource === "documents") {
+    prefixes.push("/api/billing");
+  } else if (resource === "organization") {
+    prefixes.push("/api/tenants", "/api/billing", "/api/auth");
+  } else if (resource === "billing" || resource === "tenants" || resource === "account") {
+    return undefined;
+  }
+
+  return prefixes;
+}
+
+/** Fire-and-forget cache warmup on hover/focus intent. */
+export function prefetchApi(
+  path: string,
+  tenantSlug = DEFAULT_TENANT_SLUG,
+): void {
+  if (typeof window === "undefined") return;
+  const key = makeCacheKey(path, tenantSlug);
+  const cached = readCache.get(key);
+  if (cached && cached.freshUntil > Date.now()) return;
+  if (inflightReads.has(key)) return;
+  void apiFetch(path, { tenantSlug, skipAuthRedirect: true }).catch(
+    () => undefined,
+  );
+}
+
+function extractError(
+  payload: unknown,
+  status: number,
+  kind: ApiErrorFallbackKind,
+): {
   message: string;
   code?: string;
 } {
-  if (!payload || typeof payload !== "object") {
-    return { message: fallback };
-  }
-  const record = payload as { message?: unknown; code?: unknown };
-  const code =
-    typeof record.code === "string" ? record.code : undefined;
-  if (typeof record.message === "string") {
-    return { message: record.message, code };
-  }
-  if (Array.isArray(record.message) && typeof record.message[0] === "string") {
-    return { message: record.message[0], code };
-  }
-  return { message: fallback, code };
+  return localizeApiErrorPayload(payload, status, kind);
 }
 
 function redirectToSignIn(reason: string): void {
   if (typeof window === "undefined") return;
-  if (window.location.pathname.startsWith("/signin")) return;
+  if (
+    window.location.pathname.startsWith("/signin") ||
+    window.location.pathname.startsWith("/signup")
+  ) {
+    return;
+  }
 
   const url = new URL("/signin", window.location.origin);
   url.searchParams.set("reason", reason);
@@ -81,11 +190,12 @@ export function apiFetch<T>(
 
   const method = (rest.method ?? "GET").toUpperCase();
   const cacheable = method === "GET" && !bypassCache;
-  const cacheKey = `${tenantSlug}|${path}`;
+  const cacheKey = makeCacheKey(path, tenantSlug);
 
   if (cacheable) {
     const cached = readCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
+    const now = Date.now();
+    if (cached && cached.freshUntil > now) {
       return Promise.resolve(cached.value as T);
     }
     if (!rest.signal) {
@@ -103,13 +213,18 @@ export function apiFetch<T>(
       headers.set("x-tenant-slug", tenantSlug);
     }
 
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-      ...rest,
-      headers,
-      credentials: "include",
-      cache: "no-store",
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE_URL}${path}`, {
+        ...rest,
+        headers,
+        credentials: "include",
+        cache: "no-store",
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    } catch (err) {
+      throw localizeNetworkError(err);
+    }
 
     if (!response.ok) {
       let payload: unknown;
@@ -118,10 +233,7 @@ export function apiFetch<T>(
       } catch {
         payload = null;
       }
-      const error = extractError(
-        payload,
-        `Request failed (${response.status})`,
-      );
+      const error = extractError(payload, response.status, "request");
       if (response.status === 401 && !skipAuthRedirect) {
         redirectToSignIn("session-ended");
       }
@@ -139,10 +251,7 @@ export function apiFetch<T>(
     if (!rest.signal) inflightReads.set(cacheKey, request as Promise<unknown>);
     request
       .then((value) => {
-        readCache.set(cacheKey, {
-          expiresAt: Date.now() + READ_CACHE_TTL_MS,
-          value,
-        });
+        writeCache(cacheKey, value);
       })
       .catch(() => {
         // Failed reads are never cached.
@@ -153,10 +262,12 @@ export function apiFetch<T>(
         }
       });
   } else if (method !== "GET") {
-    // Any mutation can invalidate any read; clearing is cheap and predictable.
-    request.then(invalidateApiCache).catch(() => {
-      // A failed mutation leaves the cache untouched.
-    });
+    const prefixes = deriveInvalidationPrefixes(path);
+    request
+      .then(() => invalidateApiCache(prefixes))
+      .catch(() => {
+        // A failed mutation leaves the cache untouched.
+      });
   }
 
   return request;
@@ -171,13 +282,18 @@ export async function apiUpload<T>(
   const headers = new Headers();
   headers.set("x-tenant-slug", tenantSlug);
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method: "POST",
-    headers,
-    credentials: "include",
-    body: formData,
-    cache: "no-store",
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method: "POST",
+      headers,
+      credentials: "include",
+      body: formData,
+      cache: "no-store",
+    });
+  } catch (err) {
+    throw localizeNetworkError(err);
+  }
 
   if (!response.ok) {
     let payload: unknown;
@@ -186,17 +302,14 @@ export async function apiUpload<T>(
     } catch {
       payload = null;
     }
-    const error = extractError(
-      payload,
-      `Upload failed (${response.status})`,
-    );
+    const error = extractError(payload, response.status, "upload");
     if (response.status === 401) {
       redirectToSignIn("session-ended");
     }
     throw new ApiError(error.message, response.status, error.code);
   }
 
-  invalidateApiCache();
+  invalidateApiCache(deriveInvalidationPrefixes(path));
   return (await response.json()) as T;
 }
 
@@ -217,11 +330,16 @@ export async function apiFileDownload(
   tenantSlug = DEFAULT_TENANT_SLUG,
   fallbackFilename = "download",
 ): Promise<{ filename: string }> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { "x-tenant-slug": tenantSlug },
-    credentials: "include",
-    cache: "no-store",
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      headers: { "x-tenant-slug": tenantSlug },
+      credentials: "include",
+      cache: "no-store",
+    });
+  } catch (err) {
+    throw localizeNetworkError(err);
+  }
 
   if (!response.ok) {
     let payload: unknown;
@@ -230,10 +348,7 @@ export async function apiFileDownload(
     } catch {
       payload = null;
     }
-    const error = extractError(
-      payload,
-      `Download failed (${response.status})`,
-    );
+    const error = extractError(payload, response.status, "download");
     if (response.status === 401) {
       redirectToSignIn("session-ended");
     }
@@ -263,15 +378,20 @@ export async function apiDownload(
   tenantSlug = DEFAULT_TENANT_SLUG,
   fallbackFilename = "export.csv",
 ): Promise<{ filename: string }> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-tenant-slug": tenantSlug,
-    },
-    credentials: "include",
-    body: JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-tenant-slug": tenantSlug,
+      },
+      credentials: "include",
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    throw localizeNetworkError(err);
+  }
 
   if (!response.ok) {
     let payload: unknown;
@@ -280,10 +400,7 @@ export async function apiDownload(
     } catch {
       payload = null;
     }
-    const error = extractError(
-      payload,
-      `Export failed (${response.status})`,
-    );
+    const error = extractError(payload, response.status, "export");
     if (response.status === 401) {
       redirectToSignIn("session-ended");
     }

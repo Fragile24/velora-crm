@@ -12,6 +12,7 @@ import {
   MailPlusIcon,
   MegaphoneIcon,
   PhoneCallIcon,
+  RefreshCwIcon,
   ShieldCheckIcon,
   UsersIcon,
   UsersRoundIcon,
@@ -19,6 +20,12 @@ import {
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { fetchHomeAnalytics } from "@/features/analytics/analytics.api";
+import {
+  invalidateApiCache,
+  peekApiCache,
+  type ApiError,
+} from "@/lib/api-client";
+import { getErrorMessage } from "@/lib/i18n/error-messages";
 import { CHART_COLORS, formatMetricValue } from "@/features/analytics/analytics.format";
 import type { HomeAnalyticsData } from "@/features/analytics/analytics.types";
 import {
@@ -138,19 +145,52 @@ const ORG_SHORTCUTS: readonly {
 ];
 
 export function HomeOverview() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const isVi = locale === "vi";
   const { tenantSlug, currentActor } = useTenant();
-  const [homeData, setHomeData] = useState<HomeAnalyticsData | null>(null);
+  const [homeData, setHomeData] = useState<HomeAnalyticsData | null>(
+    () => peekApiCache<HomeAnalyticsData>("/api/analytics/home", tenantSlug) ?? null,
+  );
+  const [loading, setLoading] = useState(() => !homeData);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     fetchHomeAnalytics(tenantSlug, controller.signal)
-      .then((data) => setHomeData(data))
-      .catch(() => {
-        if (!controller.signal.aborted) setHomeData(null);
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setHomeData(data);
+        setLoadError(null);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        const status = (error as Partial<ApiError>)?.status;
+        if (status === 403) {
+          setHomeData(null);
+          setLoadError(null);
+          return;
+        }
+        setLoadError(
+          getErrorMessage(
+            error,
+            "Could not load workspace metrics.",
+            "Không thể tải số liệu không gian làm việc.",
+          ),
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [tenantSlug, currentActor?.userId]);
+  }, [tenantSlug, currentActor?.userId, refreshTick]);
+
+  const handleRetryMetrics = () => {
+    invalidateApiCache(["/api/analytics/home"]);
+    setLoading(true);
+    setLoadError(null);
+    setRefreshTick((n) => n + 1);
+  };
 
   const maxStageVal = Math.max(
     1,
@@ -186,6 +226,23 @@ export function HomeOverview() {
         </div>
       </header>
 
+      {loadError && !homeData ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={handleRetryMetrics}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-red-300 bg-white px-2.5 text-xs font-medium text-red-700 hover:bg-red-50"
+          >
+            <RefreshCwIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{isVi ? "Thử lại" : "Try again"}</span>
+          </button>
+        </div>
+      ) : null}
+
       {/* Workspace key metrics */}
       <section
         aria-label="Workspace key metrics"
@@ -205,7 +262,9 @@ export function HomeOverview() {
               ? t("home.kpi.activeDeals", {
                   count: homeData.kpis.openDealsCount,
                 })
-              : t("home.loading")}
+              : loading
+                ? t("home.loading")
+                : "—"}
           </p>
         </article>
 
@@ -223,7 +282,9 @@ export function HomeOverview() {
               ? t("home.kpi.winRate", {
                   count: homeData.kpis.winRatePercent,
                 })
-              : t("home.loading")}
+              : loading
+                ? t("home.loading")
+                : "—"}
           </p>
         </article>
 
@@ -239,7 +300,9 @@ export function HomeOverview() {
               ? t("home.kpi.hotLeads", {
                   count: homeData.kpis.hotLeadsCount,
                 })
-              : t("home.loading")}
+              : loading
+                ? t("home.loading")
+                : "—"}
           </p>
         </article>
 
@@ -261,7 +324,9 @@ export function HomeOverview() {
                   tasks: homeData.kpis.openTasksCount,
                   meetings: homeData.kpis.upcomingMeetingsCount,
                 })
-              : t("home.loading")}
+              : loading
+                ? t("home.loading")
+                : "—"}
           </p>
         </article>
       </section>
@@ -431,7 +496,7 @@ export function HomeOverview() {
 
       <section
         aria-labelledby="crm-modules-heading"
-        className="rounded-xl border border-slate-200 bg-white p-6"
+        className="crm-deferred-section rounded-xl border border-slate-200 bg-white p-6"
       >
         <div className="mb-4">
           <h2

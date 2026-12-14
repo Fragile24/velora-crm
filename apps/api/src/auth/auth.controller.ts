@@ -13,7 +13,7 @@ import type { Request, Response } from 'express';
 import { PublicTenant } from '../tenancy/public-tenant.decorator.js';
 import { AuthService } from './auth.service.js';
 import { clearSessionCookie, setSessionCookie } from './cookies.util.js';
-import type { SignInDto } from './dto/auth.dto.js';
+import type { SignInDto, SignUpDto } from './dto/auth.dto.js';
 import {
   describeDevice,
   getClientIp,
@@ -24,6 +24,25 @@ import {
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
+
+  @Post('sign-up')
+  @HttpCode(201)
+  @Header('Cache-Control', 'no-store')
+  async signUp(
+    @Body() body: SignUpDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const userAgent = this.readUserAgent(request);
+    const result = await this.authService.signUp(body ?? {}, {
+      ipAddress: getClientIp(request.headers, request.ip),
+      userAgent,
+      deviceLabel: describeDevice(userAgent),
+    });
+
+    setSessionCookie(response, result.token);
+    return result.response;
+  }
 
   @Post('sign-in')
   @HttpCode(200)

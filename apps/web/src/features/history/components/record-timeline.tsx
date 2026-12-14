@@ -1,37 +1,30 @@
 "use client";
 
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectItemIndicator,
-  SelectTrigger,
-  SelectValue,
-} from "@ui-sdk/react/select";
+  SegmentedControl,
+  SegmentedControlIndicator,
+  SegmentedControlItem,
+} from "@ui-sdk/react/segmented-control";
 import {
-  CheckIcon,
-  ChevronDownIcon,
   ClockIcon,
   HistoryIcon,
+  RefreshCwIcon,
   SearchIcon,
   SearchXIcon,
   UsersIcon,
+  XIcon,
 } from "lucide-react";
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { invalidateApiCache, peekApiCache } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TranslationKey } from "@/lib/i18n/messages";
 import { useTenant } from "@/lib/tenant-context";
-import { listRecordHistory } from "../history.api";
+import { buildRecordHistoryPath, listRecordHistory } from "../history.api";
 import type {
   HistoryAction,
   HistoryEntityType,
   HistoryEntry,
+  HistoryListResponse,
 } from "../history.types";
 import { TimelineEntry } from "./timeline-entry";
 
@@ -75,14 +68,24 @@ export function RecordTimeline({
   const canRead = can("history:read");
   const resolvedEntityLabel =
     entityLabel ?? t(ENTITY_LABEL_KEYS[entityType]);
-  const actionFilters = ACTION_FILTER_KEYS.map((item) => ({
-    value: item.value,
-    label: t(item.labelKey),
-  }));
 
-  const [entries, setEntries] = useState<HistoryEntry[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const initialCached = useMemo(
+    () =>
+      canRead
+        ? peekApiCache<HistoryListResponse>(
+            buildRecordHistoryPath(entityType, entityId),
+            tenantSlug,
+          )
+        : undefined,
+    [canRead, entityId, entityType, tenantSlug],
+  );
+
+  const [entries, setEntries] = useState<HistoryEntry[]>(
+    () => initialCached?.items ?? [],
+  );
+  const [total, setTotal] = useState(() => initialCached?.total ?? 0);
+  const [loading, setLoading] = useState(() => !initialCached);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [actionFilter, setActionFilter] = useState<"ALL" | HistoryAction>(
@@ -103,6 +106,7 @@ export function RecordTimeline({
         setTotal(response.total);
         setError(null);
         setLoading(false);
+        setRefreshing(false);
       })
       .catch((err) => {
         if (!active || controller.signal.aborted) return;
@@ -110,6 +114,7 @@ export function RecordTimeline({
           err instanceof Error ? err.message : t("timeline.failed"),
         );
         setLoading(false);
+        setRefreshing(false);
       });
 
     return () => {
@@ -117,6 +122,19 @@ export function RecordTimeline({
       controller.abort();
     };
   }, [canRead, entityId, entityType, refreshTick, t, tenantSlug]);
+
+  const actionCounts = useMemo(() => {
+    const counts: Record<"ALL" | HistoryAction, number> = {
+      ALL: entries.length,
+      UPDATED: 0,
+      CREATED: 0,
+      DELETED: 0,
+    };
+    for (const entry of entries) {
+      counts[entry.action] += 1;
+    }
+    return counts;
+  }, [entries]);
 
   const filteredEntries = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -162,6 +180,12 @@ export function RecordTimeline({
   const filtersActive = actionFilter !== "ALL" || search.trim() !== "";
   const lastChange = entries[0]?.createdAt;
 
+  const handleRefresh = () => {
+    invalidateApiCache(["/api/history"]);
+    setRefreshing(true);
+    setRefreshTick((tick) => tick + 1);
+  };
+
   if (!canRead) {
     return null;
   }
@@ -170,110 +194,116 @@ export function RecordTimeline({
     <section
       aria-labelledby={headingId}
       aria-busy={loading}
-      className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+      className="crm-surface-card overflow-hidden rounded-xl border border-[var(--border-card)] bg-[var(--surface-card)]"
     >
-      <div className="border-b border-slate-200 px-6 py-5 sm:px-8">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="flex min-w-0 items-start gap-3">
-            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
-              <HistoryIcon className="h-5 w-5" aria-hidden="true" />
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-5 sm:px-7">
+        <div className="min-w-0 space-y-1.5">
+          <h2
+            id={headingId}
+            className="text-base font-semibold tracking-tight text-[var(--text-primary)]"
+          >
+            {t("timeline.title")}
+          </h2>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
+              <HistoryIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <strong className="font-medium text-[var(--text-secondary)]">
+                {total}
+              </strong>{" "}
+              {total === 1 ? t("timeline.eventOne") : t("timeline.eventMany")}
             </span>
-            <div className="min-w-0">
-              <h2
-                id={headingId}
-                className="text-base font-semibold tracking-tight text-slate-900"
-              >
-                {t("timeline.title")}
-              </h2>
-              <p className="mt-0.5 max-w-xl text-sm leading-6 text-slate-500">
-                {t("timeline.subtitle", { entity: resolvedEntityLabel })}
-              </p>
-            </div>
-          </div>
 
-          <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-            <div className="relative">
-              <SearchIcon
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder={t("timeline.search")}
-                aria-label={t("timeline.searchAria")}
-                className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:border-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600 sm:w-56"
-              />
-            </div>
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
+              <UsersIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <strong className="font-medium text-[var(--text-secondary)]">
+                {contributors}
+              </strong>{" "}
+              {t("timeline.contributors")}
+            </span>
 
-            <div className="w-full sm:w-40">
-              <Select
-                items={actionFilters}
-                value={actionFilter}
-                onValueChange={(next) => {
-                  if (typeof next === "string" && next) {
-                    setActionFilter(next as "ALL" | HistoryAction);
-                  }
-                }}
-              >
-                <SelectTrigger
-                  aria-label={t("timeline.filterAria")}
-                  className="flex h-9 w-full items-center justify-between rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:border-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
-                >
-                  <SelectValue />
-                  <ChevronDownIcon
-                    className="h-4 w-4 text-slate-500"
-                    aria-hidden="true"
-                  />
-                </SelectTrigger>
-                <SelectContent className="min-w-40 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                  {actionFilters.map((item) => (
-                    <SelectItem
-                      key={item.value}
-                      value={item.value}
-                      className="flex cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
-                    >
-                      {item.label}
-                      <SelectItemIndicator>
-                        <CheckIcon
-                          className="h-4 w-4 text-blue-700"
-                          aria-hidden="true"
-                        />
-                      </SelectItemIndicator>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
+              <ClockIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {lastChange
+                  ? formatDateTime(lastChange)
+                  : t("timeline.noChangesYet")}
+              </span>
+            </span>
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={handleRefresh}
+          disabled={loading || refreshing}
+          aria-label={t("timeline.refresh")}
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-control)] bg-[var(--surface-control-on-card)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--border-control-hover)] hover:bg-[var(--surface-control-hover)] hover:text-[var(--text-primary)] disabled:opacity-50"
+        >
+          <RefreshCwIcon
+            className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+            aria-hidden="true"
+          />
+          <span>{t("timeline.refresh")}</span>
+        </button>
       </div>
 
-      <dl className="grid grid-cols-1 divide-y divide-slate-100 border-b border-slate-200 bg-slate-50/50 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-        <TimelineStat
-          label={t("timeline.events")}
-          value={String(total)}
-          icon={<HistoryIcon className="h-4 w-4" aria-hidden="true" />}
-        />
-        <TimelineStat
-          label={t("timeline.contributors")}
-          value={String(contributors)}
-          icon={<UsersIcon className="h-4 w-4" aria-hidden="true" />}
-        />
-        <TimelineStat
-          label={t("timeline.lastChange")}
-          value={
-            lastChange ? formatDateTime(lastChange) : t("timeline.noChangesYet")
-          }
-          icon={<ClockIcon className="h-4 w-4" aria-hidden="true" />}
-        />
-      </dl>
+      <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-inset)] px-6 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-7">
+        <div className="overflow-x-auto">
+          <SegmentedControl
+            aria-label={t("timeline.filterAria")}
+            value={actionFilter}
+            onValueChange={(next) => {
+              if (typeof next === "string" && next) {
+                setActionFilter(next as "ALL" | HistoryAction);
+              }
+            }}
+            className="billing-segmented"
+          >
+            <SegmentedControlIndicator />
+            {ACTION_FILTER_KEYS.map((item) => (
+              <SegmentedControlItem key={item.value} value={item.value}>
+                <span>{t(item.labelKey)}</span>
+                {entries.length > 0 ? (
+                  <span className="font-mono text-[11px] tabular-nums opacity-70">
+                    {actionCounts[item.value]}
+                  </span>
+                ) : null}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </div>
+
+        <div className="relative w-full sm:w-60">
+          <SearchIcon
+            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-placeholder)]"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={t("timeline.search")}
+            aria-label={t("timeline.searchAria")}
+            className="h-8 w-full rounded-lg border border-[var(--border-control)] bg-[var(--surface-card)] pl-8 pr-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)] focus-visible:border-[var(--ui-ring-border)] focus-visible:outline-none"
+          />
+          {search ? (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label={t("timeline.clearFilters")}
+              className="absolute right-2 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            >
+              <XIcon className="h-3 w-3" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      </div>
 
       {loading ? (
         <TimelineLoading />
       ) : error ? (
-        <div className="px-6 py-10 text-center sm:px-8">
+        <div className="px-6 py-10 text-center sm:px-7">
           <p role="alert" className="text-sm text-red-600">
             {error}
           </p>
@@ -281,9 +311,9 @@ export function RecordTimeline({
             type="button"
             onClick={() => {
               setLoading(true);
-              setRefreshTick((tick) => tick + 1);
+              handleRefresh();
             }}
-            className="mt-3 text-sm font-medium text-blue-700 hover:underline"
+            className="mt-3 text-sm font-medium text-[var(--accent-text)] hover:underline"
           >
             {t("timeline.tryAgain")}
           </button>
@@ -291,15 +321,15 @@ export function RecordTimeline({
       ) : entries.length === 0 ? (
         <TimelineEmpty entityLabel={resolvedEntityLabel} />
       ) : filtersActive && filteredEntries.length === 0 ? (
-        <div className="px-6 py-12 text-center sm:px-8">
+        <div className="px-6 py-12 text-center sm:px-7">
           <SearchXIcon
-            className="mx-auto h-8 w-8 text-slate-300"
+            className="mx-auto h-7 w-7 text-[var(--text-placeholder)]"
             aria-hidden="true"
           />
-          <p className="mt-3 text-sm font-medium text-slate-900">
+          <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">
             {t("timeline.noMatchTitle")}
           </p>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
             {t("timeline.noMatchBody")}
           </p>
           <button
@@ -308,17 +338,17 @@ export function RecordTimeline({
               setActionFilter("ALL");
               setSearch("");
             }}
-            className="mt-4 inline-flex h-9 items-center rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            className="mt-4 inline-flex h-8 items-center rounded-lg border border-[var(--border-control)] bg-[var(--surface-control-on-card)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)] hover:text-[var(--text-primary)]"
           >
             {t("timeline.clearFilters")}
           </button>
         </div>
       ) : (
-        <div>
+        <div className="px-6 py-6 sm:px-7">
           {filtersActive ? (
             <p
               role="status"
-              className="border-b border-slate-100 bg-white px-6 py-2 text-xs text-slate-500 sm:px-8"
+              className="mb-5 text-xs text-[var(--text-muted)]"
             >
               {t("timeline.showing", {
                 shown: filteredEntries.length,
@@ -327,61 +357,41 @@ export function RecordTimeline({
             </p>
           ) : null}
 
-          {groups.map((group) => (
-            <section key={group.key} aria-label={group.label}>
-              <div className="flex items-center gap-3 border-b border-slate-100 bg-white px-6 pb-2 pt-4 sm:px-8">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  {dayLabel(group.label, formatDate, t)}
-                </h3>
-                <span className="h-px flex-1 bg-slate-100" />
-                <span className="text-xs tabular-nums text-slate-400">
-                  {group.items.length}{" "}
-                  {group.items.length === 1
-                    ? t("timeline.eventOne")
-                    : t("timeline.eventMany")}
-                </span>
-              </div>
-              <ol className="divide-y divide-slate-100">
-                {group.items.map((entry) => (
-                  <TimelineEntry
-                    key={entry.id}
-                    entry={entry}
-                    entityLabel={resolvedEntityLabel}
+          <div className="space-y-8">
+            {groups.map((group) => (
+              <section key={group.key} aria-label={group.label}>
+                <div className="mb-5 flex items-center gap-3">
+                  <h3 className="inline-flex items-center rounded-md bg-[var(--surface-muted)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)]">
+                    {dayLabel(group.label, formatDate, t)}
+                  </h3>
+                  <span
+                    aria-hidden="true"
+                    className="h-px flex-1 bg-[var(--border-subtle)]"
                   />
-                ))}
-              </ol>
-            </section>
-          ))}
+                  <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                    {group.items.length}{" "}
+                    {group.items.length === 1
+                      ? t("timeline.eventOne")
+                      : t("timeline.eventMany")}
+                  </span>
+                </div>
+
+                <ol>
+                  {group.items.map((entry, index) => (
+                    <TimelineEntry
+                      key={entry.id}
+                      entry={entry}
+                      entityLabel={resolvedEntityLabel}
+                      isLast={index === group.items.length - 1}
+                    />
+                  ))}
+                </ol>
+              </section>
+            ))}
+          </div>
         </div>
       )}
     </section>
-  );
-}
-
-function TimelineStat({
-  label,
-  value,
-  icon,
-}: {
-  label: string;
-  value: string;
-  icon: ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-3 px-6 py-3.5 sm:px-8">
-      <span className="text-slate-400">{icon}</span>
-      <div className="min-w-0">
-        <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-          {label}
-        </dt>
-        <dd
-          title={value}
-          className="truncate text-sm font-medium tabular-nums text-slate-900"
-        >
-          {value}
-        </dd>
-      </div>
-    </div>
   );
 }
 
@@ -389,22 +399,21 @@ function TimelineLoading() {
   const { t } = useI18n();
 
   return (
-    <div>
+    <div className="px-6 py-6 sm:px-7">
       <p className="sr-only" role="status">
         {t("timeline.loading")}
       </p>
-      {[0, 1, 2, 3].map((row) => (
-        <div
-          key={row}
-          className="flex animate-pulse gap-4 border-b border-slate-100 px-6 py-4 last:border-b-0 sm:px-8"
-        >
-          <span className="h-9 w-9 shrink-0 rounded-full bg-slate-100" />
-          <div className="min-w-0 flex-1 space-y-2">
-            <span className="block h-3.5 w-2/3 rounded bg-slate-100" />
-            <span className="block h-6 w-4/5 rounded bg-slate-50" />
+      <div className="space-y-6">
+        {[0, 1, 2].map((row) => (
+          <div key={row} className="flex animate-pulse gap-3.5">
+            <span className="h-7 w-7 shrink-0 rounded-full bg-[var(--surface-muted)]" />
+            <div className="min-w-0 flex-1 space-y-2.5 pt-0.5">
+              <span className="block h-3.5 w-1/2 rounded bg-[var(--surface-muted)]" />
+              <span className="block h-12 w-full rounded-lg bg-[var(--surface-inset)]" />
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
@@ -413,14 +422,15 @@ function TimelineEmpty({ entityLabel }: { entityLabel: string }) {
   const { t } = useI18n();
 
   return (
-    <div className="px-6 py-14 text-center sm:px-8">
-      <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-50 text-slate-400 ring-1 ring-slate-200">
-        <ClockIcon className="h-6 w-6" aria-hidden="true" />
-      </span>
-      <p className="mt-4 text-sm font-medium text-slate-900">
+    <div className="px-6 py-14 text-center sm:px-7">
+      <ClockIcon
+        className="mx-auto h-7 w-7 text-[var(--text-placeholder)]"
+        aria-hidden="true"
+      />
+      <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">
         {t("timeline.emptyTitle")}
       </p>
-      <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-slate-500">
+      <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-[var(--text-muted)]">
         {t("timeline.emptyBody", { entity: entityLabel })}
       </p>
     </div>

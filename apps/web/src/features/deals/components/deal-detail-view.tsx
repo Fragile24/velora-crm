@@ -28,6 +28,7 @@ import {
 import { DocumentsSection } from "@/features/documents/components/documents-section";
 import { NotesSection } from "@/features/notes/components/notes-section";
 import { LinkedLeadsSection } from "@/features/record-links/components/linked-leads-section";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { deleteDeal, getDeal } from "../deals.api";
 import {
@@ -41,6 +42,7 @@ import type { DealRecord } from "../deals.types";
 export function DealDetailView({ dealId }: { dealId: string }) {
   const router = useRouter();
   const { tenantSlug } = useTenant();
+  const { tr, locale, formatDateTime } = useI18n();
   const [deal, setDeal] = useState<DealRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export function DealDetailView({ dealId }: { dealId: string }) {
       })
       .catch((err) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : "Deal not found");
+        setError(err instanceof Error ? err.message : "__not_found__");
         setLoading(false);
       });
     return () => {
@@ -68,14 +70,18 @@ export function DealDetailView({ dealId }: { dealId: string }) {
   const handleDelete = async () => {
     if (!deal) return;
     await deleteDeal(deal.id, tenantSlug);
-    toast.success(`Deleted deal ${deal.title}`);
+    toast.success(
+      tr(`Deleted deal ${deal.title}`, `Đã xóa cơ hội ${deal.title}`),
+    );
     router.push("/deals");
   };
 
   if (loading) {
     return (
       <div className={CRM_FORM_BODY_CLASS}>
-        <p className="text-sm text-slate-500">Loading deal details…</p>
+        <p className="text-sm text-slate-500">
+          {tr("Loading deal details…", "Đang tải chi tiết cơ hội…")}
+        </p>
       </div>
     );
   }
@@ -84,13 +90,15 @@ export function DealDetailView({ dealId }: { dealId: string }) {
     return (
       <div className={`${CRM_FORM_BODY_CLASS} space-y-4`}>
         <p role="alert" className="text-sm text-red-600">
-          {error ?? "Deal not found"}
+          {!error || error === "__not_found__"
+            ? tr("Deal not found", "Không tìm thấy cơ hội")
+            : error}
         </p>
         <Link
           href="/deals"
           className="text-sm font-medium text-blue-700 hover:underline"
         >
-          ← Back to Deals
+          {tr("← Back to Deals", "← Quay lại danh sách cơ hội")}
         </Link>
       </div>
     );
@@ -106,7 +114,7 @@ export function DealDetailView({ dealId }: { dealId: string }) {
               className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900"
             >
               <ArrowLeftIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Back to Deals</span>
+              <span>{tr("Back to Deals", "Quay lại danh sách cơ hội")}</span>
             </Link>
 
             <div className="min-w-0">
@@ -115,7 +123,7 @@ export function DealDetailView({ dealId }: { dealId: string }) {
                 <span
                   className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${STAGE_BADGE_CLASSES[deal.stage]}`}
                 >
-                  {getStageLabel(deal.stage)}
+                  {getStageLabel(deal.stage, locale)}
                 </span>
               </div>
               <p className={CRM_FORM_SUBTITLE_CLASS}>
@@ -132,21 +140,21 @@ export function DealDetailView({ dealId }: { dealId: string }) {
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               <PrinterIcon className="h-4 w-4" aria-hidden="true" />
-              <span>Print</span>
+              <span>{tr("Print", "In")}</span>
             </Button>
             <Button
               render={<Link href={`/deals/${deal.id}/edit`} />}
               className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
             >
               <PencilIcon className="h-4 w-4" aria-hidden="true" />
-              <span>Edit Deal</span>
+              <span>{tr("Edit Deal", "Chỉnh sửa cơ hội")}</span>
             </Button>
             <Button
               onClick={() => setDeleteOpen(true)}
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-sm font-medium text-red-600 hover:bg-red-50"
             >
               <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-              <span>Delete</span>
+              <span>{tr("Delete", "Xóa")}</span>
             </Button>
           </div>
         </div>
@@ -157,46 +165,64 @@ export function DealDetailView({ dealId }: { dealId: string }) {
           timeline={<RecordTimeline entityType="DEAL" entityId={deal.id} />}
         >
           <section className={CRM_FORM_SECTION_CLASS}>
-            <h2 className={CRM_FORM_LEGEND_CLASS}>Deal Information</h2>
+            <h2 className={CRM_FORM_LEGEND_CLASS}>
+              {tr("Deal Information", "Thông tin cơ hội")}
+            </h2>
             <dl className={CRM_FORM_GRID_CLASS}>
               <DetailField
-                label="Deal Owner"
-                value={deal.owner?.name ?? "Unassigned"}
-              />
-              <DetailField label="Deal Title" value={deal.title} />
-              <DetailField label="Account" value={deal.accountName} />
-              <DetailField label="Contact" value={deal.contactName} />
-              <DetailField label="Stage" value={getStageLabel(deal.stage)} />
-              <DetailField
-                label="Deal Value"
-                value={formatDealValue(deal.value, deal.currency)}
-              />
-              <DetailField label="Currency" value={deal.currency} />
-              <DetailField
-                label="Expected Close"
-                value={formatDealDate(deal.expectedCloseAt)}
+                label={tr("Deal Owner", "Người phụ trách")}
+                value={deal.owner?.name ?? tr("Unassigned", "Chưa phân công")}
               />
               <DetailField
-                label="Contact Email"
+                label={tr("Deal Title", "Tên cơ hội")}
+                value={deal.title}
+              />
+              <DetailField
+                label={tr("Account", "Công ty")}
+                value={deal.accountName}
+              />
+              <DetailField
+                label={tr("Contact", "Liên hệ")}
+                value={deal.contactName}
+              />
+              <DetailField
+                label={tr("Stage", "Giai đoạn")}
+                value={getStageLabel(deal.stage, locale)}
+              />
+              <DetailField
+                label={tr("Deal Value", "Giá trị cơ hội")}
+                value={formatDealValue(deal.value, deal.currency, locale)}
+              />
+              <DetailField
+                label={tr("Currency", "Tiền tệ")}
+                value={deal.currency}
+              />
+              <DetailField
+                label={tr("Expected Close", "Ngày chốt dự kiến")}
+                value={formatDealDate(deal.expectedCloseAt, locale)}
+              />
+              <DetailField
+                label={tr("Contact Email", "Email liên hệ")}
                 value={deal.contact?.email ?? null}
               />
               <DetailField
-                label="Created"
-                value={new Date(deal.createdAt).toLocaleString()}
+                label={tr("Created", "Ngày tạo")}
+                value={formatDateTime(deal.createdAt)}
               />
               <DetailField
-                label="Last Updated"
-                value={new Date(deal.updatedAt).toLocaleString()}
+                label={tr("Last Updated", "Cập nhật lần cuối")}
+                value={formatDateTime(deal.updatedAt)}
               />
             </dl>
           </section>
 
           <section className={CRM_FORM_SECTION_CLASS}>
             <h2 className={CRM_FORM_LEGEND_CLASS}>
-              Description Information
+              {tr("Description Information", "Thông tin mô tả")}
             </h2>
             <p className="whitespace-pre-wrap text-base leading-7 text-slate-700">
-              {deal.description || "No description provided."}
+              {deal.description ||
+                tr("No description provided.", "Chưa có mô tả.")}
             </p>
           </section>
 
@@ -214,9 +240,12 @@ export function DealDetailView({ dealId }: { dealId: string }) {
       <ConfirmDeleteDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        title={`Delete ${deal.title}?`}
-        description="This permanently deletes this deal from the workspace."
-        confirmLabel="Delete Deal"
+        title={tr(`Delete ${deal.title}?`, `Xóa ${deal.title}?`)}
+        description={tr(
+          "This permanently deletes this deal from the workspace.",
+          "Thao tác này sẽ xóa vĩnh viễn cơ hội này khỏi không gian làm việc.",
+        )}
+        confirmLabel={tr("Delete Deal", "Xóa cơ hội")}
         onConfirm={handleDelete}
       />
     </div>

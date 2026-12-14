@@ -32,22 +32,58 @@ import {
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PlusIcon,
+  RefreshCwIcon,
   UserRoundIcon,
   XIcon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
+  createContext,
   Suspense,
+  useContext,
   useEffect,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { CreateOrganizationDialog } from "@/features/organization/components/create-organization-dialog";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
+
+const CreateOrganizationDialog = dynamic(
+  () =>
+    import("@/features/organization/components/create-organization-dialog").then(
+      (mod) => mod.CreateOrganizationDialog,
+    ),
+  { ssr: false },
+);
+
+const CrmShellActiveContext = createContext(false);
+
+function isBareRoute(pathname: string): boolean {
+  if (
+    pathname.startsWith("/signin") ||
+    pathname.startsWith("/signup") ||
+    pathname.startsWith("/onboarding") ||
+    pathname.startsWith("/invite") ||
+    pathname.startsWith("/legal") ||
+    pathname.startsWith("/coming-soon")
+  ) {
+    return true;
+  }
+  return pathname.endsWith("/print");
+}
+
+export function AppShellFrame({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  if (isBareRoute(pathname)) {
+    return <>{children}</>;
+  }
+  return <CrmShell>{children}</CrmShell>;
+}
 import { BrandMark } from "./brand-mark";
+import { ComingSoonView } from "./coming-soon-view";
 import { CrmAvatar } from "./crm-avatar";
 import { ActiveRouteTitle, SidebarNavList } from "./sidebar-nav";
 import { LanguageSwitcher } from "./language-switcher";
@@ -56,6 +92,22 @@ import { ThemeToggleButton } from "./theme-toggle";
 const SIDEBAR_STORAGE_KEY = "velora:sidebar-collapsed";
 const sidebarListeners = new Set<() => void>();
 let inMemoryCollapsed: boolean | null = null;
+
+const shellHydratedListeners = new Set<() => void>();
+let isShellHydrated = false;
+
+function subscribeShellHydrated(listener: () => void): () => void {
+  shellHydratedListeners.add(listener);
+  return () => shellHydratedListeners.delete(listener);
+}
+
+function getShellHydratedClient(): boolean {
+  return isShellHydrated;
+}
+
+function getShellHydratedServer(): boolean {
+  return false;
+}
 
 function subscribeSidebar(listener: () => void): () => void {
   sidebarListeners.add(listener);
@@ -77,6 +129,18 @@ function getServerSidebarCollapsed(): boolean {
 }
 
 export function CrmShell({ children }: { children: ReactNode }) {
+  const insideShell = useContext(CrmShellActiveContext);
+  if (insideShell) {
+    return <>{children}</>;
+  }
+  return (
+    <CrmShellActiveContext.Provider value={true}>
+      <CrmShellInner>{children}</CrmShellInner>
+    </CrmShellActiveContext.Provider>
+  );
+}
+
+function CrmShellInner({ children }: { children: ReactNode }) {
   const router = useRouter();
   const {
     tenantSlug,
@@ -84,11 +148,25 @@ export function CrmShell({ children }: { children: ReactNode }) {
     tenants,
     currentActor,
     authStatus,
+    workspaceError,
+    releaseStatus,
+    releaseLoaded,
     sessionUser,
     setTenantSlug,
+    retryWorkspace,
     signOut,
   } = useTenant();
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
+  const isBlockedByPreLaunch = Boolean(
+    releaseStatus &&
+      !releaseStatus.isReleased &&
+      !sessionUser?.isPlatformAdmin,
+  );
+  const isPreLaunchAdminPreview = Boolean(
+    releaseStatus &&
+      !releaseStatus.isReleased &&
+      sessionUser?.isPlatformAdmin,
+  );
   const [createOrgOpen, setCreateOrgOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const collapsed = useSyncExternalStore(
@@ -96,8 +174,23 @@ export function CrmShell({ children }: { children: ReactNode }) {
     getClientSidebarCollapsed,
     getServerSidebarCollapsed,
   );
+  const shellHydrated = useSyncExternalStore(
+    subscribeShellHydrated,
+    getShellHydratedClient,
+    getShellHydratedServer,
+  );
 
   useEffect(() => {
+    if (!isShellHydrated) {
+      isShellHydrated = true;
+      for (const listener of shellHydratedListeners) {
+        listener();
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!shellHydrated || !releaseLoaded || isBlockedByPreLaunch) return;
     if (authStatus === "unauthenticated") {
       router.replace("/signin");
       return;
@@ -109,12 +202,83 @@ export function CrmShell({ children }: { children: ReactNode }) {
     ) {
       router.replace("/onboarding");
     }
-  }, [authStatus, router, sessionUser]);
+  }, [
+    authStatus,
+    isBlockedByPreLaunch,
+    releaseLoaded,
+    router,
+    sessionUser,
+    shellHydrated,
+  ]);
 
   const handleSignOut = async () => {
     await signOut();
     router.replace("/signin");
   };
+
+  if (!shellHydrated) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--surface-canvas)]">
+        <div className="flex items-center gap-3">
+          <BrandMark className="h-9 w-9" />
+          <p className="text-sm font-medium text-[var(--text-muted)]">
+            {t("header.loadingWorkspace")}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (releaseLoaded && authStatus !== "loading" && isBlockedByPreLaunch) {
+    return <ComingSoonView status={releaseStatus} />;
+  }
+
+  if (workspaceError && !currentActor) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--surface-canvas)] px-4 py-12 text-[var(--text-primary)]">
+        <div
+          role="alert"
+          className="crm-surface-card w-full max-w-md rounded-xl border border-[var(--border-card)] bg-[var(--surface-card)] p-6 sm:p-7"
+        >
+          <div className="flex items-center gap-2.5 text-sm font-semibold">
+            <BrandMark className="h-7 w-7" />
+            <span>Velora CRM</span>
+          </div>
+          <h1 className="mt-5 text-lg font-semibold text-[var(--text-primary)]">
+            {tr(
+              "Could not load your workspace",
+              "Không thể tải không gian làm việc",
+            )}
+          </h1>
+          <p className="mt-1.5 text-sm leading-6 text-[var(--text-muted)]">
+            {workspaceError}
+          </p>
+          <div className="mt-6 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={retryWorkspace}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 text-sm font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
+            >
+              <RefreshCwIcon className="h-4 w-4" aria-hidden="true" />
+              <span>{tr("Try again", "Thử lại")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-3.5 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)]"
+            >
+              <LogOutIcon className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {authStatus === "authenticated"
+                  ? t("header.signOut")
+                  : tr("Go to sign in", "Đến trang đăng nhập")}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (authStatus !== "authenticated" || !currentActor) {
     return (
@@ -157,8 +321,8 @@ export function CrmShell({ children }: { children: ReactNode }) {
         }}
       >
         <SelectTrigger
-          aria-label="Active workspace"
-          className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-control)] bg-[var(--surface-control)] px-2.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-control-hover)]"
+          aria-label={tr("Active workspace", "Không gian làm việc hiện tại")}
+          className="flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--border-control)] bg-[var(--surface-control)] px-2.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-control-hover)]"
         >
           <span className="truncate">
             <SelectValue />
@@ -198,7 +362,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh bg-[var(--surface-canvas)] text-[var(--text-primary)]">
       <aside
-        aria-label="Primary sidebar"
+        aria-label={tr("Primary sidebar", "Thanh điều hướng chính")}
         className={`crm-sidebar no-print sticky top-0 hidden h-dvh shrink-0 flex-col md:flex ${
           collapsed ? "w-[68px]" : "w-60"
         }`}
@@ -222,7 +386,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
               <TooltipTrigger
                 type="button"
                 onClick={toggleCollapsed}
-                aria-label="Collapse sidebar"
+                aria-label={tr("Collapse sidebar", "Thu gọn thanh bên")}
                 className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
               >
                 <PanelLeftCloseIcon className="h-4 w-4" aria-hidden="true" />
@@ -232,7 +396,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                 sideOffset={8}
                 className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)]"
               >
-                Collapse sidebar
+                {tr("Collapse sidebar", "Thu gọn thanh bên")}
               </TooltipContent>
             </Tooltip>
           ) : null}
@@ -265,7 +429,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
               <TooltipTrigger
                 type="button"
                 onClick={toggleCollapsed}
-                aria-label="Expand sidebar"
+                aria-label={tr("Expand sidebar", "Mở rộng thanh bên")}
                 className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
               >
                 <PanelLeftOpenIcon className="h-4 w-4" aria-hidden="true" />
@@ -275,7 +439,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                 sideOffset={8}
                 className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)]"
               >
-                Expand sidebar
+                {tr("Expand sidebar", "Mở rộng thanh bên")}
               </TooltipContent>
             </Tooltip>
           </div>
@@ -296,7 +460,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                 onOpenChange={setMobileMenuOpen}
               >
                 <DrawerTrigger
-                  aria-label="Open navigation menu"
+                  aria-label={tr("Open navigation menu", "Mở menu điều hướng")}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)]"
                 >
                   <MenuIcon className="h-4 w-4" aria-hidden="true" />
@@ -309,7 +473,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                       Velora CRM
                     </DrawerTitle>
                     <DrawerClose
-                      aria-label="Close navigation menu"
+                      aria-label={tr("Close navigation menu", "Đóng menu điều hướng")}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
                     >
                       <XIcon className="h-4 w-4" aria-hidden="true" />
@@ -422,13 +586,57 @@ export function CrmShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+        <main className="flex min-w-0 flex-1 flex-col">
+          {isPreLaunchAdminPreview ? (
+            <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 sm:px-6 lg:px-8">
+              <span>
+                {tr(
+                  "Pre-launch mode: visitors currently see the Coming Soon page.",
+                  "Chế độ trước ra mắt: khách truy cập đang thấy trang Sắp ra mắt.",
+                )}
+              </span>
+              <div className="flex items-center gap-3 font-medium">
+                <Link
+                  href="/coming-soon"
+                  className="text-amber-900 underline underline-offset-2 hover:text-amber-950"
+                >
+                  {tr("Preview", "Xem trước")}
+                </Link>
+                <Link
+                  href="/platform-admin"
+                  className="text-amber-900 underline underline-offset-2 hover:text-amber-950"
+                >
+                  {tr("Release switch", "Mở công tắc phát hành")}
+                </Link>
+              </div>
+            </div>
+          ) : null}
+          {workspaceError ? (
+            <div
+              role="alert"
+              className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 sm:mx-6 lg:mx-8"
+            >
+              <span>{workspaceError}</span>
+              <button
+                type="button"
+                onClick={retryWorkspace}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-red-300 bg-white px-2.5 text-xs font-medium text-red-700 hover:bg-red-50"
+              >
+                <RefreshCwIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{tr("Try again", "Thử lại")}</span>
+              </button>
+            </div>
+          ) : null}
+          {children}
+        </main>
       </div>
 
-      <CreateOrganizationDialog
-        open={createOrgOpen}
-        onOpenChange={setCreateOrgOpen}
-      />
+      {createOrgOpen ? (
+        <CreateOrganizationDialog
+          open={createOrgOpen}
+          onOpenChange={setCreateOrgOpen}
+        />
+      ) : null}
     </div>
   );
 }

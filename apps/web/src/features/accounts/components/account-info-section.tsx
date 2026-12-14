@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@ui-sdk/react/select";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import type { RefObject } from "react";
+import { useMemo, type RefObject } from "react";
 import { AvatarUploadField } from "@/components/crm/avatar-upload-field";
 import {
   CRM_FORM_ERROR_CLASS,
@@ -35,10 +35,11 @@ import {
   CRM_FORM_SELECT_ITEM_CLASS,
   CRM_FORM_SELECT_TRIGGER_CLASS,
 } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TenantMember } from "@/lib/tenant-context";
 import {
-  ACCOUNT_TYPE_OPTIONS,
-  INDUSTRY_OPTIONS,
+  getAccountTypeOptions,
+  getIndustryOptions,
 } from "../accounts.constants";
 import type { AccountFormValues, AccountType } from "../accounts.types";
 
@@ -58,32 +59,42 @@ export function AccountInfoSection({
   onChange,
   nameRef,
 }: AccountInfoSectionProps) {
-  const ownerOptions = [
-    { value: "__none__", label: "Unassigned" },
-    ...members.map((member) => ({
-      value: member.userId,
-      label: member.name,
-    })),
-  ];
+  const { tr, locale } = useI18n();
 
-  const industryOptions = [
-    { value: "__none__", label: "— None —" },
-    ...INDUSTRY_OPTIONS.map((industry) => ({
-      value: industry,
-      label: industry,
-    })),
-  ];
+  const ownerOptions = useMemo(
+    () => [
+      { value: "__none__", label: tr("Unassigned", "Chưa phân công") },
+      ...members.map((member) => ({
+        value: member.userId,
+        label: member.name,
+      })),
+    ],
+    [members, tr],
+  );
+
+  const accountTypeOptions = useMemo(
+    () => getAccountTypeOptions(locale),
+    [locale],
+  );
+
+  const industryOptions = useMemo(
+    () => [
+      { value: "__none__", label: tr("— None —", "— Không chọn —") },
+      ...getIndustryOptions(locale),
+    ],
+    [locale, tr],
+  );
 
   return (
     <FieldSet className={CRM_FORM_SECTION_CLASS}>
       <FieldLegend className={CRM_FORM_LEGEND_CLASS}>
-        Account Information
+        {tr("Account Information", "Thông tin công ty")}
       </FieldLegend>
 
       <div className={CRM_FORM_GRID_CLASS}>
         <Field name="name">
           <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-            Account Name{" "}
+            {tr("Account Name", "Tên công ty")}{" "}
             <span className="text-red-600" aria-hidden="true">
               *
             </span>
@@ -94,11 +105,14 @@ export function AccountInfoSection({
             value={values.name}
             onValueChange={(value) => onChange("name", value)}
             autoComplete="organization"
-            placeholder="Northstar Robotics"
+            placeholder={tr(
+              "Northstar Robotics",
+              "VD: Công ty TNHH Minh Khang",
+            )}
             className={CRM_FORM_INPUT_CLASS}
           />
           <FieldError match="valueMissing" className={CRM_FORM_ERROR_CLASS}>
-            Account Name is required.
+            {tr("Account Name is required.", "Vui lòng nhập tên công ty.")}
           </FieldError>
         </Field>
 
@@ -110,7 +124,9 @@ export function AccountInfoSection({
         />
 
         <Field name="ownerId">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Account Owner</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Account Owner", "Người phụ trách")}
+          </FieldLabel>
           <Select
             items={ownerOptions}
             value={values.ownerId || "__none__"}
@@ -146,9 +162,11 @@ export function AccountInfoSection({
         </Field>
 
         <Field name="type">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Type</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Type", "Loại")}
+          </FieldLabel>
           <Select
-            items={ACCOUNT_TYPE_OPTIONS}
+            items={accountTypeOptions}
             value={values.type}
             onValueChange={(next) => {
               if (typeof next === "string" && next) {
@@ -164,7 +182,7 @@ export function AccountInfoSection({
               />
             </SelectTrigger>
             <SelectContent className={CRM_FORM_SELECT_CONTENT_CLASS}>
-              {ACCOUNT_TYPE_OPTIONS.map((option) => (
+              {accountTypeOptions.map((option) => (
                 <SelectItem
                   key={option.value}
                   value={option.value}
@@ -184,7 +202,9 @@ export function AccountInfoSection({
         </Field>
 
         <Field name="industry">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Industry</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Industry", "Ngành nghề")}
+          </FieldLabel>
           <Select
             items={industryOptions}
             value={values.industry || "__none__"}
@@ -220,7 +240,9 @@ export function AccountInfoSection({
         </Field>
 
         <Field name="domain">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Domain</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Domain", "Tên miền")}
+          </FieldLabel>
           <Input
             value={values.domain}
             onValueChange={(value) => onChange("domain", value)}
@@ -228,13 +250,15 @@ export function AccountInfoSection({
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="northstar.io"
+            placeholder={tr("northstar.io", "congty.vn")}
             className={CRM_FORM_INPUT_CLASS}
           />
         </Field>
 
         <Field name="website">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Website</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Website", "Website")}
+          </FieldLabel>
           <Input
             type="url"
             value={values.website}
@@ -243,16 +267,21 @@ export function AccountInfoSection({
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="https://account.com"
+            placeholder={tr("https://account.com", "https://congty.vn")}
             className={CRM_FORM_INPUT_CLASS}
           />
           <FieldError match="typeMismatch" className={CRM_FORM_ERROR_CLASS}>
-            Enter a full URL starting with https:// or http://.
+            {tr(
+              "Enter a full URL starting with https:// or http://.",
+              "Vui lòng nhập URL đầy đủ bắt đầu bằng https:// hoặc http://.",
+            )}
           </FieldError>
         </Field>
 
         <Field name="email">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Email</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Email", "Email")}
+          </FieldLabel>
           <Input
             type="email"
             value={values.email}
@@ -261,40 +290,47 @@ export function AccountInfoSection({
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="hello@account.com"
+            placeholder={tr("hello@account.com", "lienhe@congty.vn")}
             className={CRM_FORM_INPUT_CLASS}
           />
           <FieldError match="typeMismatch" className={CRM_FORM_ERROR_CLASS}>
-            Enter a valid email address.
+            {tr(
+              "Enter a valid email address.",
+              "Vui lòng nhập địa chỉ email hợp lệ.",
+            )}
           </FieldError>
         </Field>
 
         <Field name="phone">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Phone</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Phone", "Điện thoại")}
+          </FieldLabel>
           <Input
             type="tel"
             value={values.phone}
             onValueChange={(value) => onChange("phone", value)}
             autoComplete="tel"
-            placeholder="+1-415-555-0100"
+            placeholder={tr("+1-415-555-0100", "+84-28-5555-0100")}
             className={CRM_FORM_INPUT_CLASS}
           />
         </Field>
 
         <Field name="fax">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Fax</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Fax", "Fax")}
+          </FieldLabel>
           <Input
             type="tel"
             value={values.fax}
             onValueChange={(value) => onChange("fax", value)}
-            placeholder="+1-415-555-0101"
+            placeholder={tr("+1-415-555-0101", "+84-28-5555-0101")}
             className={CRM_FORM_INPUT_CLASS}
           />
         </Field>
 
         <Field name="annualRevenue">
           <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-            Annual Revenue
+            {tr("Annual Revenue", "Doanh thu năm")}
           </FieldLabel>
           <NumberInput
             value={values.annualRevenue}
@@ -314,7 +350,7 @@ export function AccountInfoSection({
 
         <Field name="noOfEmployees">
           <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-            No. of Employees
+            {tr("No. of Employees", "Số nhân viên")}
           </FieldLabel>
           <NumberInput
             value={values.noOfEmployees}

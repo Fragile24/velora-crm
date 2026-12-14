@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Suspense } from "react";
+import { AppShellFrame } from "@/components/crm/crm-shell";
+import { API_BASE_URL } from "@/lib/api-client";
 import { TenantProvider } from "@/lib/tenant-context";
 import { THEME_INIT_SCRIPT, ThemeProvider } from "@/lib/theme-context";
 import "./globals.css";
@@ -7,11 +10,13 @@ import "./globals.css";
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
+  display: "swap",
 });
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -30,11 +35,17 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <head>
         <meta name="color-scheme" content="light dark" />
+        <link rel="preconnect" href={API_BASE_URL} />
+        <link rel="dns-prefetch" href={API_BASE_URL} />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
         <ThemeProvider>
-          <TenantProvider>{children}</TenantProvider>
+          <TenantProvider>
+            <Suspense fallback={children}>
+              <AppShellFrame>{children}</AppShellFrame>
+            </Suspense>
+          </TenantProvider>
         </ThemeProvider>
       </body>
     </html>

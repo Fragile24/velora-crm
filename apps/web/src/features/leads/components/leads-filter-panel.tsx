@@ -12,13 +12,15 @@ import {
   SelectValue,
 } from "@ui-sdk/react/select";
 import { CheckIcon, ChevronDownIcon, RotateCcwIcon, SearchIcon, XIcon } from "lucide-react";
+import { useMemo } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TenantMember } from "@/lib/tenant-context";
 import {
   EMPTY_LEAD_FILTERS,
-  INDUSTRY_OPTIONS,
-  LEAD_RATING_OPTIONS,
-  LEAD_SOURCE_OPTIONS,
-  LEAD_STATUS_OPTIONS,
+  getLocalizedIndustryOptions,
+  getLocalizedLeadRatingOptions,
+  getLocalizedLeadSourceOptions,
+  getLocalizedLeadStatusOptions,
 } from "../leads.constants";
 import type {
   LeadFilters,
@@ -34,30 +36,50 @@ interface LeadsFilterPanelProps {
   onReset: () => void;
 }
 
-const OPT_OUT_OPTIONS = [
-  { value: "__any__", label: "Any" },
-  { value: "false", label: "Subscribed (Opted In)" },
-  { value: "true", label: "Opted Out" },
-];
-
 export function LeadsFilterPanel({
   filters,
   members,
   onChange,
   onReset,
 }: LeadsFilterPanelProps) {
-  const ownerOptions = [
-    { value: "__any__", label: "All Owners" },
-    ...members.map((m) => ({ value: m.userId, label: m.name })),
-  ];
+  const { tr, locale } = useI18n();
 
-  const industryOptions = [
-    { value: "__any__", label: "All Industries" },
-    ...INDUSTRY_OPTIONS.map((industry) => ({
-      value: industry,
-      label: industry,
-    })),
-  ];
+  const statusOptions = useMemo(
+    () => getLocalizedLeadStatusOptions(locale),
+    [locale],
+  );
+  const sourceOptions = useMemo(
+    () => getLocalizedLeadSourceOptions(locale),
+    [locale],
+  );
+  const ratingOptions = useMemo(
+    () => getLocalizedLeadRatingOptions(locale),
+    [locale],
+  );
+  const optOutOptions = useMemo(
+    () => [
+      { value: "__any__", label: tr("Any", "Tất cả") },
+      { value: "false", label: tr("Subscribed (Opted In)", "Đang nhận email") },
+      { value: "true", label: tr("Opted Out", "Từ chối nhận email") },
+    ],
+    [tr],
+  );
+
+  const ownerOptions = useMemo(
+    () => [
+      { value: "__any__", label: tr("All Owners", "Tất cả người phụ trách") },
+      ...members.map((m) => ({ value: m.userId, label: m.name })),
+    ],
+    [members, tr],
+  );
+
+  const industryOptions = useMemo(
+    () => [
+      { value: "__any__", label: tr("All Industries", "Tất cả ngành nghề") },
+      ...getLocalizedIndustryOptions(locale),
+    ],
+    [locale, tr],
+  );
 
   const update = <K extends keyof LeadFilters>(key: K, value: LeadFilters[K]) => {
     onChange({ ...filters, [key]: value });
@@ -67,20 +89,22 @@ export function LeadsFilterPanel({
     <aside className="crm-surface-enter w-full shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-xs lg:w-64">
       <search>
         <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-          <h2 className="text-sm font-semibold text-slate-900">Filter Leads</h2>
+          <h2 className="text-sm font-semibold text-slate-900">
+            {tr("Filter Leads", "Lọc khách hàng tiềm năng")}
+          </h2>
           <Button
             onClick={onReset}
             className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
           >
             <RotateCcwIcon className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Reset</span>
+            <span>{tr("Reset", "Đặt lại")}</span>
           </Button>
         </div>
 
         <div className="space-y-4">
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Search
+              {tr("Search", "Tìm kiếm")}
             </FieldLabel>
             <InputGroup className="flex items-center rounded-md border border-slate-300 bg-white px-2.5 focus-within:border-blue-600 ">
               <SearchIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
@@ -88,14 +112,14 @@ export function LeadsFilterPanel({
                 type="text"
                 value={filters.search}
                 onValueChange={(value) => update("search", value)}
-                placeholder="Name, company, email…"
+                placeholder={tr("Name, company, email…", "Tên, công ty, email…")}
                 autoCorrect="off"
                 autoCapitalize="none"
                 spellCheck={false}
                 className="h-8 w-full border-0 bg-transparent px-2 text-sm text-slate-900 outline-none placeholder:text-slate-400"
               />
               <InputClear
-                aria-label="Clear search"
+                aria-label={tr("Clear search", "Xóa tìm kiếm")}
                 className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:text-slate-700"
               >
                 <XIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -105,23 +129,26 @@ export function LeadsFilterPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Lead Status
+              {tr("Lead Status", "Trạng thái")}
             </FieldLabel>
             <Select
               multiple
-              items={LEAD_STATUS_OPTIONS}
+              items={statusOptions}
               value={filters.leadStatus}
               onValueChange={(next) =>
                 update("leadStatus", next as LeadStatus[])
               }
-              placeholder="Any status"
+              placeholder={tr("Any status", "Mọi trạng thái")}
             >
               <SelectTrigger className="flex h-8 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-800">
-                <SelectValue maxLabels={1} getMoreLabel={(c) => `+${c} more`} />
+                <SelectValue
+                  maxLabels={1}
+                  getMoreLabel={(c) => tr(`+${c} more`, `+${c} mục khác`)}
+                />
                 <ChevronDownIcon className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
               </SelectTrigger>
               <SelectContent className="max-h-60 min-w-56 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                {LEAD_STATUS_OPTIONS.map((option) => (
+                {statusOptions.map((option) => (
                   <SelectItem
                     key={option.value}
                     value={option.value}
@@ -139,23 +166,26 @@ export function LeadsFilterPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Lead Source
+              {tr("Lead Source", "Nguồn khách hàng")}
             </FieldLabel>
             <Select
               multiple
-              items={LEAD_SOURCE_OPTIONS}
+              items={sourceOptions}
               value={filters.leadSource}
               onValueChange={(next) =>
                 update("leadSource", next as LeadSource[])
               }
-              placeholder="Any source"
+              placeholder={tr("Any source", "Mọi nguồn")}
             >
               <SelectTrigger className="flex h-8 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-800">
-                <SelectValue maxLabels={1} getMoreLabel={(c) => `+${c} more`} />
+                <SelectValue
+                  maxLabels={1}
+                  getMoreLabel={(c) => tr(`+${c} more`, `+${c} mục khác`)}
+                />
                 <ChevronDownIcon className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
               </SelectTrigger>
               <SelectContent className="max-h-60 min-w-56 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                {LEAD_SOURCE_OPTIONS.map((option) => (
+                {sourceOptions.map((option) => (
                   <SelectItem
                     key={option.value}
                     value={option.value}
@@ -173,21 +203,21 @@ export function LeadsFilterPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Rating
+              {tr("Rating", "Đánh giá")}
             </FieldLabel>
             <Select
               multiple
-              items={LEAD_RATING_OPTIONS}
+              items={ratingOptions}
               value={filters.rating}
               onValueChange={(next) => update("rating", next as LeadRating[])}
-              placeholder="Any rating"
+              placeholder={tr("Any rating", "Mọi đánh giá")}
             >
               <SelectTrigger className="flex h-8 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-800">
                 <SelectValue maxLabels={2} getMoreLabel={(c) => `+${c}`} />
                 <ChevronDownIcon className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
               </SelectTrigger>
               <SelectContent className="max-h-60 min-w-48 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                {LEAD_RATING_OPTIONS.map((option) => (
+                {ratingOptions.map((option) => (
                   <SelectItem
                     key={option.value}
                     value={option.value}
@@ -205,7 +235,7 @@ export function LeadsFilterPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Lead Owner
+              {tr("Lead Owner", "Người phụ trách")}
             </FieldLabel>
             <Select
               items={ownerOptions}
@@ -237,7 +267,7 @@ export function LeadsFilterPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Industry
+              {tr("Industry", "Ngành nghề")}
             </FieldLabel>
             <Select
               items={industryOptions}
@@ -269,10 +299,10 @@ export function LeadsFilterPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Email Opt Out
+              {tr("Email Opt Out", "Từ chối nhận email")}
             </FieldLabel>
             <Select
-              items={OPT_OUT_OPTIONS}
+              items={optOutOptions}
               value={filters.emailOptOut || "__any__"}
               onValueChange={(next) =>
                 update(
@@ -286,7 +316,7 @@ export function LeadsFilterPanel({
                 <ChevronDownIcon className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
               </SelectTrigger>
               <SelectContent className="min-w-48 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                {OPT_OUT_OPTIONS.map((option) => (
+                {optOutOptions.map((option) => (
                   <SelectItem
                     key={option.value}
                     value={option.value}
@@ -305,23 +335,23 @@ export function LeadsFilterPanel({
           <div className="grid grid-cols-2 gap-2">
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Country
+                {tr("Country", "Quốc gia")}
               </FieldLabel>
               <Input
                 value={filters.country}
                 onValueChange={(value) => update("country", value)}
-                placeholder="e.g. USA"
+                placeholder={tr("e.g. USA", "VD: Việt Nam")}
                 className="h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-900"
               />
             </Field>
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                City
+                {tr("City", "Thành phố")}
               </FieldLabel>
               <Input
                 value={filters.city}
                 onValueChange={(value) => update("city", value)}
-                placeholder="e.g. Austin"
+                placeholder={tr("e.g. Austin", "VD: TP. Hồ Chí Minh")}
                 className="h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-900"
               />
             </Field>
@@ -330,7 +360,7 @@ export function LeadsFilterPanel({
           <div className="grid grid-cols-2 gap-2">
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Min Revenue ($)
+                {tr("Min Revenue ($)", "Doanh thu tối thiểu ($)")}
               </FieldLabel>
               <Input
                 inputMode="numeric"
@@ -342,13 +372,13 @@ export function LeadsFilterPanel({
             </Field>
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Max Revenue ($)
+                {tr("Max Revenue ($)", "Doanh thu tối đa ($)")}
               </FieldLabel>
               <Input
                 inputMode="numeric"
                 value={filters.maxRevenue}
                 onValueChange={(value) => update("maxRevenue", value)}
-                placeholder="Any"
+                placeholder={tr("Any", "Không giới hạn")}
                 className="h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-900"
               />
             </Field>

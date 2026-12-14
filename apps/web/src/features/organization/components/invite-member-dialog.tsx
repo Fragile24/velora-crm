@@ -22,7 +22,8 @@ import {
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { CheckIcon, ChevronDownIcon, MailPlusIcon, XIcon } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   bulkCreateOrganizationInvitations,
@@ -30,13 +31,12 @@ import {
 } from "../organization.api";
 import type { OrganizationRole } from "../organization.types";
 
-const EXPIRY_OPTIONS = [
-  { value: "1", label: "24 hours" },
-  { value: "3", label: "3 days" },
-  { value: "7", label: "7 days (default)" },
-  { value: "14", label: "14 days" },
-  { value: "30", label: "30 days" },
-];
+const SYSTEM_ROLE_VI: Record<string, string> = {
+  owner: "Chủ sở hữu",
+  admin: "Quản trị viên",
+  member: "Thành viên",
+  viewer: "Người xem",
+};
 
 interface InviteMemberDialogProps {
   open: boolean;
@@ -54,6 +54,7 @@ export function InviteMemberDialog({
   onSuccess,
 }: InviteMemberDialogProps) {
   const { tenantSlug, currentActor } = useTenant();
+  const { tr, locale } = useI18n();
   const isOwner = currentActor?.baseRole === "OWNER";
   const assignableRoles = roles.filter(
     (role) => isOwner || role.baseRole !== "OWNER",
@@ -75,9 +76,24 @@ export function InviteMemberDialog({
     ? roleId
     : defaultRoleId;
 
+  const expiryOptions = useMemo(
+    () => [
+      { value: "1", label: tr("24 hours", "24 giờ") },
+      { value: "3", label: tr("3 days", "3 ngày") },
+      { value: "7", label: tr("7 days (default)", "7 ngày (mặc định)") },
+      { value: "14", label: tr("14 days", "14 ngày") },
+      { value: "30", label: tr("30 days", "30 ngày") },
+    ],
+    [tr],
+  );
+
   const roleItems = assignableRoles.map((role) => ({
     value: role.id,
-    label: role.isSystem ? role.name : `${role.name} (Custom)`,
+    label: role.isSystem
+      ? locale === "vi"
+        ? (SYSTEM_ROLE_VI[role.slug] ?? role.name)
+        : role.name
+      : `${role.name} (${tr("Custom", "Tùy chỉnh")})`,
   }));
 
   const handleSubmit = async (event: FormEvent) => {
@@ -101,7 +117,12 @@ export function InviteMemberDialog({
           ...basePayload,
           email: email.trim(),
         });
-        toast.success(`Invitation created for ${created.email}`);
+        toast.success(
+          tr(
+            `Invitation created for ${created.email}`,
+            `Đã tạo lời mời cho ${created.email}`,
+          ),
+        );
         setEmail("");
       } else {
         const emails = bulkEmails
@@ -114,11 +135,15 @@ export function InviteMemberDialog({
         });
         if (result.created.length > 0) {
           toast.success(
-            `Sent ${result.created.length} invitation(s)${
-              result.skipped.length > 0
-                ? `, skipped ${result.skipped.length}`
-                : ""
-            }`,
+            result.skipped.length > 0
+              ? tr(
+                  `Sent ${result.created.length} invitation(s), skipped ${result.skipped.length}`,
+                  `Đã gửi ${result.created.length} lời mời, bỏ qua ${result.skipped.length}`,
+                )
+              : tr(
+                  `Sent ${result.created.length} invitation(s)`,
+                  `Đã gửi ${result.created.length} lời mời`,
+                ),
           );
         }
         if (result.skipped.length > 0 && result.created.length === 0) {
@@ -136,7 +161,9 @@ export function InviteMemberDialog({
       onSuccess();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to send invitation",
+        err instanceof Error
+          ? err.message
+          : tr("Failed to send invitation", "Không thể gửi lời mời"),
       );
     } finally {
       setSubmitting(false);
@@ -151,17 +178,23 @@ export function InviteMemberDialog({
           <div className="space-y-1">
             <DialogTitle className="text-base font-semibold text-slate-900">
               {mode === "single"
-                ? "Invite a Team Member"
-                : "Bulk Invite Members"}
+                ? tr("Invite a Team Member", "Mời thành viên")
+                : tr("Bulk Invite Members", "Mời nhiều thành viên")}
             </DialogTitle>
             <DialogDescription className="text-sm text-slate-600">
               {mode === "single"
-                ? "Generate an expiring join link with a pre-assigned role."
-                : "Paste multiple email addresses separated by commas or new lines (up to 50)."}
+                ? tr(
+                    "Generate an expiring join link with a pre-assigned role.",
+                    "Tạo liên kết tham gia có thời hạn kèm vai trò được gán sẵn.",
+                  )
+                : tr(
+                    "Paste multiple email addresses separated by commas or new lines (up to 50).",
+                    "Dán nhiều địa chỉ email cách nhau bằng dấu phẩy hoặc xuống dòng (tối đa 50).",
+                  )}
             </DialogDescription>
           </div>
           <DialogClose
-            aria-label="Close invite dialog"
+            aria-label={tr("Close invite dialog", "Đóng hộp thoại mời thành viên")}
             className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100"
           >
             <XIcon className="h-4 w-4" aria-hidden="true" />
@@ -172,7 +205,7 @@ export function InviteMemberDialog({
           {mode === "single" ? (
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Work Email *
+                {tr("Work Email *", "Email công việc *")}
               </FieldLabel>
               <Input
                 name="inviteEmail"
@@ -183,7 +216,7 @@ export function InviteMemberDialog({
                 autoCorrect="off"
                 autoCapitalize="none"
                 spellCheck={false}
-                placeholder="teammate@company.com"
+                placeholder={tr("teammate@company.com", "dongnghiep@congty.com")}
                 required
                 className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
               />
@@ -191,7 +224,7 @@ export function InviteMemberDialog({
           ) : (
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Email Addresses *
+                {tr("Email Addresses *", "Danh sách địa chỉ email *")}
               </FieldLabel>
               <Textarea
                 name="bulkEmails"
@@ -201,13 +234,18 @@ export function InviteMemberDialog({
                 autoCorrect="off"
                 autoCapitalize="none"
                 spellCheck={false}
-                placeholder={"alice@company.com\nbob@company.com, carol@company.com"}
+                placeholder={tr(
+                  "alice@company.com\nbob@company.com, carol@company.com",
+                  "anh@congty.com\nminh@congty.com, linh@congty.com",
+                )}
                 required
                 className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
               />
               <FieldDescription className="text-xs text-slate-500">
-                Existing members and duplicate pending invites will be skipped
-                automatically.
+                {tr(
+                  "Existing members and duplicate pending invites will be skipped automatically.",
+                  "Thành viên hiện có và lời mời đang chờ bị trùng sẽ tự động được bỏ qua.",
+                )}
               </FieldDescription>
             </Field>
           )}
@@ -215,7 +253,7 @@ export function InviteMemberDialog({
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Assigned Role
+                {tr("Assigned Role", "Vai trò được gán")}
               </FieldLabel>
               <Select
                 items={roleItems}
@@ -247,10 +285,10 @@ export function InviteMemberDialog({
 
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Link Expiration
+                {tr("Link Expiration", "Thời hạn liên kết")}
               </FieldLabel>
               <Select
-                items={EXPIRY_OPTIONS}
+                items={expiryOptions}
                 value={expiresInDays}
                 onValueChange={(next) => {
                   if (typeof next === "string" && next) setExpiresInDays(next);
@@ -261,7 +299,7 @@ export function InviteMemberDialog({
                   <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
                 </SelectTrigger>
                 <SelectContent className="rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                  {EXPIRY_OPTIONS.map((item) => (
+                  {expiryOptions.map((item) => (
                     <SelectItem
                       key={item.value}
                       value={item.value}
@@ -280,14 +318,20 @@ export function InviteMemberDialog({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Welcome Message (Optional)
+              {tr(
+                "Welcome Message (Optional)",
+                "Lời nhắn chào mừng (Tùy chọn)",
+              )}
             </FieldLabel>
             <Textarea
               name="welcomeMessage"
               value={message}
               onValueChange={setMessage}
               rows={2}
-              placeholder="Welcome to our CRM workspace! Join to collaborate on accounts and deals."
+              placeholder={tr(
+                "Welcome to our CRM workspace! Join to collaborate on accounts and deals.",
+                "Chào mừng đến với không gian làm việc CRM! Hãy tham gia để cộng tác quản lý tổ chức và cơ hội.",
+              )}
               className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
             />
           </Field>
@@ -300,7 +344,7 @@ export function InviteMemberDialog({
 
           <div className="flex justify-end gap-2 pt-2">
             <DialogClose className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-              Cancel
+              {tr("Cancel", "Hủy")}
             </DialogClose>
             <Button
               type="submit"
@@ -309,10 +353,10 @@ export function InviteMemberDialog({
             >
               <MailPlusIcon className="h-4 w-4" aria-hidden="true" />
               {submitting
-                ? "Sending…"
+                ? tr("Sending…", "Đang gửi…")
                 : mode === "single"
-                  ? "Send Invitation"
-                  : "Send Bulk Invites"}
+                  ? tr("Send Invitation", "Gửi lời mời")
+                  : tr("Send Bulk Invites", "Gửi lời mời hàng loạt")}
             </Button>
           </div>
         </form>

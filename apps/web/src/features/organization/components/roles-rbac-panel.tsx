@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
+import { PlanUpgradeNotice } from "@/components/crm/plan-upgrade-notice";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
@@ -38,10 +39,12 @@ export function RolesRbacPanel({
   catalog,
   onRefresh,
 }: RolesRbacPanelProps) {
-  const { tenantSlug, currentActor, can, refreshWorkspace } = useTenant();
+  const { tenantSlug, currentActor, can, hasFeature, refreshWorkspace } =
+    useTenant();
   const { t } = useI18n();
   const canView = can("roles:read");
   const canManage = can("roles:manage");
+  const customRolesEnabled = hasFeature("customRoles");
   const isOwner = currentActor?.baseRole === "OWNER";
 
   const [selectedRoleId, setSelectedRoleId] = useState<string>(
@@ -73,6 +76,7 @@ export function RolesRbacPanel({
   const roleIsEditable = Boolean(
     selectedRole &&
       canManage &&
+      customRolesEnabled &&
       !(selectedRole.isSystem && selectedRole.baseRole === "OWNER") &&
       (isOwner || selectedRole.baseRole !== "ADMIN"),
   );
@@ -146,7 +150,7 @@ export function RolesRbacPanel({
             </p>
           </div>
 
-          {canManage ? (
+          {canManage && customRolesEnabled ? (
             <Button
               type="button"
               onClick={() => setCreateOpen(true)}
@@ -157,6 +161,17 @@ export function RolesRbacPanel({
             </Button>
           ) : null}
         </div>
+
+        {!customRolesEnabled ? (
+          <div className="mt-4">
+            <PlanUpgradeNotice
+              compact
+              title="Custom roles and permission editing"
+              description="Standard Owner, Admin, Member, and Viewer roles are included on your plan. Upgrade to Scale to create custom roles or edit permissions."
+              requiredPlanName="Scale"
+            />
+          </div>
+        ) : null}
 
         <div className="mt-5 grid gap-6 lg:grid-cols-12">
           <div

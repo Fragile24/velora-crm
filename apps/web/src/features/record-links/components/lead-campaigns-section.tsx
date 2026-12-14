@@ -12,6 +12,7 @@ import {
   STATUS_BADGE_CLASSES,
   TYPE_BADGE_CLASSES,
 } from "@/features/campaigns/campaigns.constants";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   linkLeadCampaign,
@@ -25,15 +26,17 @@ import type {
 } from "../record-links.types";
 import { LinkPickerDialog } from "./link-picker-dialog";
 
-function formatDate(value: string | null): string | null {
+function formatDate(value: string | null, locale: string): string | null {
   if (!value) return null;
-  return new Date(value).toLocaleDateString();
+  return new Date(value).toLocaleDateString(locale === "vi" ? "vi-VN" : "en-US");
 }
 
 export function LeadCampaignsSection({ leadId }: { leadId: string }) {
-  const { tenantSlug, can } = useTenant();
-  const canRead = can("campaigns:read");
-  const canManage = can("leads:update");
+  const { tenantSlug, can, hasFeature } = useTenant();
+  const { tr, locale } = useI18n();
+  const campaignsEnabled = hasFeature("campaigns");
+  const canRead = can("campaigns:read") && campaignsEnabled;
+  const canManage = can("leads:update") && campaignsEnabled;
 
   const [campaigns, setCampaigns] = useState<LinkedCampaign[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,7 +65,9 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
       .catch((err) => {
         if (!active || controller.signal.aborted) return;
         setError(
-          err instanceof Error ? err.message : "Failed to load linked campaigns",
+          err instanceof Error
+            ? err.message
+            : tr("Failed to load linked campaigns", "Không thể tải các chiến dịch đã liên kết"),
         );
         setLoading(false);
       });
@@ -81,7 +86,9 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
       setOptions(await listCampaignLinkOptions(tenantSlug));
     } catch (err) {
       setOptionsError(
-        err instanceof Error ? err.message : "Failed to load campaigns",
+        err instanceof Error
+          ? err.message
+          : tr("Failed to load campaigns", "Không thể tải danh sách chiến dịch"),
       );
     } finally {
       setOptionsLoading(false);
@@ -90,7 +97,7 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
 
   const handleLink = async (campaignId: string) => {
     await linkLeadCampaign(leadId, campaignId, tenantSlug);
-    toast.success("Campaign linked");
+    toast.success(tr("Campaign linked", "Đã liên kết chiến dịch"));
     setRefreshTick((tick) => tick + 1);
   };
 
@@ -101,10 +108,12 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
       setCampaigns((current) =>
         current.filter((item) => item.id !== campaign.id),
       );
-      toast.success("Campaign unlinked");
+      toast.success(tr("Campaign unlinked", "Đã hủy liên kết chiến dịch"));
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to unlink campaign",
+        err instanceof Error
+          ? err.message
+          : tr("Failed to unlink campaign", "Không thể hủy liên kết chiến dịch"),
       );
     } finally {
       setUnlinkingId(null);
@@ -124,7 +133,7 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
               className="h-4 w-4 text-slate-400"
               aria-hidden="true"
             />
-            <span>Campaigns</span>
+            <span>{tr("Campaigns", "Chiến dịch")}</span>
             {campaigns.length > 0 ? (
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                 {campaigns.length}
@@ -132,7 +141,7 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
             ) : null}
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Campaigns this lead is part of.
+            {tr("Campaigns this lead is part of.", "Các chiến dịch có khách hàng tiềm năng này.")}
           </p>
         </div>
 
@@ -142,13 +151,15 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
             className="no-print inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <PlusIcon className="h-4 w-4" aria-hidden="true" />
-            <span>Link campaign</span>
+            <span>{tr("Link campaign", "Liên kết chiến dịch")}</span>
           </Button>
         ) : null}
       </div>
 
       {loading ? (
-        <p className="text-sm text-slate-500">Loading campaigns…</p>
+        <p className="text-sm text-slate-500">
+          {tr("Loading campaigns…", "Đang tải chiến dịch…")}
+        </p>
       ) : error ? (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-red-600">
@@ -162,18 +173,18 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
             }}
             className="text-sm font-medium text-blue-700 hover:underline"
           >
-            Try again
+            {tr("Try again", "Thử lại")}
           </button>
         </div>
       ) : campaigns.length === 0 ? (
         <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50/60 px-4 py-5 text-sm text-slate-500">
-          No campaigns linked yet.
+          {tr("No campaigns linked yet.", "Chưa có chiến dịch nào được liên kết.")}
         </p>
       ) : (
         <ul className="space-y-2">
           {campaigns.map((campaign) => {
-            const start = formatDate(campaign.startDate);
-            const end = formatDate(campaign.endDate);
+            const start = formatDate(campaign.startDate, locale);
+            const end = formatDate(campaign.endDate, locale);
             return (
               <li
                 key={campaign.id}
@@ -190,12 +201,12 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
                     <span
                       className={`rounded-full border px-2 py-0.5 font-medium ${TYPE_BADGE_CLASSES[campaign.type]}`}
                     >
-                      {getCampaignTypeLabel(campaign.type)}
+                      {getCampaignTypeLabel(campaign.type, locale)}
                     </span>
                     <span
                       className={`rounded-full border px-2 py-0.5 font-medium ${STATUS_BADGE_CLASSES[campaign.status]}`}
                     >
-                      {getCampaignStatusLabel(campaign.status)}
+                      {getCampaignStatusLabel(campaign.status, locale)}
                     </span>
                     {start || end ? (
                       <span className="text-slate-500">
@@ -220,8 +231,8 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
                     <UnlinkIcon className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>
                       {unlinkingId === campaign.id
-                        ? "Unlinking…"
-                        : "Unlink"}
+                        ? tr("Unlinking…", "Đang hủy…")
+                        : tr("Unlink", "Hủy liên kết")}
                     </span>
                   </button>
                 ) : null}
@@ -234,8 +245,11 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
       <LinkPickerDialog
         open={pickerOpen}
         onOpenChange={setPickerOpen}
-        title="Link campaign"
-        description="Choose a campaign to link to this lead."
+        title={tr("Link campaign", "Liên kết chiến dịch")}
+        description={tr(
+          "Choose a campaign to link to this lead.",
+          "Chọn một chiến dịch để liên kết với khách hàng tiềm năng này.",
+        )}
         options={options}
         linkedIds={new Set(campaigns.map((campaign) => campaign.id))}
         loading={optionsLoading}

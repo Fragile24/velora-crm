@@ -1,4 +1,6 @@
 import type { LocaleCode } from "./locales";
+import { EN } from "./messages.en";
+import { VI } from "./messages.vi";
 
 export interface TranslationDictionary {
   "nav.overview": string;
@@ -13,6 +15,11 @@ export interface TranslationDictionary {
   "nav.campaigns": string;
   "nav.documents": string;
   "nav.organization": string;
+  "nav.platformAdmin": string;
+  "nav.group.workspace": string;
+  "nav.group.sales": string;
+  "nav.group.engagement": string;
+  "nav.group.admin": string;
   "header.workspace": string;
   "header.actingAs": string;
   "header.newOrg": string;
@@ -143,9 +150,34 @@ export interface TranslationDictionary {
   "auth.demoTitle": string;
   "auth.fillDemo": string;
   "auth.needAccess": string;
+  "auth.noAccountPrompt": string;
+  "auth.createAccountLink": string;
   "auth.redirecting": string;
   "auth.welcomeBack": string;
   "auth.replacedSession": string;
+  "auth.signUp.title": string;
+  "auth.signUp.subtitle": string;
+  "auth.signUp.fullName": string;
+  "auth.signUp.fullNamePlaceholder": string;
+  "auth.signUp.workspaceName": string;
+  "auth.signUp.workspaceNamePlaceholder": string;
+  "auth.signUp.emailHint": string;
+  "auth.signUp.passwordHint": string;
+  "auth.signUp.passwordPlaceholder": string;
+  "auth.signUp.submit": string;
+  "auth.signUp.submitting": string;
+  "auth.signUp.alreadyHaveAccount": string;
+  "auth.signUp.signInLink": string;
+  "auth.signUp.welcome": string;
+  "auth.signUp.failed": string;
+  "auth.signUp.emailTaken": string;
+  "auth.signUp.errorName": string;
+  "auth.signUp.errorWorkspace": string;
+  "auth.signUp.errorEmail": string;
+  "auth.signUp.errorPassword": string;
+  "auth.signUp.errorConsent": string;
+  "auth.signUp.preparing": string;
+  "auth.signUp.preLaunchNotice": string;
   "auth.orContinueWith": string;
   "auth.signInWithGoogle": string;
   "auth.signInWithMicrosoft": string;
@@ -210,6 +242,9 @@ export interface TranslationDictionary {
   "avatar.errorType": string;
   "avatar.errorSize": string;
   "avatar.errorProcess": string;
+  "timeline.overviewTab": string;
+  "timeline.tab": string;
+  "timeline.refresh": string;
   "timeline.title": string;
   "timeline.subtitle": string;
   "timeline.search": string;
@@ -263,632 +298,122 @@ export interface TranslationDictionary {
   "common.loading": string;
   "common.noPermission": string;
   "common.system": string;
+  "bulk.ariaLabel": string;
+  "bulk.toolbarLabel": string;
+  "bulk.selectedCount": string;
+  "bulk.selectedShort": string;
+  "bulk.clear": string;
+  "bulk.clearShortcut": string;
+  "bulk.clearAll": string;
+  "bulk.clearedStatus": string;
+  "bulk.pageSelected": string;
+  "bulk.selectAllMatching": string;
+  "bulk.allMatchingSelected": string;
+  "bulk.upgradeNotice": string;
+  "bulk.viewPlans": string;
+  "bulk.action.update": string;
+  "bulk.action.email": string;
+  "bulk.action.export": string;
+  "bulk.action.print": string;
+  "bulk.action.delete": string;
+  "bulk.group.primary": string;
+  "bulk.group.output": string;
+  "bulk.group.danger": string;
+  "bulk.entity.leads.one": string;
+  "bulk.entity.leads.other": string;
+  "bulk.entity.contacts.one": string;
+  "bulk.entity.contacts.other": string;
+  "bulk.entity.accounts.one": string;
+  "bulk.entity.accounts.other": string;
+  "bulk.entity.deals.one": string;
+  "bulk.entity.deals.other": string;
+  "bulk.entity.tasks.one": string;
+  "bulk.entity.tasks.other": string;
+  "bulk.entity.meetings.one": string;
+  "bulk.entity.meetings.other": string;
+  "bulk.entity.calls.one": string;
+  "bulk.entity.calls.other": string;
+  "bulk.entity.campaigns.one": string;
+  "bulk.entity.campaigns.other": string;
+  "bulk.entity.records.one": string;
+  "bulk.entity.records.other": string;
+  "onboarding.pageHeading": string;
+  "onboarding.preparing": string;
+  "onboarding.progressLabel": string;
+  "onboarding.progressAria": string;
+  "onboarding.stepOf": string;
+  "onboarding.step.profile.label": string;
+  "onboarding.step.profile.title": string;
+  "onboarding.step.profile.desc": string;
+  "onboarding.step.workspace.label": string;
+  "onboarding.step.workspace.title": string;
+  "onboarding.step.workspace.desc": string;
+  "onboarding.step.team.label": string;
+  "onboarding.step.team.title": string;
+  "onboarding.step.team.desc": string;
+  "onboarding.step.finish.label": string;
+  "onboarding.step.finish.title": string;
+  "onboarding.step.finish.desc": string;
+  "onboarding.action.back": string;
+  "onboarding.action.skip": string;
+  "onboarding.action.skipInvites": string;
+  "onboarding.action.continue": string;
+  "onboarding.action.sendAndContinue": string;
+  "onboarding.action.enterWorkspace": string;
+  "onboarding.action.saving": string;
+  "onboarding.action.signOut": string;
+  "onboarding.profile.fullName": string;
+  "onboarding.profile.fullNamePlaceholder": string;
+  "onboarding.profile.language": string;
+  "onboarding.profile.workspaceDefault": string;
+  "onboarding.profile.jobTitle": string;
+  "onboarding.profile.jobTitlePlaceholder": string;
+  "onboarding.profile.department": string;
+  "onboarding.profile.departmentPlaceholder": string;
+  "onboarding.profile.hint": string;
+  "onboarding.profile.nameRequired": string;
+  "onboarding.workspace.name": string;
+  "onboarding.workspace.namePlaceholder": string;
+  "onboarding.workspace.nameRequired": string;
+  "onboarding.workspace.website": string;
+  "onboarding.workspace.industry": string;
+  "onboarding.workspace.industryPlaceholder": string;
+  "onboarding.workspace.regionalHeading": string;
+  "onboarding.workspace.timezone": string;
+  "onboarding.workspace.currency": string;
+  "onboarding.workspace.dateFormat": string;
+  "onboarding.workspace.previewLabel": string;
+  "onboarding.workspace.hint": string;
+  "onboarding.team.emails": string;
+  "onboarding.team.emailsPlaceholder": string;
+  "onboarding.team.emailsHint": string;
+  "onboarding.team.readyCount": string;
+  "onboarding.team.invalidCount": string;
+  "onboarding.team.role": string;
+  "onboarding.team.customRoleSuffix": string;
+  "onboarding.team.sentToast": string;
+  "onboarding.team.skippedToast": string;
+  "onboarding.finish.profileDone": string;
+  "onboarding.finish.workspaceDone": string;
+  "onboarding.finish.workspaceLater": string;
+  "onboarding.finish.teamDone": string;
+  "onboarding.finish.teamLater": string;
+  "onboarding.finish.startHeading": string;
+  "onboarding.finish.startSubheading": string;
+  "onboarding.finish.leadTitle": string;
+  "onboarding.finish.leadDesc": string;
+  "onboarding.finish.dealTitle": string;
+  "onboarding.finish.dealDesc": string;
+  "onboarding.finish.contactTitle": string;
+  "onboarding.finish.contactDesc": string;
+  "onboarding.finish.taskTitle": string;
+  "onboarding.finish.taskDesc": string;
+  "onboarding.error.saveStep": string;
+  "onboarding.error.finish": string;
 }
 
 export type TranslationKey = keyof TranslationDictionary;
 export type TranslationParams = Record<string, string | number>;
-
-const EN: TranslationDictionary = {
-  "nav.overview": "Home",
-  "nav.analytics": "Analytics",
-  "nav.leads": "Leads",
-  "nav.contacts": "Contacts",
-  "nav.accounts": "Accounts",
-  "nav.deals": "Deals",
-  "nav.tasks": "Tasks",
-  "nav.meetings": "Meetings",
-  "nav.calls": "Calls",
-  "nav.campaigns": "Campaigns",
-  "nav.documents": "Documents",
-  "nav.organization": "Organization",
-  "header.workspace": "Workspace",
-  "header.actingAs": "Acting as",
-  "header.newOrg": "New Org",
-  "header.accountMenu": "Account menu",
-  "header.myAccount": "My account",
-  "header.signOut": "Sign out",
-  "header.language": "Language",
-  "header.languageUpdateFailed": "Could not change the language.",
-  "header.loadingWorkspace": "Loading your workspace",
-  "header.signedInAs": "Signed in as",
-  "home.title": "Velora CRM Workspace",
-  "home.subtitle":
-    "Open a module to work its records, or review the pipeline and your open activities.",
-  "home.modulesHeading": "CRM Modules",
-  "home.modulesSubheading":
-    "Open a module to filter, sort, update, export, or print its records.",
-  "home.createLead": "Create a lead",
-  "home.orgHeading": "Organization & Access",
-  "home.orgSubheading":
-    "Manage invitations, roles, language settings, and the audit log.",
-  "home.openOrg": "Open Organization Settings",
-  "home.welcome": "Welcome, {name}",
-  "home.openAnalytics": "Open Analytics",
-  "home.kpi.pipeline": "My Open Pipeline",
-  "home.kpi.closedWon": "Closed Won Revenue",
-  "home.kpi.totalLeads": "Total Leads",
-  "home.kpi.openTasks": "Open Tasks & Meetings",
-  "home.kpi.activeDeals": "{count} active deals",
-  "home.kpi.winRate": "{count}% win rate",
-  "home.kpi.hotLeads": "{count} hot leads",
-  "home.kpi.tasksMeetings": "{tasks} tasks · {meetings} meetings",
-  "home.loading": "Loading…",
-  "home.noAccount": "No account",
-  "home.unassigned": "Unassigned",
-  "home.pipelineByStage": "Pipeline by Stage",
-  "home.pipelineByStageSubtitle": "Deal value by sales stage",
-  "home.dealInsights": "Deal Insights",
-  "home.topOpenDeals": "Top Open Deals",
-  "home.topOpenDealsSubtitle": "Highest-value active opportunities",
-  "home.allDeals": "All Deals",
-  "home.myOpenActivities": "My Open Activities",
-  "home.myOpenActivitiesSubtitle": "Upcoming tasks, meetings & calls",
-  "home.stats": "Stats",
-  "home.analyticsDashboards": "Analytics Dashboards",
-  "home.dashboard.orgOverview": "Org Overview",
-  "home.dashboard.leadAnalytics": "Lead Analytics",
-  "home.dashboard.dealInsights": "Deal Insights",
-  "home.dashboard.activityStats": "Activity Stats",
-  "home.dashboard.marketingMetrics": "Marketing Metrics",
-  "home.moduleDesc.analytics":
-    "Dashboards, KPIs, target meters, funnels, cohorts, and quadrants.",
-  "home.moduleDesc.leads":
-    "Capture, qualify, and convert prospective customers.",
-  "home.moduleDesc.contacts":
-    "People, communication preferences, and account links.",
-  "home.moduleDesc.accounts":
-    "Customer and partner organizations with full profiles.",
-  "home.moduleDesc.deals":
-    "Pipeline stages, values, close dates, and forecasting.",
-  "home.moduleDesc.tasks":
-    "Follow-ups and to-dos tied to accounts, contacts, and deals.",
-  "home.moduleDesc.meetings":
-    "Customer meetings with schedule and location details.",
-  "home.moduleDesc.calls": "Inbound and outbound call logs with outcomes.",
-  "home.moduleDesc.campaigns":
-    "Marketing programs, budgets, and expected revenue.",
-  "home.orgDesc.invitations":
-    "Send single or bulk invites with expiring join links.",
-  "home.orgDesc.roles":
-    "Configure custom roles and module permission matrices.",
-  "home.orgDesc.localization":
-    "Set organization & personal language, timezone, and currency.",
-  "home.orgDesc.audit":
-    "Review security events, role changes, and team activity.",
-  "org.title": "Organization Settings",
-  "org.subtitle":
-    "Workspace details, team access, language settings, and audit history.",
-  "org.tabs.general": "General",
-  "org.tabs.members": "Members",
-  "org.tabs.invitations": "Invitations",
-  "org.tabs.roles": "Roles & Permissions",
-  "org.tabs.localization": "Language & Regional",
-  "org.tabs.audit": "Audit Log",
-  "org.tabs.billing": "Billing",
-  "org.stats.activeMembers": "Active Members",
-  "org.stats.pendingInvites": "Pending Invites",
-  "org.stats.customRoles": "Custom Roles",
-  "org.stats.language": "Active Language",
-  "org.readonlyNotice":
-    "You are viewing this section in read-only mode based on your current role permissions.",
-  "org.general.title": "Organization Profile",
-  "org.general.subtitle":
-    "The name, website, and contact details shown across this workspace.",
-  "org.general.save": "Save Profile",
-  "org.general.createOrg": "Create Organization",
-  "org.members.title": "Team Members",
-  "org.members.subtitle":
-    "Assign roles, update titles, suspend accounts, or transfer ownership.",
-  "org.members.searchPlaceholder": "Search by name, email, title, or department…",
-  "org.members.transferOwnership": "Transfer Ownership",
-  "org.invites.title": "Member Invitations",
-  "org.invites.subtitle":
-    "Invite teammates by email, copy shareable join links, rotate expired tokens, or revoke pending access.",
-  "org.invites.sendInvite": "Invite Member",
-  "org.invites.bulkInvite": "Bulk Invite",
-  "org.invites.copyLink": "Copy link",
-  "org.invites.copied": "Copied",
-  "org.invites.resend": "Resend",
-  "org.invites.revoke": "Revoke",
-  "org.roles.title": "Roles & Permissions",
-  "org.roles.subtitle":
-    "Review built-in roles or create custom roles with specific CRM and organization permissions.",
-  "org.roles.createRole": "New Custom Role",
-  "org.roles.savePermissions": "Save Permissions",
-  "org.roles.systemBadge": "System",
-  "org.roles.customBadge": "Custom",
-  "org.localization.personalTitle": "Personal Language Preference",
-  "org.localization.personalSubtitle":
-    "Change the interface language for your own account without affecting the organization default.",
-  "org.localization.followOrg": "Follow organization default",
-  "org.localization.orgTitle": "Organization Language & Regional Defaults",
-  "org.localization.orgSubtitle":
-    "Apply language, timezone, currency, date and time formatting, and fiscal year defaults to the whole workspace.",
-  "org.localization.previewTitle": "Formatting Preview",
-  "org.localization.save": "Save Language Settings",
-  "org.audit.title": "Security & Audit Log",
-  "org.audit.subtitle":
-    "History of role changes, invitations, member status, and organization configuration.",
-  "org.audit.empty": "No events have been recorded yet.",
-  "invite.subtitle":
-    "Confirm your details to join this workspace.",
-  "invite.acceptCta": "Accept invitation & join",
-  "invite.joining": "Joining…",
-  "invite.expiredTitle": "Invitation expired",
-  "invite.revokedTitle": "Invitation revoked",
-  "invite.acceptedTitle": "Invitation accepted",
-  "invite.backToWorkspace": "Go to workspace",
-  "auth.title": "Sign in",
-  "auth.subtitle": "Use your work email and password.",
-  "auth.email": "Email address",
-  "auth.emailPlaceholder": "you@company.com",
-  "auth.password": "Password",
-  "auth.passwordPlaceholder": "Enter your password",
-  "auth.showPassword": "Show password",
-  "auth.hidePassword": "Hide password",
-  "auth.signIn": "Sign in",
-  "auth.signingIn": "Signing in…",
-  "auth.invalidCredentials": "Invalid email or password.",
-  "auth.signInFailed": "Could not sign in. Please try again.",
-  "auth.sessionEnded":
-    "This account signed in on another device, so this session ended. Sign in again to continue here.",
-  "auth.invitationReady":
-    "Your invitation is accepted. Sign in with the password you just created.",
-  "auth.oneDeviceBody":
-    "Signing in here ends the session on any other device.",
-  "auth.demoTitle": "Demo account",
-  "auth.fillDemo": "Fill demo",
-  "auth.needAccess":
-    "Need an account? Ask an organization owner for an invitation.",
-  "auth.redirecting": "Taking you to your workspace…",
-  "auth.welcomeBack": "Welcome back",
-  "auth.replacedSession":
-    "Signed in. The previous session on another device was ended.",
-  "auth.orContinueWith": "Or continue with",
-  "auth.signInWithGoogle": "Sign in with Google",
-  "auth.signInWithMicrosoft": "Sign in with Microsoft",
-  "auth.redirectingProvider": "Redirecting…",
-  "auth.oauth.notConfigured":
-    "This sign-in method is not available right now.",
-  "auth.oauth.denied": "Sign-in was cancelled.",
-  "auth.oauth.expired": "That sign-in attempt expired. Please try again.",
-  "auth.oauth.emailUnverified":
-    "The provider did not return a verified email address.",
-  "auth.oauth.noAccount":
-    "No Velora account exists for that email address. Ask an organization owner for an invitation.",
-  "auth.oauth.noWorkspace":
-    "This account is not an active member of any workspace.",
-  "auth.oauth.failed": "Could not complete sign-in. Please try again.",
-  "account.title": "My account",
-  "account.back": "Back to workspace",
-  "account.loading": "Loading your account…",
-  "account.loadFailed": "Your account could not be loaded.",
-  "account.profile.title": "Profile",
-  "account.profile.subtitle":
-    "The identity your teammates see on records and activity.",
-  "account.profile.fullName": "Full name",
-  "account.profile.email": "Email",
-  "account.profile.emailHint":
-    "Contact an organization owner to change your sign-in email.",
-  "account.profile.jobTitle": "Job title",
-  "account.profile.jobTitlePlaceholder": "e.g. Account Executive",
-  "account.profile.department": "Department",
-  "account.profile.departmentPlaceholder": "e.g. Sales",
-  "account.profile.language": "Preferred language",
-  "account.profile.save": "Save profile",
-  "account.profile.saving": "Saving…",
-  "account.profile.updated": "Profile updated",
-  "account.profile.failed": "Could not update your profile.",
-  "account.password.title": "Password",
-  "account.password.subtitle":
-    "Use at least 8 characters with a letter and a number.",
-  "account.password.current": "Current password",
-  "account.password.new": "New password",
-  "account.password.confirm": "Confirm new password",
-  "account.password.update": "Update password",
-  "account.password.updating": "Updating…",
-  "account.password.updated": "Password changed",
-  "account.password.failed": "Could not change your password.",
-  "account.password.tooShort":
-    "New password must be at least 8 characters.",
-  "account.password.mismatch": "New passwords do not match.",
-  "account.password.note":
-    "Changing your password ends any other active session on this account.",
-  "account.session.title": "Active session",
-  "account.session.subtitle":
-    "This account can be online on one device at a time.",
-  "account.session.device": "Device",
-  "account.session.ip": "IP address",
-  "account.session.signedIn": "Signed in",
-  "account.session.lastActive": "Last active",
-  "account.session.none": "No active session was found.",
-  "account.session.policy":
-    "For security, signing in on another device immediately ends this session. No second device can stay online at the same time.",
-  "account.session.signOut": "Sign out of this device",
-  "account.workspaces.title": "Workspaces",
-  "account.workspaces.subtitle": "Workspaces your account can access.",
-  "account.workspaces.current": "Current",
-  "account.workspaces.switch": "Switch",
-  "avatar.label": "Profile photo",
-  "avatar.upload": "Upload photo",
-  "avatar.change": "Change photo",
-  "avatar.processing": "Processing…",
-  "avatar.remove": "Remove",
-  "avatar.hint":
-    "Square PNG, JPEG, WebP, or GIF up to 8 MB. Images are resized automatically.",
-  "avatar.ariaUpload": "Upload profile photo",
-  "avatar.errorType": "Choose a PNG, JPEG, WebP, or GIF image.",
-  "avatar.errorSize": "Choose an image smaller than 8 MB.",
-  "avatar.errorProcess": "Could not process this image.",
-  "timeline.title": "Change history",
-  "timeline.subtitle":
-    "A permanent audit trail of every edit to this {entity}, including who made the change and what changed.",
-  "timeline.search": "Search people or fields",
-  "timeline.searchAria": "Search change history",
-  "timeline.filterAria": "Filter history by event type",
-  "timeline.filter.all": "All events",
-  "timeline.filter.edits": "Edits",
-  "timeline.filter.created": "Created",
-  "timeline.filter.deleted": "Deleted",
-  "timeline.events": "Events",
-  "timeline.contributors": "Contributors",
-  "timeline.lastChange": "Last change",
-  "timeline.noChangesYet": "No changes yet",
-  "timeline.loading": "Loading change history",
-  "timeline.failed": "Failed to load record history",
-  "timeline.tryAgain": "Try again",
-  "timeline.emptyTitle": "No changes recorded yet",
-  "timeline.emptyBody":
-    "Edits to this {entity} will appear here with the person who made them and the fields they changed.",
-  "timeline.noMatchTitle": "No events match your filters",
-  "timeline.noMatchBody": "Try another search term or reset the event type.",
-  "timeline.clearFilters": "Clear filters",
-  "timeline.showing": "Showing {shown} of {total} events",
-  "timeline.today": "Today",
-  "timeline.yesterday": "Yesterday",
-  "timeline.eventOne": "event",
-  "timeline.eventMany": "events",
-  "timeline.action.created": "created this",
-  "timeline.action.deleted": "deleted this",
-  "timeline.action.editedThis": "edited this",
-  "timeline.action.editedOne": "edited {count} field",
-  "timeline.action.editedMany": "edited {count} fields",
-  "timeline.action.bulkOne": "bulk-edited {count} field",
-  "timeline.action.bulkMany": "bulk-edited {count} fields",
-  "timeline.bulkBadge": "Bulk edit",
-  "timeline.actionLabel.created": "Created",
-  "timeline.actionLabel.edited": "Edited",
-  "timeline.actionLabel.deleted": "Deleted",
-  "timeline.notSet": "Not set",
-  "timeline.entity.lead": "lead",
-  "timeline.entity.account": "account",
-  "timeline.entity.contact": "contact",
-  "timeline.entity.deal": "deal",
-  "timeline.entity.campaign": "campaign",
-  "timeline.entity.record": "record",
-  "timeline.entity.task": "task",
-  "timeline.entity.meeting": "meeting",
-  "timeline.entity.call": "call",
-  "common.cancel": "Cancel",
-  "common.save": "Save",
-  "common.delete": "Delete",
-  "common.loading": "Loading…",
-  "common.noPermission": "You do not have permission to view this section.",
-  "common.system": "System",
-};
-
-const VI: TranslationDictionary = {
-  "nav.overview": "Trang chủ",
-  "nav.analytics": "Phân tích",
-  "nav.leads": "Khách hàng tiềm năng",
-  "nav.contacts": "Liên hệ",
-  "nav.accounts": "Tổ chức / Công ty",
-  "nav.deals": "Cơ hội",
-  "nav.tasks": "Công việc",
-  "nav.meetings": "Cuộc họp",
-  "nav.calls": "Cuộc gọi",
-  "nav.campaigns": "Chiến dịch",
-  "nav.documents": "Tài liệu",
-  "nav.organization": "Tổ chức",
-  "header.workspace": "Không gian",
-  "header.actingAs": "Đang thao tác với vai trò",
-  "header.newOrg": "Tổ chức mới",
-  "header.accountMenu": "Menu tài khoản",
-  "header.myAccount": "Tài khoản của tôi",
-  "header.signOut": "Đăng xuất",
-  "header.language": "Ngôn ngữ",
-  "header.languageUpdateFailed": "Không thể đổi ngôn ngữ.",
-  "header.loadingWorkspace": "Đang tải không gian làm việc",
-  "header.signedInAs": "Đăng nhập với",
-  "home.title": "Không gian làm việc Velora CRM",
-  "home.subtitle":
-    "Mở một phân hệ để làm việc với dữ liệu, hoặc xem cơ hội bán hàng và hoạt động đang mở.",
-  "home.modulesHeading": "Các phân hệ CRM",
-  "home.modulesSubheading":
-    "Mở phân hệ để lọc, sắp xếp, cập nhật, xuất dữ liệu hoặc in danh sách.",
-  "home.createLead": "Tạo khách hàng tiềm năng",
-  "home.orgHeading": "Tổ chức & Truy cập",
-  "home.orgSubheading":
-    "Quản lý lời mời, vai trò, ngôn ngữ và nhật ký hoạt động.",
-  "home.openOrg": "Mở Cài đặt Tổ chức",
-  "home.welcome": "Chào mừng, {name}",
-  "home.openAnalytics": "Mở Phân tích",
-  "home.kpi.pipeline": "Cơ hội đang mở của tôi",
-  "home.kpi.closedWon": "Doanh thu đã chốt",
-  "home.kpi.totalLeads": "Tổng khách hàng tiềm năng",
-  "home.kpi.openTasks": "Công việc & cuộc họp đang mở",
-  "home.kpi.activeDeals": "{count} cơ hội đang hoạt động",
-  "home.kpi.winRate": "Tỷ lệ thắng {count}%",
-  "home.kpi.hotLeads": "{count} khách hàng tiềm năng nóng",
-  "home.kpi.tasksMeetings": "{tasks} công việc · {meetings} cuộc họp",
-  "home.loading": "Đang tải…",
-  "home.noAccount": "Chưa gắn tổ chức",
-  "home.unassigned": "Chưa phân công",
-  "home.pipelineByStage": "Cơ hội theo giai đoạn",
-  "home.pipelineByStageSubtitle":
-    "Giá trị cơ hội theo từng giai đoạn bán hàng",
-  "home.dealInsights": "Phân tích cơ hội",
-  "home.topOpenDeals": "Cơ hội mở giá trị cao",
-  "home.topOpenDealsSubtitle": "Các cơ hội đang hoạt động có giá trị lớn nhất",
-  "home.allDeals": "Tất cả cơ hội",
-  "home.myOpenActivities": "Hoạt động đang mở của tôi",
-  "home.myOpenActivitiesSubtitle":
-    "Công việc, cuộc họp và cuộc gọi sắp tới",
-  "home.stats": "Thống kê",
-  "home.analyticsDashboards": "Bảng điều khiển phân tích",
-  "home.dashboard.orgOverview": "Tổng quan tổ chức",
-  "home.dashboard.leadAnalytics": "Phân tích khách hàng tiềm năng",
-  "home.dashboard.dealInsights": "Phân tích cơ hội",
-  "home.dashboard.activityStats": "Thống kê hoạt động",
-  "home.dashboard.marketingMetrics": "Chỉ số tiếp thị",
-  "home.moduleDesc.analytics":
-    "Bảng điều khiển, KPI, chỉ tiêu, phễu, nhóm và ma trận.",
-  "home.moduleDesc.leads":
-    "Thu thập, đánh giá và chuyển đổi khách hàng tiềm năng.",
-  "home.moduleDesc.contacts":
-    "Thông tin liên hệ, tùy chọn liên lạc và liên kết tổ chức.",
-  "home.moduleDesc.accounts":
-    "Hồ sơ đầy đủ của khách hàng và đối tác.",
-  "home.moduleDesc.deals":
-    "Giai đoạn, giá trị, ngày chốt và dự báo bán hàng.",
-  "home.moduleDesc.tasks":
-    "Công việc theo dõi gắn với tổ chức, liên hệ và cơ hội.",
-  "home.moduleDesc.meetings":
-    "Cuộc họp khách hàng với lịch trình và địa điểm.",
-  "home.moduleDesc.calls":
-    "Nhật ký cuộc gọi đến và đi kèm kết quả.",
-  "home.moduleDesc.campaigns":
-    "Chương trình tiếp thị, ngân sách và doanh thu dự kiến.",
-  "home.orgDesc.invitations":
-    "Gửi lời mời đơn lẻ hoặc hàng loạt với liên kết có thời hạn.",
-  "home.orgDesc.roles":
-    "Cấu hình vai trò tùy chỉnh và ma trận quyền theo phân hệ.",
-  "home.orgDesc.localization":
-    "Đặt ngôn ngữ tổ chức và cá nhân, múi giờ và tiền tệ.",
-  "home.orgDesc.audit":
-    "Xem sự kiện bảo mật, thay đổi vai trò và hoạt động nhóm.",
-  "org.title": "Cài đặt Tổ chức",
-  "org.subtitle":
-    "Thông tin không gian làm việc, quyền truy cập của nhóm, ngôn ngữ và nhật ký hoạt động.",
-  "org.tabs.general": "Chung",
-  "org.tabs.members": "Thành viên",
-  "org.tabs.invitations": "Lời mời",
-  "org.tabs.roles": "Vai trò & Quyền",
-  "org.tabs.localization": "Ngôn ngữ & Khu vực",
-  "org.tabs.audit": "Nhật ký",
-  "org.tabs.billing": "Thanh toán",
-  "org.stats.activeMembers": "Thành viên hoạt động",
-  "org.stats.pendingInvites": "Lời mời đang chờ",
-  "org.stats.customRoles": "Vai trò tùy chỉnh",
-  "org.stats.language": "Ngôn ngữ hiện tại",
-  "org.readonlyNotice":
-    "Bạn đang xem mục này ở chế độ chỉ đọc theo quyền của vai trò hiện tại.",
-  "org.general.title": "Hồ sơ Tổ chức",
-  "org.general.subtitle":
-    "Tên, website và thông tin liên hệ hiển thị trong không gian làm việc.",
-  "org.general.save": "Lưu hồ sơ",
-  "org.general.createOrg": "Tạo tổ chức mới",
-  "org.members.title": "Thành viên trong tổ chức",
-  "org.members.subtitle":
-    "Gán vai trò, cập nhật chức danh, tạm ngưng hoặc chuyển quyền sở hữu.",
-  "org.members.searchPlaceholder": "Tìm theo tên, email, chức danh hoặc phòng ban…",
-  "org.members.transferOwnership": "Chuyển quyền sở hữu",
-  "org.invites.title": "Lời mời tham gia",
-  "org.invites.subtitle":
-    "Gửi lời mời qua email, sao chép liên kết tham gia, gửi lại hoặc thu hồi lời mời đang chờ.",
-  "org.invites.sendInvite": "Mời thành viên",
-  "org.invites.bulkInvite": "Mời hàng loạt",
-  "org.invites.copyLink": "Sao chép link",
-  "org.invites.copied": "Đã sao chép",
-  "org.invites.resend": "Gửi lại",
-  "org.invites.revoke": "Thu hồi",
-  "org.roles.title": "Vai trò & Quyền",
-  "org.roles.subtitle":
-    "Xem vai trò mặc định hoặc tạo vai trò tùy chỉnh với quyền cụ thể trên từng phân hệ CRM.",
-  "org.roles.createRole": "Tạo vai trò mới",
-  "org.roles.savePermissions": "Lưu phân quyền",
-  "org.roles.systemBadge": "Hệ thống",
-  "org.roles.customBadge": "Tùy chỉnh",
-  "org.localization.personalTitle": "Tùy chọn Ngôn ngữ Cá nhân",
-  "org.localization.personalSubtitle":
-    "Thay đổi ngôn ngữ giao diện riêng cho tài khoản của bạn mà không ảnh hưởng mặc định của tổ chức.",
-  "org.localization.followOrg": "Theo mặc định của tổ chức",
-  "org.localization.orgTitle": "Ngôn ngữ & Khu vực Mặc định của Tổ chức",
-  "org.localization.orgSubtitle":
-    "Áp dụng ngôn ngữ, múi giờ, tiền tệ, định dạng ngày giờ và năm tài chính cho toàn không gian.",
-  "org.localization.previewTitle": "Xem trước Định dạng",
-  "org.localization.save": "Lưu cài đặt ngôn ngữ",
-  "org.audit.title": "Nhật ký Bảo mật & Kiểm toán",
-  "org.audit.subtitle":
-    "Lịch sử thay đổi vai trò, lời mời tham gia, trạng thái thành viên và cấu hình tổ chức.",
-  "org.audit.empty": "Chưa có sự kiện nào được ghi nhận.",
-  "invite.subtitle": "Xác nhận thông tin của bạn để tham gia không gian làm việc.",
-  "invite.acceptCta": "Chấp nhận lời mời & Tham gia",
-  "invite.joining": "Đang tham gia…",
-  "invite.expiredTitle": "Lời mời đã hết hạn",
-  "invite.revokedTitle": "Lời mời đã bị thu hồi",
-  "invite.acceptedTitle": "Lời mời đã được chấp nhận",
-  "invite.backToWorkspace": "Đi tới không gian làm việc",
-  "auth.title": "Đăng nhập",
-  "auth.subtitle": "Sử dụng email công việc và mật khẩu.",
-  "auth.email": "Địa chỉ email",
-  "auth.emailPlaceholder": "ban@congty.com",
-  "auth.password": "Mật khẩu",
-  "auth.passwordPlaceholder": "Nhập mật khẩu của bạn",
-  "auth.showPassword": "Hiện mật khẩu",
-  "auth.hidePassword": "Ẩn mật khẩu",
-  "auth.signIn": "Đăng nhập",
-  "auth.signingIn": "Đang đăng nhập…",
-  "auth.invalidCredentials": "Email hoặc mật khẩu không đúng.",
-  "auth.signInFailed": "Không thể đăng nhập. Vui lòng thử lại.",
-  "auth.sessionEnded":
-    "Tài khoản này đã đăng nhập trên thiết bị khác nên phiên hiện tại đã kết thúc. Hãy đăng nhập lại để tiếp tục tại đây.",
-  "auth.invitationReady":
-    "Lời mời đã được chấp nhận. Hãy đăng nhập bằng mật khẩu bạn vừa tạo.",
-  "auth.oneDeviceBody":
-    "Đăng nhập tại đây sẽ kết thúc phiên trên mọi thiết bị khác.",
-  "auth.demoTitle": "Tài khoản dùng thử",
-  "auth.fillDemo": "Điền tài khoản mẫu",
-  "auth.needAccess":
-    "Cần tài khoản? Hãy yêu cầu chủ sở hữu tổ chức gửi lời mời.",
-  "auth.redirecting": "Đang đưa bạn vào không gian làm việc…",
-  "auth.welcomeBack": "Chào mừng trở lại",
-  "auth.replacedSession":
-    "Đã đăng nhập. Phiên trước đó trên thiết bị khác đã kết thúc.",
-  "auth.orContinueWith": "Hoặc tiếp tục với",
-  "auth.signInWithGoogle": "Đăng nhập bằng Google",
-  "auth.signInWithMicrosoft": "Đăng nhập bằng Microsoft",
-  "auth.redirectingProvider": "Đang chuyển hướng…",
-  "auth.oauth.notConfigured":
-    "Phương thức đăng nhập này hiện không khả dụng.",
-  "auth.oauth.denied": "Đã hủy đăng nhập.",
-  "auth.oauth.expired": "Lần đăng nhập đó đã hết hạn. Vui lòng thử lại.",
-  "auth.oauth.emailUnverified":
-    "Nhà cung cấp không trả về địa chỉ email đã xác minh.",
-  "auth.oauth.noAccount":
-    "Không có tài khoản Velora nào cho email đó. Hãy yêu cầu chủ sở hữu tổ chức gửi lời mời.",
-  "auth.oauth.noWorkspace":
-    "Tài khoản này không phải thành viên hoạt động của không gian làm việc nào.",
-  "auth.oauth.failed":
-    "Không thể hoàn tất đăng nhập. Vui lòng thử lại.",
-  "account.title": "Tài khoản của tôi",
-  "account.back": "Quay lại không gian làm việc",
-  "account.loading": "Đang tải tài khoản của bạn…",
-  "account.loadFailed": "Không thể tải tài khoản của bạn.",
-  "account.profile.title": "Hồ sơ",
-  "account.profile.subtitle":
-    "Thông tin đồng nghiệp nhìn thấy trên hồ sơ và hoạt động.",
-  "account.profile.fullName": "Họ và tên",
-  "account.profile.email": "Email",
-  "account.profile.emailHint":
-    "Liên hệ chủ sở hữu tổ chức để thay đổi email đăng nhập.",
-  "account.profile.jobTitle": "Chức danh",
-  "account.profile.jobTitlePlaceholder": "Ví dụ: Chuyên viên khách hàng",
-  "account.profile.department": "Phòng ban",
-  "account.profile.departmentPlaceholder": "Ví dụ: Kinh doanh",
-  "account.profile.language": "Ngôn ngữ ưa thích",
-  "account.profile.save": "Lưu hồ sơ",
-  "account.profile.saving": "Đang lưu…",
-  "account.profile.updated": "Đã cập nhật hồ sơ",
-  "account.profile.failed": "Không thể cập nhật hồ sơ của bạn.",
-  "account.password.title": "Mật khẩu",
-  "account.password.subtitle":
-    "Sử dụng ít nhất 8 ký tự, bao gồm chữ cái và số.",
-  "account.password.current": "Mật khẩu hiện tại",
-  "account.password.new": "Mật khẩu mới",
-  "account.password.confirm": "Xác nhận mật khẩu mới",
-  "account.password.update": "Cập nhật mật khẩu",
-  "account.password.updating": "Đang cập nhật…",
-  "account.password.updated": "Đã đổi mật khẩu",
-  "account.password.failed": "Không thể đổi mật khẩu của bạn.",
-  "account.password.tooShort": "Mật khẩu mới phải có ít nhất 8 ký tự.",
-  "account.password.mismatch": "Mật khẩu mới không khớp.",
-  "account.password.note":
-    "Đổi mật khẩu sẽ kết thúc mọi phiên hoạt động khác của tài khoản này.",
-  "account.session.title": "Phiên hoạt động",
-  "account.session.subtitle":
-    "Tài khoản này chỉ có thể online trên một thiết bị tại một thời điểm.",
-  "account.session.device": "Thiết bị",
-  "account.session.ip": "Địa chỉ IP",
-  "account.session.signedIn": "Đăng nhập lúc",
-  "account.session.lastActive": "Hoạt động gần nhất",
-  "account.session.none": "Không tìm thấy phiên hoạt động.",
-  "account.session.policy":
-    "Vì lý do bảo mật, đăng nhập trên thiết bị khác sẽ kết thúc phiên này ngay lập tức. Không thiết bị thứ hai nào có thể online cùng lúc.",
-  "account.session.signOut": "Đăng xuất khỏi thiết bị này",
-  "account.workspaces.title": "Không gian làm việc",
-  "account.workspaces.subtitle":
-    "Các không gian làm việc tài khoản của bạn có thể truy cập.",
-  "account.workspaces.current": "Hiện tại",
-  "account.workspaces.switch": "Chuyển",
-  "avatar.label": "Ảnh hồ sơ",
-  "avatar.upload": "Tải ảnh lên",
-  "avatar.change": "Đổi ảnh",
-  "avatar.processing": "Đang xử lý…",
-  "avatar.remove": "Xóa",
-  "avatar.hint":
-    "Ảnh vuông PNG, JPEG, WebP hoặc GIF tối đa 8 MB. Ảnh sẽ được tự động thu nhỏ.",
-  "avatar.ariaUpload": "Tải ảnh hồ sơ lên",
-  "avatar.errorType": "Chọn ảnh PNG, JPEG, WebP hoặc GIF.",
-  "avatar.errorSize": "Chọn ảnh nhỏ hơn 8 MB.",
-  "avatar.errorProcess": "Không thể xử lý ảnh này.",
-  "timeline.title": "Lịch sử thay đổi",
-  "timeline.subtitle":
-    "Nhật ký vĩnh viễn của mọi thay đổi trên {entity}, bao gồm người thực hiện và nội dung thay đổi.",
-  "timeline.search": "Tìm người hoặc trường",
-  "timeline.searchAria": "Tìm lịch sử thay đổi",
-  "timeline.filterAria": "Lọc lịch sử theo loại sự kiện",
-  "timeline.filter.all": "Tất cả sự kiện",
-  "timeline.filter.edits": "Chỉnh sửa",
-  "timeline.filter.created": "Đã tạo",
-  "timeline.filter.deleted": "Đã xóa",
-  "timeline.events": "Sự kiện",
-  "timeline.contributors": "Người tham gia",
-  "timeline.lastChange": "Thay đổi gần nhất",
-  "timeline.noChangesYet": "Chưa có thay đổi",
-  "timeline.loading": "Đang tải lịch sử thay đổi",
-  "timeline.failed": "Không thể tải lịch sử thay đổi",
-  "timeline.tryAgain": "Thử lại",
-  "timeline.emptyTitle": "Chưa ghi nhận thay đổi nào",
-  "timeline.emptyBody":
-    "Các thay đổi trên {entity} sẽ xuất hiện tại đây, kèm người thực hiện và các trường đã thay đổi.",
-  "timeline.noMatchTitle": "Không có sự kiện phù hợp với bộ lọc",
-  "timeline.noMatchBody":
-    "Hãy thử từ khóa khác hoặc đặt lại loại sự kiện.",
-  "timeline.clearFilters": "Xóa bộ lọc",
-  "timeline.showing": "Đang hiển thị {shown} trên {total} sự kiện",
-  "timeline.today": "Hôm nay",
-  "timeline.yesterday": "Hôm qua",
-  "timeline.eventOne": "sự kiện",
-  "timeline.eventMany": "sự kiện",
-  "timeline.action.created": "đã tạo",
-  "timeline.action.deleted": "đã xóa",
-  "timeline.action.editedThis": "đã chỉnh sửa",
-  "timeline.action.editedOne": "đã chỉnh sửa {count} trường",
-  "timeline.action.editedMany": "đã chỉnh sửa {count} trường",
-  "timeline.action.bulkOne": "đã chỉnh sửa hàng loạt {count} trường",
-  "timeline.action.bulkMany": "đã chỉnh sửa hàng loạt {count} trường",
-  "timeline.bulkBadge": "Chỉnh sửa hàng loạt",
-  "timeline.actionLabel.created": "Đã tạo",
-  "timeline.actionLabel.edited": "Đã chỉnh sửa",
-  "timeline.actionLabel.deleted": "Đã xóa",
-  "timeline.notSet": "Chưa đặt",
-  "timeline.entity.lead": "khách hàng tiềm năng này",
-  "timeline.entity.account": "tổ chức/công ty này",
-  "timeline.entity.contact": "liên hệ này",
-  "timeline.entity.deal": "cơ hội này",
-  "timeline.entity.campaign": "chiến dịch này",
-  "timeline.entity.record": "bản ghi này",
-  "timeline.entity.task": "công việc này",
-  "timeline.entity.meeting": "cuộc họp này",
-  "timeline.entity.call": "cuộc gọi này",
-  "common.cancel": "Hủy",
-  "common.save": "Lưu",
-  "common.delete": "Xóa",
-  "common.loading": "Đang tải…",
-  "common.noPermission": "Bạn không có quyền xem mục này.",
-  "common.system": "Hệ thống",
-};
 
 export const MESSAGES: Record<LocaleCode, TranslationDictionary> = {
   en: EN,

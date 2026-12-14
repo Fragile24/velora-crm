@@ -22,10 +22,18 @@ import {
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { CheckIcon, ChevronDownIcon, ShieldPlusIcon, XIcon } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { createOrganizationRole } from "../organization.api";
 import type { OrganizationRole } from "../organization.types";
+
+const SYSTEM_ROLE_VI: Record<string, string> = {
+  owner: "Chủ sở hữu",
+  admin: "Quản trị viên",
+  member: "Thành viên",
+  viewer: "Người xem",
+};
 
 interface CreateRoleDialogProps {
   open: boolean;
@@ -41,21 +49,45 @@ export function CreateRoleDialog({
   onCreated,
 }: CreateRoleDialogProps) {
   const { tenantSlug, currentActor } = useTenant();
+  const { tr, locale } = useI18n();
   const isOwner = currentActor?.baseRole === "OWNER";
 
-  const baseRoleOptions = [
-    ...(isOwner ? [{ value: "ADMIN", label: "Admin Tier" }] : []),
-    { value: "MEMBER", label: "Member Tier" },
-    { value: "VIEWER", label: "Viewer Tier" },
-  ];
+  const baseRoleOptions = useMemo(
+    () => [
+      ...(isOwner
+        ? [{ value: "ADMIN", label: tr("Admin Tier", "Cấp Quản trị viên") }]
+        : []),
+      { value: "MEMBER", label: tr("Member Tier", "Cấp Thành viên") },
+      { value: "VIEWER", label: tr("Viewer Tier", "Cấp Người xem") },
+    ],
+    [isOwner, tr],
+  );
 
-  const templateOptions = [
-    { value: "__blank__", label: "Start empty (select permissions manually)" },
-    ...existingRoles.map((r) => ({
-      value: r.id,
-      label: `Clone permissions from ${r.name}`,
-    })),
-  ];
+  const templateOptions = useMemo(
+    () => [
+      {
+        value: "__blank__",
+        label: tr(
+          "Start empty (select permissions manually)",
+          "Bắt đầu trống (chọn quyền thủ công)",
+        ),
+      },
+      ...existingRoles.map((r) => {
+        const displayName =
+          r.isSystem && locale === "vi"
+            ? (SYSTEM_ROLE_VI[r.slug] ?? r.name)
+            : r.name;
+        return {
+          value: r.id,
+          label: tr(
+            `Clone permissions from ${displayName}`,
+            `Sao chép quyền từ ${displayName}`,
+          ),
+        };
+      }),
+    ],
+    [existingRoles, locale, tr],
+  );
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -80,13 +112,22 @@ export function CreateRoleDialog({
         baseRole,
         permissions: template ? template.permissions : [],
       });
-      toast.success(`Created custom role "${created.name}"`);
+      toast.success(
+        tr(
+          `Created custom role "${created.name}"`,
+          `Đã tạo vai trò tùy chỉnh "${created.name}"`,
+        ),
+      );
       setName("");
       setDescription("");
       onOpenChange(false);
       onCreated(created);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create role");
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr("Failed to create role", "Không thể tạo vai trò"),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -99,14 +140,20 @@ export function CreateRoleDialog({
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
             <DialogTitle className="text-base font-semibold text-slate-900">
-              Create Custom Role
+              {tr("Create Custom Role", "Tạo vai trò tùy chỉnh")}
             </DialogTitle>
             <DialogDescription className="text-sm text-slate-600">
-              Define a custom role and choose its module permissions.
+              {tr(
+                "Define a custom role and choose its module permissions.",
+                "Tạo vai trò tùy chỉnh và chọn quyền cho từng phân hệ.",
+              )}
             </DialogDescription>
           </div>
           <DialogClose
-            aria-label="Close create role dialog"
+            aria-label={tr(
+              "Close create role dialog",
+              "Đóng hộp thoại tạo vai trò",
+            )}
             className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100"
           >
             <XIcon className="h-4 w-4" aria-hidden="true" />
@@ -116,13 +163,16 @@ export function CreateRoleDialog({
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Role Name *
+              {tr("Role Name *", "Tên vai trò *")}
             </FieldLabel>
             <Input
               name="roleName"
               value={name}
               onValueChange={setName}
-              placeholder="e.g. Regional Sales Lead, Marketing Analyst"
+              placeholder={tr(
+                "e.g. Regional Sales Lead, Marketing Analyst",
+                "Ví dụ: Trưởng nhóm kinh doanh khu vực, Chuyên viên tiếp thị",
+              )}
               required
               className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
             />
@@ -130,21 +180,24 @@ export function CreateRoleDialog({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Description
+              {tr("Description", "Mô tả")}
             </FieldLabel>
             <Textarea
               name="roleDescription"
               value={description}
               onValueChange={setDescription}
               rows={2}
-              placeholder="Briefly describe what members with this role can manage…"
+              placeholder={tr(
+                "Briefly describe what members with this role can manage…",
+                "Mô tả ngắn gọn phạm vi quản lý của vai trò này…",
+              )}
               className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
             />
           </Field>
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Base Security Tier
+              {tr("Base Security Tier", "Cấp bảo mật cơ sở")}
             </FieldLabel>
             <Select
               items={baseRoleOptions}
@@ -178,7 +231,7 @@ export function CreateRoleDialog({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Starting Permissions
+              {tr("Starting Permissions", "Quyền khởi tạo")}
             </FieldLabel>
             <Select
               items={templateOptions}
@@ -216,7 +269,7 @@ export function CreateRoleDialog({
 
           <div className="flex justify-end gap-2 pt-2">
             <DialogClose className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-              Cancel
+              {tr("Cancel", "Hủy")}
             </DialogClose>
             <Button
               type="submit"
@@ -224,7 +277,9 @@ export function CreateRoleDialog({
               className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60"
             >
               <ShieldPlusIcon className="h-4 w-4" aria-hidden="true" />
-              {submitting ? "Creating…" : "Create Role"}
+              {submitting
+                ? tr("Creating…", "Đang tạo…")
+                : tr("Create Role", "Tạo vai trò")}
             </Button>
           </div>
         </form>

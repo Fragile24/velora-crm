@@ -1,7 +1,43 @@
 export type BillingProviderId = "STRIPE" | "MOMO" | "BANK";
 export type BillingInterval = "MONTHLY" | "YEARLY";
 export type BillingPriceCurrency = "USD" | "VND";
-export type BillingPlanId = "PRO" | "ENTERPRISE" | "FREE";
+export type BillingPlanId = "FREE" | "PRO" | "ENTERPRISE";
+
+export type PlanFeature =
+  | "campaigns"
+  | "bulkActions"
+  | "massEmail"
+  | "dataExport"
+  | "customDashboards"
+  | "dashboardRoleVisibility"
+  | "customRoles"
+  | "auditLogs";
+
+export interface PlanLimits {
+  maxMembers: number | null;
+  maxRecords: number | null;
+  maxStorageBytes: number | null;
+  maxCustomDashboards: number | null;
+}
+
+export type PlanFeatureMap = Record<PlanFeature, boolean>;
+
+export interface WorkspaceUsage {
+  members: number;
+  activeMembers: number;
+  pendingInvitations: number;
+  records: number;
+  storageBytes: number;
+  customDashboards: number;
+}
+
+export interface WorkspaceEntitlements {
+  plan: BillingPlanId;
+  planName: string;
+  limits: PlanLimits;
+  entitlements: PlanFeatureMap;
+  usage: WorkspaceUsage;
+}
 
 export type BillingPaymentStatus =
   | "PENDING"
@@ -17,11 +53,11 @@ export interface BillingPlan {
   id: BillingPlanId;
   name: string;
   summary: string;
+  recommended: boolean;
   features: string[];
-  prices: Record<
-    BillingPriceCurrency,
-    Record<BillingInterval, number>
-  >;
+  limits: PlanLimits;
+  entitlements: PlanFeatureMap;
+  prices: Record<BillingPriceCurrency, Record<BillingInterval, number>>;
 }
 
 export interface BillingPayment {
@@ -66,10 +102,13 @@ export interface BillingProviders {
 
 export interface BillingOverview {
   plan: BillingPlanId;
+  planName: string;
   subscription: BillingSubscription | null;
+  usage: WorkspaceUsage;
   plans: BillingPlan[];
   providers: BillingProviders;
   payments: BillingPayment[];
+  canReviewBankTransfers: boolean;
 }
 
 export interface BankTransferInfo {

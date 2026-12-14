@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@ui-sdk/react/select";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import type { RefObject } from "react";
+import { useMemo, type RefObject } from "react";
 import {
   CRM_FORM_ERROR_CLASS,
   CRM_FORM_GRID_CLASS,
@@ -34,10 +34,11 @@ import {
   CRM_FORM_SELECT_ITEM_CLASS,
   CRM_FORM_SELECT_TRIGGER_CLASS,
 } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TenantMember } from "@/lib/tenant-context";
 import {
-  CURRENCY_OPTIONS,
-  DEAL_STAGE_OPTIONS,
+  getCurrencyOptions,
+  getDealStageOptions,
 } from "../deals.constants";
 import type {
   AccountOption,
@@ -66,8 +67,12 @@ export function DealInfoSection({
   onChange,
   titleRef,
 }: DealInfoSectionProps) {
+  const { tr, locale } = useI18n();
+  const stageOptions = useMemo(() => getDealStageOptions(locale), [locale]);
+  const currencyOptions = useMemo(() => getCurrencyOptions(locale), [locale]);
+
   const ownerOptions = [
-    { value: "__none__", label: "Unassigned" },
+    { value: "__none__", label: tr("Unassigned", "Chưa phân công") },
     ...members.map((member) => ({
       value: member.userId,
       label: member.name,
@@ -75,7 +80,7 @@ export function DealInfoSection({
   ];
 
   const accountSelectOptions = [
-    { value: "__none__", label: "— None —" },
+    { value: "__none__", label: tr("— None —", "— Không có —") },
     ...accountOptions.map((account) => ({
       value: account.id,
       label: account.name,
@@ -83,7 +88,7 @@ export function DealInfoSection({
   ];
 
   const contactSelectOptions = [
-    { value: "__none__", label: "— None —" },
+    { value: "__none__", label: tr("— None —", "— Không có —") },
     ...contactOptions.map((contact) => ({
       value: contact.id,
       label: contact.fullName,
@@ -102,13 +107,13 @@ export function DealInfoSection({
   return (
     <FieldSet className={CRM_FORM_SECTION_CLASS}>
       <FieldLegend className={CRM_FORM_LEGEND_CLASS}>
-        Deal Information
+        {tr("Deal Information", "Thông tin cơ hội")}
       </FieldLegend>
 
       <div className={CRM_FORM_GRID_CLASS}>
         <Field name="title">
           <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-            Deal Title{" "}
+            {tr("Deal Title", "Tên cơ hội")}{" "}
             <span className="text-red-600" aria-hidden="true">
               *
             </span>
@@ -118,16 +123,21 @@ export function DealInfoSection({
             required
             value={values.title}
             onValueChange={(value) => onChange("title", value)}
-            placeholder="Northstar multi-site rollout"
+            placeholder={tr(
+              "Northstar multi-site rollout",
+              "Triển khai hệ thống cho Northstar",
+            )}
             className={CRM_FORM_INPUT_CLASS}
           />
           <FieldError match="valueMissing" className={CRM_FORM_ERROR_CLASS}>
-            Deal Title is required.
+            {tr("Deal Title is required.", "Vui lòng nhập tên cơ hội.")}
           </FieldError>
         </Field>
 
         <Field name="ownerId">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Deal Owner</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Deal Owner", "Người phụ trách")}
+          </FieldLabel>
           <Select
             items={ownerOptions}
             value={values.ownerId || "__none__"}
@@ -163,9 +173,11 @@ export function DealInfoSection({
         </Field>
 
         <Field name="stage">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Stage</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Stage", "Giai đoạn")}
+          </FieldLabel>
           <Select
-            items={DEAL_STAGE_OPTIONS}
+            items={stageOptions}
             value={values.stage}
             onValueChange={(next) => {
               if (typeof next === "string" && next) {
@@ -181,7 +193,7 @@ export function DealInfoSection({
               />
             </SelectTrigger>
             <SelectContent className={CRM_FORM_SELECT_CONTENT_CLASS}>
-              {DEAL_STAGE_OPTIONS.map((option) => (
+              {stageOptions.map((option) => (
                 <SelectItem
                   key={option.value}
                   value={option.value}
@@ -201,7 +213,9 @@ export function DealInfoSection({
         </Field>
 
         <Field name="accountId">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Account</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Account", "Công ty")}
+          </FieldLabel>
           <Select
             items={accountSelectOptions}
             value={values.accountId || "__none__"}
@@ -237,7 +251,9 @@ export function DealInfoSection({
         </Field>
 
         <Field name="contactId">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Contact</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Contact", "Liên hệ")}
+          </FieldLabel>
           <Select
             items={contactSelectOptions}
             value={values.contactId || "__none__"}
@@ -271,7 +287,9 @@ export function DealInfoSection({
         </Field>
 
         <Field name="value">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Deal Value</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Deal Value", "Giá trị cơ hội")}
+          </FieldLabel>
           <NumberInput
             value={values.value}
             onValueChange={(next) => onChange("value", next)}
@@ -281,7 +299,7 @@ export function DealInfoSection({
           >
             <NumberInputGroup className="w-full">
               <NumberInputControl
-                placeholder="$0.00"
+                placeholder={values.currency === "VND" ? "0 ₫" : "$0.00"}
                 className={CRM_FORM_INPUT_CLASS}
               />
             </NumberInputGroup>
@@ -289,9 +307,11 @@ export function DealInfoSection({
         </Field>
 
         <Field name="currency">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Currency</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Currency", "Tiền tệ")}
+          </FieldLabel>
           <Select
-            items={CURRENCY_OPTIONS}
+            items={currencyOptions}
             value={values.currency}
             onValueChange={(next) => {
               if (typeof next === "string" && next) {
@@ -307,7 +327,7 @@ export function DealInfoSection({
               />
             </SelectTrigger>
             <SelectContent className={CRM_FORM_SELECT_CONTENT_CLASS}>
-              {CURRENCY_OPTIONS.map((option) => (
+              {currencyOptions.map((option) => (
                 <SelectItem
                   key={option.value}
                   value={option.value}
@@ -328,7 +348,7 @@ export function DealInfoSection({
 
         <Field name="expectedCloseAt">
           <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-            Expected Close Date
+            {tr("Expected Close Date", "Ngày chốt dự kiến")}
           </FieldLabel>
           <Input
             type="date"

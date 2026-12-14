@@ -2,6 +2,7 @@
 
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 
 let lastAnnouncement = "";
 
@@ -35,6 +36,7 @@ export function CopyLinkButton({
   copiedLabel,
   ariaLabel,
 }: CopyLinkButtonProps) {
+  const { tr } = useI18n();
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
   const [announcement, setAnnouncement] = useState("");
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -56,7 +58,7 @@ export function CopyLinkButton({
       ok = legacyCopyText(text);
     }
 
-    let message = ok ? copiedLabel : "Copy failed";
+    let message = ok ? copiedLabel : tr("Copy failed", "Sao chép thất bại");
     if (message === lastAnnouncement) {
       message += "\u00A0";
     }

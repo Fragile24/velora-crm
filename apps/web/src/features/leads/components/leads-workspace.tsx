@@ -21,13 +21,21 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BulkActionBar } from "@/components/crm/bulk-action-bar";
+import {
+  BulkActionBar,
+  BulkActionButton,
+  BulkActionGroup,
+  BulkActionLink,
+  BulkActionSeparator,
+} from "@/components/crm/bulk-action-bar";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import type { SortOrder } from "@/components/crm/data-table";
 import { PaginationBar } from "@/components/crm/pagination-bar";
-import { invalidateApiCache } from "@/lib/api-client";
+import { invalidateApiCache, peekApiCache } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   buildLeadSearchParams,
@@ -42,15 +50,27 @@ import type {
   LeadFilters,
   LeadQueryState,
   LeadRecord,
+  PaginatedLeadsResponse,
 } from "../leads.types";
-import { ExportLeadsDialog } from "./export-leads-dialog";
 import { LeadsFilterPanel } from "./leads-filter-panel";
 import { LeadsTable } from "./leads-table";
-import { MassEmailDialog } from "./mass-email-dialog";
-import { MassUpdateDialog } from "./mass-update-dialog";
+
+const ExportLeadsDialog = dynamic(
+  () => import("./export-leads-dialog").then((m) => m.ExportLeadsDialog),
+  { ssr: false },
+);
+const MassEmailDialog = dynamic(
+  () => import("./mass-email-dialog").then((m) => m.MassEmailDialog),
+  { ssr: false },
+);
+const MassUpdateDialog = dynamic(
+  () => import("./mass-update-dialog").then((m) => m.MassUpdateDialog),
+  { ssr: false },
+);
 
 export function LeadsWorkspace() {
   const { tenantSlug, members } = useTenant();
+  const { t, tr } = useI18n();
   const [showFilters, setShowFilters] = useState(true);
   const [filters, setFilters] = useState<LeadFilters>(EMPTY_LEAD_FILTERS);
   const [page, setPage] = useState(1);
@@ -58,9 +78,26 @@ export function LeadsWorkspace() {
   const [sortBy, setSortBy] = useState("createdAt");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
 
-  const [leads, setLeads] = useState<LeadRecord[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const initialCached = useMemo(
+    () =>
+      peekApiCache<PaginatedLeadsResponse>(
+        `/api/leads?${buildLeadSearchParams({
+          filters: EMPTY_LEAD_FILTERS,
+          page: 1,
+          pageSize: 25,
+          sortBy: "createdAt",
+          sortOrder: "desc",
+        }).toString()}`,
+        tenantSlug,
+      ),
+    [tenantSlug],
+  );
+
+  const [leads, setLeads] = useState<LeadRecord[]>(
+    () => initialCached?.items ?? [],
+  );
+  const [total, setTotal] = useState(() => initialCached?.meta.total ?? 0);
+  const [loading, setLoading] = useState(() => !initialCached);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -79,7 +116,7 @@ export function LeadsWorkspace() {
   );
 
   const triggerRefresh = useCallback(() => {
-    invalidateApiCache();
+    invalidateApiCache(["/api/leads"]);
     setRefreshTick((tick) => tick + 1);
   }, []);
 
@@ -87,10 +124,10 @@ export function LeadsWorkspace() {
 
   useEffect(() => {
     const controller = new AbortController();
-    // Debounce typing only; pagination, sorting, and filter clicks fetch now.
     const searchChanged = lastSearchRef.current !== filters.search;
     lastSearchRef.current = filters.search;
-    const timer = window.setTimeout(() => {
+
+    const run = () => {
       listLeads(queryState, tenantSlug, controller.signal)
         .then((response) => {
           setLeads(response.items);
@@ -101,12 +138,18 @@ export function LeadsWorkspace() {
         .catch((err) => {
           if (controller.signal.aborted) return;
           setFetchError(
-            err instanceof Error ? err.message : "Failed to load leads",
+            err instanceof Error ? err.message : "__load_error__",
           );
           setLoading(false);
         });
-    }, searchChanged ? 140 : 0);
+    };
 
+    if (!searchChanged) {
+      run();
+      return () => controller.abort();
+    }
+
+    const timer = window.setTimeout(run, 140);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -192,7 +235,9 @@ export function LeadsWorkspace() {
   const handleSingleDelete = async () => {
     if (!deleteTarget) return;
     await deleteLead(deleteTarget.id, tenantSlug);
-    toast.success(`Deleted ${deleteTarget.fullName}`);
+    toast.success(
+      tr(`Deleted ${deleteTarget.fullName}`, `Đã xóa ${deleteTarget.fullName}`),
+    );
     setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
     setDeleteTarget(null);
     triggerRefresh();
@@ -200,7 +245,12 @@ export function LeadsWorkspace() {
 
   const handleMassDelete = async () => {
     const result = await massDeleteLeads(bulkTarget, tenantSlug);
-    toast.success(`Deleted ${result.deletedCount} lead(s)`);
+    toast.success(
+      tr(
+        `Deleted ${result.deletedCount} lead(s)`,
+        `Đã xóa ${result.deletedCount} khách hàng tiềm năng`,
+      ),
+    );
     clearSelection();
     triggerRefresh();
   };
@@ -210,10 +260,13 @@ export function LeadsWorkspace() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-            Leads
+            {tr("Leads", "Khách hàng tiềm năng")}
           </h1>
           <p className="text-sm text-slate-500">
-            Capture, qualify, and convert prospective customers.
+            {tr(
+              "Capture, qualify, and convert prospective customers.",
+              "Thu thập, sàng lọc và chuyển đổi khách hàng tiềm năng.",
+            )}
           </p>
         </div>
 
@@ -223,7 +276,7 @@ export function LeadsWorkspace() {
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <FilterIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            <span>Filters</span>
+            <span>{tr("Filters", "Bộ lọc")}</span>
             {activeFilterCount > 0 ? (
               <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-xs font-semibold text-blue-700">
                 {activeFilterCount}
@@ -236,7 +289,7 @@ export function LeadsWorkspace() {
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <DownloadIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            <span>Export</span>
+            <span>{tr("Export", "Xuất dữ liệu")}</span>
           </Button>
 
           <Button
@@ -244,12 +297,12 @@ export function LeadsWorkspace() {
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <PrinterIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            <span>Print View</span>
+            <span>{tr("Print View", "Bản in")}</span>
           </Button>
 
           <Menu>
             <MenuTrigger className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
-              <span>Actions</span>
+              <span>{tr("Actions", "Thao tác")}</span>
               <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
             </MenuTrigger>
             <MenuContent
@@ -265,7 +318,7 @@ export function LeadsWorkspace() {
                 <MenuItemIcon>
                   <PencilLineIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Mass Update
+                {tr("Mass Update", "Cập nhật hàng loạt")}
               </MenuItem>
               <MenuItem
                 disabled={!hasSelection}
@@ -275,7 +328,7 @@ export function LeadsWorkspace() {
                 <MenuItemIcon>
                   <MailIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Mass Email
+                {tr("Mass Email", "Gửi email hàng loạt")}
               </MenuItem>
               <MenuItem
                 onSelect={() => setExportOpen(true)}
@@ -284,7 +337,7 @@ export function LeadsWorkspace() {
                 <MenuItemIcon>
                   <DownloadIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Export Leads
+                {tr("Export Leads", "Xuất khách hàng tiềm năng")}
               </MenuItem>
               <MenuItem
                 render={<Link href={printHref} />}
@@ -293,7 +346,7 @@ export function LeadsWorkspace() {
                 <MenuItemIcon>
                   <PrinterIcon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Print View
+                {tr("Print View", "Bản in")}
               </MenuItem>
               <MenuSeparator className="my-1 h-px bg-slate-100" />
               <MenuItem
@@ -305,7 +358,7 @@ export function LeadsWorkspace() {
                 <MenuItemIcon>
                   <Trash2Icon className="h-4 w-4" aria-hidden="true" />
                 </MenuItemIcon>
-                Mass Delete
+                {tr("Mass Delete", "Xóa hàng loạt")}
               </MenuItem>
             </MenuContent>
           </Menu>
@@ -315,7 +368,7 @@ export function LeadsWorkspace() {
               setLoading(true);
               triggerRefresh();
             }}
-            aria-label="Refresh leads"
+            aria-label={tr("Refresh leads", "Làm mới danh sách khách hàng tiềm năng")}
             className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
           >
             <RefreshCwIcon className="h-4 w-4" aria-hidden="true" />
@@ -326,7 +379,7 @@ export function LeadsWorkspace() {
             className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
           >
             <PlusIcon className="h-4 w-4" aria-hidden="true" />
-            <span>Create Lead</span>
+            <span>{tr("Create Lead", "Tạo khách hàng tiềm năng")}</span>
           </Button>
         </div>
       </div>
@@ -336,55 +389,11 @@ export function LeadsWorkspace() {
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
         >
-          {fetchError}
+          {fetchError === "__load_error__"
+            ? tr("Failed to load leads", "Không thể tải danh sách khách hàng tiềm năng")
+            : fetchError}
         </div>
       ) : null}
-
-      <BulkActionBar
-        selectedCount={selectedIds.length}
-        pageCount={leads.length}
-        totalMatching={total}
-        selectAllMatching={selectAllMatching}
-        onSelectAllMatching={setSelectAllMatching}
-        onClearSelection={clearSelection}
-        entityLabel="leads"
-      >
-        <Button
-          onClick={() => setMassUpdateOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <PencilLineIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Mass Update</span>
-        </Button>
-        <Button
-          onClick={() => setMassEmailOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <MailIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Mass Email</span>
-        </Button>
-        <Button
-          onClick={() => setExportOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <DownloadIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Export</span>
-        </Button>
-        <Button
-          render={<Link href={printHref} />}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 hover:bg-blue-100"
-        >
-          <PrinterIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Print</span>
-        </Button>
-        <Button
-          onClick={() => setMassDeleteOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-red-600 px-2.5 text-xs font-medium text-white hover:bg-red-700"
-        >
-          <Trash2Icon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Mass Delete</span>
-        </Button>
-      </BulkActionBar>
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         {showFilters ? (
@@ -407,6 +416,57 @@ export function LeadsWorkspace() {
             onRequestDelete={setDeleteTarget}
             loading={loading}
             onResetFilters={activeFilterCount > 0 ? handleResetFilters : undefined}
+            topBar={
+              <BulkActionBar
+                selectedCount={selectedIds.length}
+                pageCount={leads.length}
+                totalMatching={total}
+                selectAllMatching={selectAllMatching}
+                onSelectAllMatching={setSelectAllMatching}
+                onClearSelection={clearSelection}
+                entityLabel="leads"
+              >
+                <BulkActionGroup label={t("bulk.group.primary")}>
+                  <BulkActionButton
+                    onClick={() => setMassUpdateOpen(true)}
+                    icon={<PencilLineIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.update")}
+                  </BulkActionButton>
+                  <BulkActionButton
+                    onClick={() => setMassEmailOpen(true)}
+                    icon={<MailIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.email")}
+                  </BulkActionButton>
+                </BulkActionGroup>
+                <BulkActionSeparator />
+                <BulkActionGroup label={t("bulk.group.output")}>
+                  <BulkActionButton
+                    onClick={() => setExportOpen(true)}
+                    icon={<DownloadIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.export")}
+                  </BulkActionButton>
+                  <BulkActionLink
+                    href={printHref}
+                    icon={<PrinterIcon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.print")}
+                  </BulkActionLink>
+                </BulkActionGroup>
+                <BulkActionSeparator />
+                <BulkActionGroup label={t("bulk.group.danger")}>
+                  <BulkActionButton
+                    variant="danger"
+                    onClick={() => setMassDeleteOpen(true)}
+                    icon={<Trash2Icon className="h-3.5 w-3.5" />}
+                  >
+                    {t("bulk.action.delete")}
+                  </BulkActionButton>
+                </BulkActionGroup>
+              </BulkActionBar>
+            }
           />
 
           <PaginationBar
@@ -418,7 +478,7 @@ export function LeadsWorkspace() {
               setLoading(true);
             }}
             onPageSizeChange={handlePageSizeChange}
-            entityLabel="leads"
+            entityLabel={tr("leads", "khách hàng tiềm năng")}
           />
         </div>
       </div>
@@ -428,57 +488,79 @@ export function LeadsWorkspace() {
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-        title={deleteTarget ? `Delete ${deleteTarget.fullName}?` : "Delete lead?"}
-        description="This permanently removes the lead record from this workspace."
-        confirmLabel="Delete Lead"
+        title={
+          deleteTarget
+            ? tr(`Delete ${deleteTarget.fullName}?`, `Xóa ${deleteTarget.fullName}?`)
+            : tr("Delete lead?", "Xóa khách hàng tiềm năng?")
+        }
+        description={tr(
+          "This permanently removes the lead record from this workspace.",
+          "Thao tác này sẽ xóa vĩnh viễn khách hàng tiềm năng khỏi không gian làm việc.",
+        )}
+        confirmLabel={tr("Delete Lead", "Xóa khách hàng tiềm năng")}
         onConfirm={handleSingleDelete}
       />
 
       <ConfirmDeleteDialog
         open={massDeleteOpen}
         onOpenChange={setMassDeleteOpen}
-        title={`Delete ${selectedCount} selected lead(s)?`}
-        description="This permanently deletes all selected leads from this workspace. This action cannot be undone."
-        confirmLabel={`Delete ${selectedCount} Lead${selectedCount === 1 ? "" : "s"}`}
+        title={tr(
+          `Delete ${selectedCount} selected lead(s)?`,
+          `Xóa ${selectedCount} khách hàng tiềm năng đã chọn?`,
+        )}
+        description={tr(
+          "This permanently deletes all selected leads from this workspace. This action cannot be undone.",
+          "Thao tác này sẽ xóa vĩnh viễn tất cả khách hàng tiềm năng đã chọn khỏi không gian làm việc và không thể hoàn tác.",
+        )}
+        confirmLabel={tr(
+          `Delete ${selectedCount} Lead${selectedCount === 1 ? "" : "s"}`,
+          `Xóa ${selectedCount} khách hàng tiềm năng`,
+        )}
         onConfirm={handleMassDelete}
       />
 
-      <MassUpdateDialog
-        open={massUpdateOpen}
-        onOpenChange={setMassUpdateOpen}
-        target={bulkTarget}
-        targetCount={selectedCount}
-        tenantSlug={tenantSlug}
-        members={members}
-        onSuccess={() => {
-          clearSelection();
-          triggerRefresh();
-        }}
-      />
+      {massUpdateOpen ? (
+        <MassUpdateDialog
+          open={massUpdateOpen}
+          onOpenChange={setMassUpdateOpen}
+          target={bulkTarget}
+          targetCount={selectedCount}
+          tenantSlug={tenantSlug}
+          members={members}
+          onSuccess={() => {
+            clearSelection();
+            triggerRefresh();
+          }}
+        />
+      ) : null}
 
-      <MassEmailDialog
-        open={massEmailOpen}
-        onOpenChange={setMassEmailOpen}
-        target={bulkTarget}
-        targetCount={selectedCount}
-        sampleLeads={selectedVisibleLeads}
-        tenantSlug={tenantSlug}
-        onSuccess={() => {
-          clearSelection();
-        }}
-      />
+      {massEmailOpen ? (
+        <MassEmailDialog
+          open={massEmailOpen}
+          onOpenChange={setMassEmailOpen}
+          target={bulkTarget}
+          targetCount={selectedCount}
+          sampleLeads={selectedVisibleLeads}
+          tenantSlug={tenantSlug}
+          onSuccess={() => {
+            clearSelection();
+          }}
+        />
+      ) : null}
 
-      <ExportLeadsDialog
-        open={exportOpen}
-        onOpenChange={setExportOpen}
-        selectedIds={selectedIds}
-        selectAllMatching={selectAllMatching}
-        totalMatching={total}
-        filters={filters}
-        sortBy={sortBy}
-        sortOrder={sortOrder}
-        tenantSlug={tenantSlug}
-      />
+      {exportOpen ? (
+        <ExportLeadsDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          selectedIds={selectedIds}
+          selectAllMatching={selectAllMatching}
+          totalMatching={total}
+          filters={filters}
+          sortBy={sortBy}
+          sortOrder={sortOrder}
+          tenantSlug={tenantSlug}
+        />
+      ) : null}
     </div>
   );
 }

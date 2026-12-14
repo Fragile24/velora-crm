@@ -16,6 +16,7 @@ import {
   CRM_FORM_SECTION_CLASS,
   CRM_FORM_TEXTAREA_CLASS,
 } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import type { LeadFormValues } from "../leads.types";
 
 interface LeadAddressSectionProps {
@@ -30,92 +31,101 @@ export function LeadAddressAndDescriptionSection({
   values,
   onChange,
 }: LeadAddressSectionProps) {
+  const { tr } = useI18n();
+
   return (
     <>
       <FieldSet className={CRM_FORM_SECTION_CLASS}>
-        <FieldLegend className={CRM_FORM_LEGEND_CLASS}>Address</FieldLegend>
+        <FieldLegend className={CRM_FORM_LEGEND_CLASS}>
+          {tr("Address", "Địa chỉ")}
+        </FieldLegend>
 
         <div className={CRM_FORM_GRID_CLASS}>
           <Field name="country">
             <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-              Country / Region
+              {tr("Country / Region", "Quốc gia / Khu vực")}
             </FieldLabel>
             <Input
               value={values.country}
               onValueChange={(v) => onChange("country", v)}
               autoComplete="country-name"
-              placeholder="United States"
+              placeholder={tr("United States", "Việt Nam")}
               className={CRM_FORM_INPUT_CLASS}
             />
           </Field>
 
           <Field name="building">
             <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-              Flat / House No. / Building / Apartment Name
+              {tr(
+                "Flat / House No. / Building / Apartment Name",
+                "Căn hộ / Số nhà / Tòa nhà",
+              )}
             </FieldLabel>
             <Input
               value={values.building}
               onValueChange={(v) => onChange("building", v)}
               autoComplete="address-line2"
-              placeholder="Suite 900, Pier 70"
+              placeholder={tr("Suite 900, Pier 70", "Tầng 12, Tòa nhà Bitexco")}
               className={CRM_FORM_INPUT_CLASS}
             />
           </Field>
 
           <Field name="street">
             <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-              Street Address
+              {tr("Street Address", "Địa chỉ đường phố")}
             </FieldLabel>
             <Input
               value={values.street}
               onValueChange={(v) => onChange("street", v)}
               autoComplete="address-line1"
-              placeholder="420 22nd Street"
+              placeholder={tr("420 22nd Street", "2 Hải Triều")}
               className={CRM_FORM_INPUT_CLASS}
             />
           </Field>
 
           <Field name="city">
-            <FieldLabel className={CRM_FORM_LABEL_CLASS}>City</FieldLabel>
+            <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+              {tr("City", "Thành phố")}
+            </FieldLabel>
             <Input
               value={values.city}
               onValueChange={(v) => onChange("city", v)}
               autoComplete="address-level2"
-              placeholder="San Francisco"
+              placeholder={tr("San Francisco", "TP. Hồ Chí Minh")}
               className={CRM_FORM_INPUT_CLASS}
             />
           </Field>
 
           <Field name="state">
             <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-              State / Province
+              {tr("State / Province", "Tỉnh / Bang")}
             </FieldLabel>
             <Input
               value={values.state}
               onValueChange={(v) => onChange("state", v)}
               autoComplete="address-level1"
-              placeholder="CA"
+              placeholder={tr("CA", "TP. Hồ Chí Minh")}
               className={CRM_FORM_INPUT_CLASS}
             />
           </Field>
 
           <Field name="zipCode">
             <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-              Zip / Postal Code
+              {tr("Zip / Postal Code", "Mã bưu chính")}
             </FieldLabel>
             <Input
               type="text"
               value={values.zipCode}
               onValueChange={(v) => onChange("zipCode", v)}
               autoComplete="postal-code"
-              placeholder="94107"
+              placeholder={tr("94107", "700000")}
               className={CRM_FORM_INPUT_CLASS}
             />
           </Field>
 
           <Field name="coordinates">
             <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-              Coordinates
+              {tr("Coordinates", "Tọa độ")}
             </FieldLabel>
             <Input
               value={values.coordinates}
@@ -132,17 +142,22 @@ export function LeadAddressAndDescriptionSection({
 
       <FieldSet className={CRM_FORM_SECTION_CLASS}>
         <FieldLegend className={CRM_FORM_LEGEND_CLASS}>
-          Description Information
+          {tr("Description Information", "Mô tả")}
         </FieldLegend>
 
         <Field name="description">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Description</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Description", "Mô tả")}
+          </FieldLabel>
           <Textarea
             autoResize
             rows={4}
             value={values.description}
             onValueChange={(v) => onChange("description", v)}
-            placeholder="Add lead notes, qualification details, or next steps…"
+            placeholder={tr(
+              "Add lead notes, qualification details, or next steps…",
+              "Thêm ghi chú, thông tin đánh giá hoặc bước tiếp theo…",
+            )}
             className={CRM_FORM_TEXTAREA_CLASS}
           />
         </Field>

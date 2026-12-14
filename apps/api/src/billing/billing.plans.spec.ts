@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PLAN_CATALOG,
+  PLAN_ORDER,
   addInterval,
   addMonths,
+  getMinimumPlanForFeature,
+  getPlanLabel,
   getPlanPrice,
+  hasPlanFeature,
   makePaymentReference,
 } from './billing.constants.js';
 
@@ -26,11 +31,35 @@ describe('billing plan periods', () => {
   });
 });
 
-describe('billing prices', () => {
-  it('uses minor units for each currency', () => {
-    expect(getPlanPrice('PRO', 'MONTHLY', 'USD')).toBe(1200);
-    expect(getPlanPrice('PRO', 'MONTHLY', 'VND')).toBe(299_000);
-    expect(getPlanPrice('ENTERPRISE', 'YEARLY', 'USD')).toBe(39000);
+describe('three-tier plan catalog', () => {
+  it('exposes Starter, Growth, and Scale in ascending order', () => {
+    expect(PLAN_ORDER).toEqual(['FREE', 'PRO', 'ENTERPRISE']);
+    expect(getPlanLabel('FREE')).toBe('Starter');
+    expect(getPlanLabel('PRO')).toBe('Growth');
+    expect(getPlanLabel('ENTERPRISE')).toBe('Scale');
+  });
+
+  it('uses minor units with 2 months free on yearly plans', () => {
+    expect(PLAN_CATALOG.FREE.prices.USD.MONTHLY).toBe(0);
+    expect(getPlanPrice('PRO', 'MONTHLY', 'USD')).toBe(2900);
+    expect(getPlanPrice('PRO', 'YEARLY', 'USD')).toBe(29_000);
+    expect(getPlanPrice('PRO', 'MONTHLY', 'VND')).toBe(690_000);
+    expect(getPlanPrice('ENTERPRISE', 'MONTHLY', 'USD')).toBe(9900);
+    expect(getPlanPrice('ENTERPRISE', 'YEARLY', 'USD')).toBe(99_000);
+    expect(getPlanPrice('ENTERPRISE', 'MONTHLY', 'VND')).toBe(2_490_000);
+  });
+
+  it('gates Growth and Scale features monotonically across tiers', () => {
+    expect(hasPlanFeature('FREE', 'campaigns')).toBe(false);
+    expect(hasPlanFeature('PRO', 'campaigns')).toBe(true);
+    expect(hasPlanFeature('ENTERPRISE', 'campaigns')).toBe(true);
+
+    expect(hasPlanFeature('FREE', 'customRoles')).toBe(false);
+    expect(hasPlanFeature('PRO', 'customRoles')).toBe(false);
+    expect(hasPlanFeature('ENTERPRISE', 'customRoles')).toBe(true);
+
+    expect(getMinimumPlanForFeature('dataExport')).toBe('PRO');
+    expect(getMinimumPlanForFeature('auditLogs')).toBe('ENTERPRISE');
   });
 
   it('creates a readable, unique payment reference', () => {

@@ -11,6 +11,7 @@ import {
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import { CRM_FORM_SECTION_CLASS } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
   deleteDocument,
@@ -29,13 +30,6 @@ export interface DocumentsSectionProps {
   entityId: string;
 }
 
-function formatTimestamp(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
-}
-
 export function DocumentsSection({
   entityType,
   entityId,
@@ -44,6 +38,7 @@ export function DocumentsSection({
   const inputId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { tenantSlug, can } = useTenant();
+  const { tr, locale, formatDateTime } = useI18n();
   const canRead = can("documents:read");
   const canUpload = can("documents:create");
   const canDelete = can("documents:delete");
@@ -87,7 +82,9 @@ export function DocumentsSection({
       .catch((error) => {
         if (!active || controller.signal.aborted) return;
         setLoadError(
-          error instanceof Error ? error.message : "Failed to load documents",
+          error instanceof Error
+            ? error.message
+            : tr("Failed to load documents", "Không thể tải tài liệu"),
         );
         setLoading(false);
       });
@@ -96,7 +93,7 @@ export function DocumentsSection({
       active = false;
       controller.abort();
     };
-  }, [canRead, entityId, entityType, refreshTick, tenantSlug]);
+  }, [canRead, entityId, entityType, refreshTick, tenantSlug, tr]);
 
   const handleFileChange = async (
     event: ChangeEvent<HTMLInputElement>,
@@ -106,11 +103,16 @@ export function DocumentsSection({
     if (!file) return;
 
     if (file.size <= 0) {
-      setUploadError("This file is empty.");
+      setUploadError(tr("This file is empty.", "Tệp này trống."));
       return;
     }
     if (file.size > MAX_DOCUMENT_BYTES) {
-      setUploadError("Documents must be 5 MB or smaller.");
+      setUploadError(
+        tr(
+          "Documents must be 5 MB or smaller.",
+          "Tài liệu phải có dung lượng từ 5 MB trở xuống.",
+        ),
+      );
       return;
     }
 
@@ -123,10 +125,16 @@ export function DocumentsSection({
       );
       setDocuments((current) => [created, ...current]);
       setTotal((current) => current + 1);
-      toast.success(`Uploaded ${created.name}`);
+      toast.success(
+        locale === "vi"
+          ? `Đã tải lên ${created.name}`
+          : `Uploaded ${created.name}`,
+      );
     } catch (error) {
       setUploadError(
-        error instanceof Error ? error.message : "Failed to upload document",
+        error instanceof Error
+          ? error.message
+          : tr("Failed to upload document", "Không thể tải tài liệu lên"),
       );
     } finally {
       setUploading(false);
@@ -138,7 +146,9 @@ export function DocumentsSection({
       await downloadDocument(document, tenantSlug);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to download document",
+        error instanceof Error
+          ? error.message
+          : tr("Failed to download document", "Không thể tải tài liệu xuống"),
       );
     }
   };
@@ -151,7 +161,7 @@ export function DocumentsSection({
     );
     setTotal((current) => Math.max(0, current - 1));
     setDeleteTarget(null);
-    toast.success("Document deleted");
+    toast.success(tr("Document deleted", "Đã xóa tài liệu"));
   };
 
   if (!canRead) {
@@ -173,7 +183,7 @@ export function DocumentsSection({
               className="h-4 w-4 text-slate-400"
               aria-hidden="true"
             />
-            <span>Documents</span>
+            <span>{tr("Documents", "Tài liệu")}</span>
             {total > 0 ? (
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                 {total}
@@ -181,7 +191,10 @@ export function DocumentsSection({
             ) : null}
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Attach files to this record. Each document can be up to 5 MB.
+            {tr(
+              "Attach files to this record. Each document can be up to 5 MB.",
+              "Đính kèm tệp vào bản ghi này. Mỗi tài liệu tối đa 5 MB.",
+            )}
           </p>
         </div>
 
@@ -192,7 +205,10 @@ export function DocumentsSection({
               id={inputId}
               type="file"
               tabIndex={-1}
-              aria-label="Choose a document to upload"
+              aria-label={tr(
+                "Choose a document to upload",
+                "Chọn tài liệu để tải lên",
+              )}
               className="visually-hidden"
               onChange={handleFileChange}
             />
@@ -202,7 +218,11 @@ export function DocumentsSection({
               className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50"
             >
               <UploadIcon className="h-4 w-4" aria-hidden="true" />
-              <span>{uploading ? "Uploading…" : "Add document"}</span>
+              <span>
+                {uploading
+                  ? tr("Uploading…", "Đang tải lên…")
+                  : tr("Add document", "Thêm tài liệu")}
+              </span>
             </Button>
           </div>
         ) : null}
@@ -215,7 +235,9 @@ export function DocumentsSection({
       ) : null}
 
       {loading ? (
-        <p className="text-sm text-slate-500">Loading documents…</p>
+        <p className="text-sm text-slate-500">
+          {tr("Loading documents…", "Đang tải tài liệu…")}
+        </p>
       ) : loadError ? (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-red-600">
@@ -229,18 +251,24 @@ export function DocumentsSection({
             }}
             className="text-sm font-medium text-blue-700 hover:underline"
           >
-            Try again
+            {tr("Try again", "Thử lại")}
           </button>
         </div>
       ) : documents.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/60 px-4 py-6 text-center">
           <p className="text-sm font-medium text-slate-700">
-            No documents yet
+            {tr("No documents yet", "Chưa có tài liệu nào")}
           </p>
           <p className="mt-1 text-sm text-slate-500">
             {canUpload
-              ? "Upload a proposal, contract, or any file up to 5 MB."
-              : "Files uploaded by your team will appear here."}
+              ? tr(
+                  "Upload a proposal, contract, or any file up to 5 MB.",
+                  "Tải lên đề xuất, hợp đồng hoặc bất kỳ tệp nào tối đa 5 MB.",
+                )
+              : tr(
+                  "Files uploaded by your team will appear here.",
+                  "Tệp do nhóm của bạn tải lên sẽ hiển thị tại đây.",
+                )}
           </p>
         </div>
       ) : (
@@ -264,10 +292,11 @@ export function DocumentsSection({
                 <p className="text-xs text-slate-500">
                   {formatDocumentSize(document.sizeBytes)}
                   {" · "}
-                  {document.uploadedBy?.name ?? "Removed member"}
+                  {document.uploadedBy?.name ??
+                    tr("Removed member", "Thành viên đã rời nhóm")}
                   {" · "}
                   <time dateTime={document.createdAt}>
-                    {formatTimestamp(document.createdAt)}
+                    {formatDateTime(document.createdAt)}
                   </time>
                 </p>
               </div>
@@ -275,8 +304,12 @@ export function DocumentsSection({
               <div className="no-print flex shrink-0 items-center gap-1">
                 <button
                   type="button"
-                  aria-label={`Download ${document.name}`}
-                  title="Download"
+                  aria-label={
+                    locale === "vi"
+                      ? `Tải xuống ${document.name}`
+                      : `Download ${document.name}`
+                  }
+                  title={tr("Download", "Tải xuống")}
                   onClick={() => handleDownload(document)}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
@@ -285,8 +318,12 @@ export function DocumentsSection({
                 {canDelete ? (
                   <button
                     type="button"
-                    aria-label={`Delete ${document.name}`}
-                    title="Delete"
+                    aria-label={
+                      locale === "vi"
+                        ? `Xóa ${document.name}`
+                        : `Delete ${document.name}`
+                    }
+                    title={tr("Delete", "Xóa")}
                     onClick={() => setDeleteTarget(document)}
                     className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                   >
@@ -301,8 +338,10 @@ export function DocumentsSection({
 
       {!loading && total > documents.length ? (
         <p className="mt-3 text-xs text-slate-500">
-          Showing the 100 most recent documents. Open the Documents module to
-          see everything.
+          {tr(
+            "Showing the 100 most recent documents. Open the Documents module to see everything.",
+            "Đang hiển thị 100 tài liệu gần nhất. Mở mục Tài liệu để xem toàn bộ.",
+          )}
         </p>
       ) : null}
 
@@ -311,9 +350,12 @@ export function DocumentsSection({
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-        title="Delete this document?"
-        description="This permanently removes the file from this record."
-        confirmLabel="Delete Document"
+        title={tr("Delete this document?", "Xóa tài liệu này?")}
+        description={tr(
+          "This permanently removes the file from this record.",
+          "Thao tác này sẽ xóa vĩnh viễn tệp khỏi bản ghi này.",
+        )}
+        confirmLabel={tr("Delete Document", "Xóa tài liệu")}
         onConfirm={handleDelete}
       />
     </section>

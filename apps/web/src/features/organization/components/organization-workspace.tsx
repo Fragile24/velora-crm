@@ -13,12 +13,15 @@ import {
   GlobeIcon,
   HistoryIcon,
   MailPlusIcon,
+  RefreshCwIcon,
   ShieldCheckIcon,
   UsersIcon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { invalidateApiCache } from "@/lib/api-client";
+import { invalidateApiCache, peekApiCache } from "@/lib/api-client";
+import { getErrorMessage } from "@/lib/i18n/error-messages";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { SUPPORTED_LOCALES } from "@/lib/i18n/locales";
 import { useTenant } from "@/lib/tenant-context";
@@ -31,13 +34,35 @@ import type {
   OrganizationSettings,
   PermissionGroup,
 } from "../organization.types";
-import { BillingPanel } from "@/features/billing/components/billing-panel";
-import { AuditLogPanel } from "./audit-log-panel";
 import { GeneralSettingsPanel } from "./general-settings-panel";
-import { InvitationsPanel } from "./invitations-panel";
-import { LocalizationPanel } from "./localization-panel";
-import { MembersPanel } from "./members-panel";
-import { RolesRbacPanel } from "./roles-rbac-panel";
+
+const BillingPanel = dynamic(
+  () =>
+    import("@/features/billing/components/billing-panel").then(
+      (m) => m.BillingPanel,
+    ),
+  { ssr: false },
+);
+const AuditLogPanel = dynamic(
+  () => import("./audit-log-panel").then((m) => m.AuditLogPanel),
+  { ssr: false },
+);
+const InvitationsPanel = dynamic(
+  () => import("./invitations-panel").then((m) => m.InvitationsPanel),
+  { ssr: false },
+);
+const LocalizationPanel = dynamic(
+  () => import("./localization-panel").then((m) => m.LocalizationPanel),
+  { ssr: false },
+);
+const MembersPanel = dynamic(
+  () => import("./members-panel").then((m) => m.MembersPanel),
+  { ssr: false },
+);
+const RolesRbacPanel = dynamic(
+  () => import("./roles-rbac-panel").then((m) => m.RolesRbacPanel),
+  { ssr: false },
+);
 
 const VALID_TABS = new Set([
   "general",
@@ -51,7 +76,7 @@ const VALID_TABS = new Set([
 
 export function OrganizationWorkspace() {
   const searchParams = useSearchParams();
-  const { tenantSlug, currentActor, can } = useTenant();
+  const { tenantSlug, currentActor, entitlements, can } = useTenant();
   const { t, locale } = useI18n();
   const canReadBilling = can("billing:read");
 
@@ -61,15 +86,33 @@ export function OrganizationWorkspace() {
   const [activeTab, setActiveTab] = useState<string>(
     requestedTab === "billing" && !canReadBilling ? "general" : requestedTab,
   );
-  const [settings, setSettings] = useState<OrganizationSettings | null>(null);
-  const [roles, setRoles] = useState<OrganizationRole[]>([]);
-  const [catalog, setCatalog] = useState<PermissionGroup[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [settings, setSettings] = useState<OrganizationSettings | null>(
+    () =>
+      peekApiCache<OrganizationSettings>(
+        "/api/organization/settings",
+        tenantSlug,
+      ) ?? null,
+  );
+  const [roles, setRoles] = useState<OrganizationRole[]>(
+    () =>
+      peekApiCache<{ roles: OrganizationRole[]; catalog: PermissionGroup[] }>(
+        "/api/organization/roles",
+        tenantSlug,
+      )?.roles ?? [],
+  );
+  const [catalog, setCatalog] = useState<PermissionGroup[]>(
+    () =>
+      peekApiCache<{ roles: OrganizationRole[]; catalog: PermissionGroup[] }>(
+        "/api/organization/roles",
+        tenantSlug,
+      )?.catalog ?? [],
+  );
+  const [loading, setLoading] = useState(() => !settings);
   const [error, setError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const loadOrganization = useCallback(async () => {
-    invalidateApiCache();
+    invalidateApiCache(["/api/organization"]);
     setRefreshTick((n) => n + 1);
   }, []);
 
@@ -92,9 +135,11 @@ export function OrganizationWorkspace() {
       .catch((err) => {
         if (!active) return;
         setError(
-          err instanceof Error
-            ? err.message
-            : "Failed to load organization settings",
+          getErrorMessage(
+            err,
+            "Failed to load organization settings.",
+            "Không thể tải cài đặt tổ chức.",
+          ),
         );
       })
       .finally(() => {
@@ -153,8 +198,14 @@ export function OrganizationWorkspace() {
             <p className="text-xs font-medium text-slate-500">
               {t("org.stats.activeMembers")}
             </p>
-            <p className="mt-1 text-2xl font-semibold text-slate-900">
+            <p className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">
               {settings.stats.activeMembers}
+              {entitlements?.limits.maxMembers !== null &&
+              entitlements?.limits.maxMembers !== undefined ? (
+                <span className="ml-1 text-sm font-normal text-slate-500">
+                  / {entitlements.limits.maxMembers}
+                </span>
+              ) : null}
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white px-4 py-3.5">
@@ -187,9 +238,21 @@ export function OrganizationWorkspace() {
       {error ? (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
         >
-          {error}
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              setError(null);
+              void loadOrganization();
+            }}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-red-300 bg-white px-2.5 text-xs font-medium text-red-700 hover:bg-red-50"
+          >
+            <RefreshCwIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{locale === "vi" ? "Thử lại" : "Try again"}</span>
+          </button>
         </div>
       ) : null}
 

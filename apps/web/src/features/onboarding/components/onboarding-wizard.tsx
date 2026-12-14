@@ -1,7 +1,9 @@
 "use client";
 
+import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import {
+  AlertCircleIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   CheckIcon,
@@ -16,7 +18,8 @@ import {
   type FormEvent,
 } from "react";
 import { BrandMark } from "@/components/crm/brand-mark";
-import { CrmAvatar } from "@/components/crm/crm-avatar";
+import { LanguageSwitcher } from "@/components/crm/language-switcher";
+import { ThemeToggleButton } from "@/components/crm/theme-toggle";
 import {
   completeAccountOnboarding,
   fetchAccountProfile,
@@ -29,6 +32,7 @@ import {
   updateOrganizationSettings,
 } from "@/features/organization/organization.api";
 import type { OrganizationRole } from "@/features/organization/organization.types";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { OnboardingFinishStep } from "./onboarding-finish-step";
 import { OnboardingProfileStep } from "./onboarding-profile-step";
@@ -43,6 +47,7 @@ import { OnboardingWorkspaceStep } from "./onboarding-workspace-step";
 
 export function OnboardingWizard() {
   const router = useRouter();
+  const { t } = useI18n();
   const {
     authStatus,
     sessionUser,
@@ -92,46 +97,48 @@ export function OnboardingWizard() {
     Boolean(sessionUser) &&
     Boolean(currentActor);
 
+  const firstName =
+    profile.name.trim().split(/\s+/)[0] ||
+    sessionUser?.name?.trim().split(/\s+/)[0] ||
+    "";
+
   const steps = useMemo<OnboardingStepDefinition[]>(() => {
     const list: OnboardingStepDefinition[] = [
       {
         key: "profile",
-        label: "Profile",
-        title: "Your profile",
-        description: "Your name, photo, and role on the team.",
+        label: t("onboarding.step.profile.label"),
+        title: t("onboarding.step.profile.title"),
+        description: t("onboarding.step.profile.desc"),
       },
     ];
 
     if (canManageWorkspace) {
       list.push({
         key: "workspace",
-        label: "Workspace",
-        title: "Workspace defaults",
-        description:
-          "Set the date, currency, and time formats your team sees.",
+        label: t("onboarding.step.workspace.label"),
+        title: t("onboarding.step.workspace.title"),
+        description: t("onboarding.step.workspace.desc"),
       });
     }
 
     if (canInvite) {
       list.push({
         key: "team",
-        label: "Team",
-        title: "Invite your team",
-        description:
-          "Add the people who will work these accounts with you.",
+        label: t("onboarding.step.team.label"),
+        title: t("onboarding.step.team.title"),
+        description: t("onboarding.step.team.desc"),
       });
     }
 
     list.push({
       key: "finish",
-      label: "Ready",
-      title: "You're set up",
-      description:
-        "Your workspace is ready. Choose where to start, or go straight in.",
+      label: t("onboarding.step.finish.label"),
+      title: t("onboarding.step.finish.title", { name: firstName || "there" }),
+      description: t("onboarding.step.finish.desc"),
     });
 
     return list;
-  }, [canInvite, canManageWorkspace]);
+  }, [canInvite, canManageWorkspace, firstName, t]);
 
   const currentIndex = Math.min(stepIndex, steps.length - 1);
   const currentStep = steps[currentIndex];
@@ -168,9 +175,7 @@ export function OnboardingWizard() {
           preferredLocale: account.preferredLocale ?? "",
         });
       })
-      .catch(() => {
-        // Keep the session defaults if the profile is temporarily unavailable.
-      });
+      .catch(() => undefined);
 
     return () => {
       active = false;
@@ -193,9 +198,7 @@ export function OnboardingWizard() {
           dateFormat: settings.dateFormat,
         });
       })
-      .catch(() => {
-        // Keep the workspace values already available in tenant context.
-      });
+      .catch(() => undefined);
 
     return () => {
       active = false;
@@ -219,9 +222,7 @@ export function OnboardingWizard() {
           );
         }
       })
-      .catch(() => {
-        // Invitations can still be sent with the default member role.
-      });
+      .catch(() => undefined);
 
     return () => {
       active = false;
@@ -234,7 +235,7 @@ export function OnboardingWizard() {
 
   const saveProfile = async () => {
     const name = profile.name.trim();
-    if (!name) throw new Error("Enter your name to continue.");
+    if (!name) throw new Error(t("onboarding.profile.nameRequired"));
 
     await updateAccountProfile(tenantSlug, {
       name,
@@ -248,7 +249,7 @@ export function OnboardingWizard() {
 
   const saveWorkspace = async () => {
     const name = workspace.name.trim();
-    if (!name) throw new Error("Enter your workspace name to continue.");
+    if (!name) throw new Error(t("onboarding.workspace.nameRequired"));
 
     await updateOrganizationSettings(tenantSlug, {
       name,
@@ -282,12 +283,12 @@ export function OnboardingWizard() {
     setInvitedCount(result.created.length);
     if (result.created.length > 0) {
       toast.success(
-        `Sent ${result.created.length} invitation${result.created.length === 1 ? "" : "s"}`,
+        t("onboarding.team.sentToast", { count: result.created.length }),
       );
     }
     if (result.skipped.length > 0) {
       toast.info(
-        `${result.skipped.length} email${result.skipped.length === 1 ? "" : "s"} could not be invited`,
+        t("onboarding.team.skippedToast", { count: result.skipped.length }),
       );
     }
   };
@@ -303,7 +304,7 @@ export function OnboardingWizard() {
     } catch (err) {
       finishingRef.current = false;
       setError(
-        err instanceof Error ? err.message : "Could not finish onboarding",
+        err instanceof Error ? err.message : t("onboarding.error.finish"),
       );
     } finally {
       setSaving(false);
@@ -327,7 +328,7 @@ export function OnboardingWizard() {
       setStepIndex((current) => Math.min(current + 1, steps.length - 1));
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not save this step",
+        err instanceof Error ? err.message : t("onboarding.error.saveStep"),
       );
     } finally {
       setSaving(false);
@@ -344,6 +345,12 @@ export function OnboardingWizard() {
     setStepIndex((current) => Math.max(current - 1, 0));
   };
 
+  const handleJumpToStep = (index: number) => {
+    if (saving || index >= currentIndex) return;
+    setError(null);
+    setStepIndex(index);
+  };
+
   const handleSignOut = async () => {
     await signOut();
     router.replace("/signin");
@@ -357,9 +364,9 @@ export function OnboardingWizard() {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-[var(--surface-canvas)] px-4">
         <div className="flex items-center gap-3">
-          <BrandMark className="h-9 w-9" />
+          <BrandMark className="h-8 w-8" />
           <p className="text-sm font-medium text-[var(--text-muted)]">
-            Preparing your workspace…
+            {t("onboarding.preparing")}
           </p>
         </div>
       </div>
@@ -367,69 +374,55 @@ export function OnboardingWizard() {
   }
 
   const nextLabel = isLastStep
-    ? "Enter workspace"
+    ? t("onboarding.action.enterWorkspace")
     : currentStep.key === "team" && team.emails.trim() && !invitesSent
-      ? "Send invites & continue"
-      : "Continue";
+      ? t("onboarding.action.sendAndContinue")
+      : t("onboarding.action.continue");
 
   return (
-    <div className="relative min-h-dvh overflow-hidden bg-[var(--surface-canvas)]">
-      <h1 className="visually-hidden">Get started with Velora CRM</h1>
+    <div className="flex min-h-dvh flex-col bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+      <h1 className="visually-hidden">{t("onboarding.pageHeading")}</h1>
 
-      <header className="relative z-10 mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5 sm:px-6">
-        <div className="flex items-center gap-2.5">
-          <BrandMark className="h-9 w-9" />
-          <div>
-            <p className="text-sm font-semibold tracking-tight text-slate-900">
-              Velora CRM
-            </p>
-            <p className="text-xs text-slate-500">
-              {activeTenant?.name ?? tenantSlug}
-            </p>
-          </div>
+      <header className="flex items-center justify-between gap-3 px-4 py-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2.5 text-sm">
+          <BrandMark className="h-7 w-7" />
+          <span className="font-semibold tracking-tight text-[var(--text-primary)]">
+            Velora CRM
+          </span>
+          {activeTenant?.name ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="hidden text-[var(--border-strong)] sm:inline"
+              >
+                /
+              </span>
+              <span className="hidden truncate text-[var(--text-muted)] sm:inline">
+                {activeTenant.name}
+              </span>
+            </>
+          ) : null}
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white/90 py-1 pl-1 pr-3">
-            <CrmAvatar
-              src={sessionUser.avatarUrl}
-              name={sessionUser.name}
-              size="xs"
-            />
-            <div className="hidden sm:block">
-              <p className="text-xs font-medium text-slate-900">
-                {sessionUser.name}
-              </p>
-              <p className="text-xs text-slate-500">
-                {currentActor.roleName}
-              </p>
-            </div>
-          </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <LanguageSwitcher compact />
+          <ThemeToggleButton />
           <button
             type="button"
-            onClick={handleSignOut}
-            aria-label="Sign out"
-            title="Sign out"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+            onClick={() => void handleSignOut()}
+            aria-label={t("onboarding.action.signOut")}
+            title={t("onboarding.action.signOut")}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] text-[var(--text-muted)] hover:bg-[var(--surface-control-hover)] hover:text-[var(--text-primary)]"
           >
             <LogOutIcon className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto grid w-full max-w-6xl gap-6 px-4 pb-12 sm:px-6 lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start">
-        <aside className="hidden flex-col gap-8 pt-4 lg:flex">
-          <div>
-            <h2 className="text-3xl font-semibold leading-tight tracking-tight text-slate-900">
-              Set up {activeTenant?.name ?? "your workspace"}
-            </h2>
-            <p className="mt-3 text-sm leading-6 text-slate-500">
-              A few steps to get started. You can change any of this later.
-            </p>
-          </div>
-
-          <nav aria-label="Onboarding progress">
-            <ol className="space-y-4">
+      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-start px-4 pb-16 pt-4 sm:px-6 sm:pt-10">
+        <nav aria-label={t("onboarding.progressLabel")} className="mb-5">
+          <div className="flex items-center justify-between gap-2">
+            <ol className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
               {steps.map((step, index) => {
                 const isComplete = index < currentIndex;
                 const isCurrent = index === currentIndex;
@@ -437,74 +430,86 @@ export function OnboardingWizard() {
                   <li
                     key={step.key}
                     aria-current={isCurrent ? "step" : undefined}
-                    className="flex items-center gap-3"
+                    className="flex min-w-0 items-center gap-1.5 sm:gap-2"
                   >
-                    <span
-                      aria-hidden="true"
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold ${
-                        isComplete
-                          ? "border-blue-700 bg-blue-700 text-white"
-                          : isCurrent
-                            ? "border-blue-700 bg-white text-blue-700 ring-2 ring-blue-600/15"
-                            : "border-slate-300 bg-white text-slate-400"
-                      }`}
-                    >
-                      {isComplete ? (
-                        <CheckIcon className="h-4 w-4" />
-                      ) : (
-                        index + 1
-                      )}
-                    </span>
-                    <div>
-                      <p
-                        className={`text-sm font-medium ${
-                          isCurrent ? "text-slate-900" : "text-slate-600"
+                    {index > 0 ? (
+                      <span
+                        aria-hidden="true"
+                        className="h-px w-3 shrink-0 bg-[var(--border-strong)] sm:w-5"
+                      />
+                    ) : null}
+                    {isComplete ? (
+                      <button
+                        type="button"
+                        onClick={() => handleJumpToStep(index)}
+                        disabled={saving}
+                        className="inline-flex items-center gap-1.5 rounded-md px-1 py-0.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)]"
+                        >
+                          <CheckIcon className="h-3 w-3" />
+                        </span>
+                        <span className="hidden sm:inline">{step.label}</span>
+                      </button>
+                    ) : (
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-1 py-0.5 text-xs ${
+                          isCurrent
+                            ? "font-semibold text-[var(--text-primary)]"
+                            : "font-medium text-[var(--text-muted)]"
                         }`}
                       >
-                        {step.label}
-                      </p>
-                      <p className="text-xs text-slate-400">
-                        {isComplete
-                          ? "Completed"
-                          : isCurrent
-                            ? "In progress"
-                            : "Up next"}
-                      </p>
-                    </div>
+                        <span
+                          aria-hidden="true"
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold ${
+                            isCurrent
+                              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
+                              : "border-[var(--border-strong)] bg-[var(--surface-card)] text-[var(--text-muted)]"
+                          }`}
+                        >
+                          {index + 1}
+                        </span>
+                        <span
+                          className={isCurrent ? "inline" : "hidden sm:inline"}
+                        >
+                          {step.label}
+                        </span>
+                      </span>
+                    )}
                   </li>
                 );
               })}
             </ol>
-          </nav>
-        </aside>
 
-        <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[var(--shadow-dialog)]">
-          <div className="border-b border-slate-200 px-6 py-6 sm:px-8 sm:py-7">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-blue-700">
-                Step {currentIndex + 1} of {steps.length} · {currentStep.label}
-              </p>
-              <p className="text-xs text-slate-400 sm:hidden">
-                {currentActor.roleName}
-              </p>
-            </div>
+            <span className="shrink-0 font-mono text-xs text-[var(--text-muted)]">
+              {currentIndex + 1}/{steps.length}
+            </span>
+          </div>
 
-            <progress
-              className="onboarding-progress mt-3"
-              value={currentIndex + 1}
-              max={steps.length}
-              aria-label={`Onboarding progress: step ${currentIndex + 1} of ${steps.length}`}
-            />
+          <progress
+            className="onboarding-progress mt-3"
+            value={currentIndex + 1}
+            max={steps.length}
+            aria-label={t("onboarding.progressAria", {
+              current: currentIndex + 1,
+              total: steps.length,
+            })}
+          />
+        </nav>
 
+        <section className="overflow-hidden rounded-2xl border border-[var(--border-card)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
+          <div className="border-b border-[var(--border-subtle)] px-6 py-5 sm:px-8 sm:py-6">
             <h2
               id="onboarding-step-heading"
               ref={headingRef}
               tabIndex={-1}
-              className="mt-6 text-2xl font-semibold tracking-tight text-slate-900 focus:outline-none sm:text-3xl"
+              className="text-xl font-semibold tracking-tight text-[var(--text-primary)] focus:outline-none sm:text-2xl"
             >
               {currentStep.title}
             </h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">
+            <p className="mt-1.5 text-sm leading-6 text-[var(--text-muted)]">
               {currentStep.description}
             </p>
           </div>
@@ -551,7 +556,6 @@ export function OnboardingWizard() {
 
               {currentStep.key === "finish" ? (
                 <OnboardingFinishStep
-                  profileName={profile.name}
                   workspaceConfigured={workspaceConfigured}
                   invitedCount={invitedCount}
                   hasWorkspaceStep={canManageWorkspace}
@@ -562,25 +566,29 @@ export function OnboardingWizard() {
             </div>
 
             {error ? (
-              <div className="px-6 pb-2 sm:px-8">
-                <p
+              <div className="px-6 pb-4 sm:px-8">
+                <div
                   role="alert"
-                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700"
+                  className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700"
                 >
-                  {error}
-                </p>
+                  <AlertCircleIcon
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>{error}</span>
+                </div>
               </div>
             ) : null}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-6 py-4 sm:px-8">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-6 py-4 sm:px-8">
               <button
                 type="button"
                 onClick={handleBack}
                 disabled={currentIndex === 0 || saving}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:invisible"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:invisible"
               >
                 <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
-                <span>Back</span>
+                <span>{t("onboarding.action.back")}</span>
               </button>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -589,24 +597,26 @@ export function OnboardingWizard() {
                     type="button"
                     onClick={handleSkip}
                     disabled={saving}
-                    className="inline-flex h-9 items-center rounded-md px-3 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
+                    className="inline-flex h-9 items-center rounded-lg px-3 text-sm font-medium text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-50"
                   >
                     {currentStep.key === "team"
-                      ? "Skip invites"
-                      : "Skip for now"}
+                      ? t("onboarding.action.skipInvites")
+                      : t("onboarding.action.skip")}
                   </button>
                 ) : null}
 
-                <button
+                <Button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-sm font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
                 >
-                  <span>{saving ? "Saving…" : nextLabel}</span>
+                  <span>
+                    {saving ? t("onboarding.action.saving") : nextLabel}
+                  </span>
                   {!saving ? (
                     <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
                   ) : null}
-                </button>
+                </Button>
               </div>
             </div>
           </form>

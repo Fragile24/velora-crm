@@ -1,3 +1,4 @@
+import type { LocaleCode } from "@/lib/i18n/locales";
 import type {
   AccountFilters,
   AccountFormValues,
@@ -20,6 +21,31 @@ export const ACCOUNT_TYPE_OPTIONS: { value: AccountType; label: string }[] = [
   { value: "OTHER", label: "Other" },
 ];
 
+export const ACCOUNT_TYPE_VI_LABELS: Record<AccountType, string> = {
+  ANALYST: "Chuyên gia phân tích",
+  COMPETITOR: "Đối thủ cạnh tranh",
+  CUSTOMER: "Khách hàng",
+  DISTRIBUTOR: "Nhà phân phối",
+  INTEGRATOR: "Đơn vị tích hợp",
+  INVESTOR: "Nhà đầu tư",
+  PARTNER: "Đối tác",
+  PRESS: "Báo chí",
+  PROSPECT: "Khách hàng triển vọng",
+  RESELLER: "Đại lý bán lại",
+  VENDOR: "Nhà cung cấp",
+  OTHER: "Khác",
+};
+
+export function getAccountTypeOptions(
+  locale: LocaleCode = "en",
+): { value: AccountType; label: string }[] {
+  if (locale !== "vi") return ACCOUNT_TYPE_OPTIONS;
+  return ACCOUNT_TYPE_OPTIONS.map((option) => ({
+    value: option.value,
+    label: ACCOUNT_TYPE_VI_LABELS[option.value] ?? option.label,
+  }));
+}
+
 export const INDUSTRY_OPTIONS = [
   "SaaS",
   "Technology",
@@ -39,6 +65,43 @@ export const INDUSTRY_OPTIONS = [
   "Agriculture",
   "Other",
 ];
+
+export const INDUSTRY_VI_LABELS: Record<string, string> = {
+  SaaS: "SaaS",
+  Technology: "Công nghệ",
+  Finance: "Tài chính",
+  Healthcare: "Y tế",
+  Manufacturing: "Sản xuất",
+  Retail: "Bán lẻ",
+  Logistics: "Logistics",
+  Energy: "Năng lượng",
+  Consulting: "Tư vấn",
+  Education: "Giáo dục",
+  Telecommunications: "Viễn thông",
+  "Real Estate": "Bất động sản",
+  Media: "Truyền thông",
+  Hospitality: "Nhà hàng & Khách sạn",
+  Transportation: "Vận tải",
+  Agriculture: "Nông nghiệp",
+  Other: "Khác",
+};
+
+export function getIndustryLabel(
+  industry: string,
+  locale: LocaleCode = "en",
+): string {
+  if (locale !== "vi") return industry;
+  return INDUSTRY_VI_LABELS[industry] ?? industry;
+}
+
+export function getIndustryOptions(
+  locale: LocaleCode = "en",
+): { value: string; label: string }[] {
+  return INDUSTRY_OPTIONS.map((industry) => ({
+    value: industry,
+    label: getIndustryLabel(industry, locale),
+  }));
+}
 
 export const EXPORT_COLUMNS = [
   { key: "ownerName", label: "Account Owner" },
@@ -65,6 +128,43 @@ export const EXPORT_COLUMNS = [
   { key: "createdAt", label: "Created At" },
   { key: "updatedAt", label: "Updated At" },
 ] as const;
+
+type ExportColumnKey = (typeof EXPORT_COLUMNS)[number]["key"];
+
+export const EXPORT_COLUMN_VI_LABELS: Record<ExportColumnKey, string> = {
+  ownerName: "Người phụ trách",
+  name: "Tên công ty",
+  domain: "Tên miền",
+  type: "Loại",
+  industry: "Ngành nghề",
+  email: "Email",
+  phone: "Điện thoại",
+  fax: "Fax",
+  website: "Website",
+  noOfEmployees: "Số nhân viên",
+  annualRevenue: "Doanh thu năm",
+  country: "Quốc gia / Khu vực",
+  building: "Số nhà / Căn hộ / Tòa nhà",
+  street: "Đường / Phố",
+  city: "Thành phố",
+  state: "Tỉnh / Bang",
+  zipCode: "Mã bưu chính",
+  coordinates: "Tọa độ",
+  description: "Mô tả",
+  contactCount: "Liên hệ",
+  dealCount: "Cơ hội",
+  createdAt: "Ngày tạo",
+  updatedAt: "Cập nhật lúc",
+};
+
+export function getExportColumns(
+  locale: LocaleCode = "en",
+): { key: ExportColumnKey; label: string }[] {
+  return EXPORT_COLUMNS.map((column) => ({
+    key: column.key,
+    label: locale === "vi" ? EXPORT_COLUMN_VI_LABELS[column.key] : column.label,
+  }));
+}
 
 export const CORE_EXPORT_COLUMN_KEYS = [
   "name",
@@ -142,7 +242,13 @@ export function accountToFormValues(account: AccountRecord): AccountFormValues {
   };
 }
 
-export function getAccountTypeLabel(type: AccountType): string {
+export function getAccountTypeLabel(
+  type: AccountType,
+  locale: LocaleCode = "en",
+): string {
+  if (locale === "vi") {
+    return ACCOUNT_TYPE_VI_LABELS[type] ?? type;
+  }
   return (
     ACCOUNT_TYPE_OPTIONS.find((item) => item.value === type)?.label ?? type
   );
@@ -163,15 +269,25 @@ export const TYPE_BADGE_CLASSES: Record<AccountType, string> = {
   OTHER: "bg-slate-100 text-slate-700 border-slate-200",
 };
 
-const revenueFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  maximumFractionDigits: 0,
-});
+const revenueFormatters: Record<LocaleCode, Intl.NumberFormat> = {
+  en: new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }),
+  vi: new Intl.NumberFormat("vi-VN", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }),
+};
 
-export function formatAccountRevenue(value: number | null): string {
+export function formatAccountRevenue(
+  value: number | null,
+  locale: LocaleCode = "en",
+): string {
   if (value === null || Number.isNaN(value)) return "—";
-  return revenueFormatter.format(value);
+  return revenueFormatters[locale].format(value);
 }
 
 export function countActiveFilters(filters: AccountFilters): number {

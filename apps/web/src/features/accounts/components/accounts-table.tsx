@@ -15,16 +15,18 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { CrmAvatar } from "@/components/crm/crm-avatar";
 import {
   DataTable,
   type DataTableColumn,
   type SortOrder,
 } from "@/components/crm/data-table";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import {
   formatAccountRevenue,
   getAccountTypeLabel,
+  getIndustryLabel,
   TYPE_BADGE_CLASSES,
 } from "../accounts.constants";
 import type { AccountRecord } from "../accounts.types";
@@ -39,6 +41,7 @@ interface AccountsTableProps {
   onRequestDelete: (account: AccountRecord) => void;
   loading?: boolean;
   onResetFilters?: () => void;
+  topBar?: ReactNode;
 }
 
 export function AccountsTable({
@@ -51,12 +54,16 @@ export function AccountsTable({
   onRequestDelete,
   loading,
   onResetFilters,
+  topBar,
 }: AccountsTableProps) {
+  const { tr, locale, formatDate } = useI18n();
+  const numberLocale = locale === "vi" ? "vi-VN" : "en-US";
+
   const columns = useMemo<DataTableColumn<AccountRecord>[]>(
     () => [
       {
         key: "name",
-        header: "Account Name",
+        header: tr("Account Name", "Tên công ty"),
         sortKey: "name",
         renderCell: (account) => (
           <div className="flex min-w-44 items-center gap-2.5">
@@ -85,53 +92,55 @@ export function AccountsTable({
       },
       {
         key: "type",
-        header: "Type",
+        header: tr("Type", "Loại"),
         sortKey: "type",
         renderCell: (account) => (
           <span
             className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${TYPE_BADGE_CLASSES[account.type]}`}
           >
-            {getAccountTypeLabel(account.type)}
+            {getAccountTypeLabel(account.type, locale)}
           </span>
         ),
       },
       {
         key: "industry",
-        header: "Industry",
+        header: tr("Industry", "Ngành nghề"),
         sortKey: "industry",
         renderCell: (account) => (
           <span className="whitespace-nowrap text-slate-700">
-            {account.industry ?? "—"}
+            {account.industry
+              ? getIndustryLabel(account.industry, locale)
+              : "—"}
           </span>
         ),
       },
       {
         key: "noOfEmployees",
-        header: "Employees",
+        header: tr("Employees", "Nhân viên"),
         sortKey: "noOfEmployees",
         align: "right",
         renderCell: (account) => (
           <span className="whitespace-nowrap font-mono text-xs text-slate-800">
             {account.noOfEmployees !== null
-              ? account.noOfEmployees.toLocaleString()
+              ? account.noOfEmployees.toLocaleString(numberLocale)
               : "—"}
           </span>
         ),
       },
       {
         key: "annualRevenue",
-        header: "Annual Revenue",
+        header: tr("Annual Revenue", "Doanh thu năm"),
         sortKey: "annualRevenue",
         align: "right",
         renderCell: (account) => (
           <span className="whitespace-nowrap font-mono text-xs text-slate-800">
-            {formatAccountRevenue(account.annualRevenue)}
+            {formatAccountRevenue(account.annualRevenue, locale)}
           </span>
         ),
       },
       {
         key: "contactCount",
-        header: "Contacts",
+        header: tr("Contacts", "Liên hệ"),
         align: "right",
         renderCell: (account) => (
           <span className="whitespace-nowrap text-slate-700">
@@ -141,7 +150,7 @@ export function AccountsTable({
       },
       {
         key: "dealCount",
-        header: "Deals",
+        header: tr("Deals", "Cơ hội"),
         align: "right",
         renderCell: (account) => (
           <span className="whitespace-nowrap text-slate-700">
@@ -151,33 +160,33 @@ export function AccountsTable({
       },
       {
         key: "owner",
-        header: "Account Owner",
+        header: tr("Account Owner", "Người phụ trách"),
         renderCell: (account) => (
           <span className="whitespace-nowrap text-slate-700">
-            {account.owner?.name ?? "Unassigned"}
+            {account.owner?.name ?? tr("Unassigned", "Chưa phân công")}
           </span>
         ),
       },
       {
         key: "createdAt",
-        header: "Created",
+        header: tr("Created", "Ngày tạo"),
         sortKey: "createdAt",
         renderCell: (account) => (
           <time
             dateTime={account.createdAt}
             className="whitespace-nowrap text-xs text-slate-500"
           >
-            {new Date(account.createdAt).toLocaleDateString()}
+            {formatDate(account.createdAt)}
           </time>
         ),
       },
     ],
-    [],
+    [formatDate, locale, numberLocale, tr],
   );
 
   return (
     <DataTable
-      caption="CRM Accounts directory"
+      caption={tr("CRM Accounts directory", "Danh sách công ty CRM")}
       rows={accounts}
       columns={columns}
       selectedIds={selectedIds}
@@ -187,10 +196,14 @@ export function AccountsTable({
       onSortChange={onSortChange}
       getRowLabel={(account) => account.name}
       loading={loading}
+      topBar={topBar}
       renderRowActions={(account) => (
         <Menu>
           <MenuTrigger
-            aria-label={`Actions for ${account.name}`}
+            aria-label={tr(
+              `Actions for ${account.name}`,
+              `Thao tác cho ${account.name}`,
+            )}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
           >
             <EllipsisVerticalIcon className="h-4 w-4" aria-hidden="true" />
@@ -207,7 +220,7 @@ export function AccountsTable({
               <MenuItemIcon>
                 <EyeIcon className="h-4 w-4" aria-hidden="true" />
               </MenuItemIcon>
-              View Account
+              {tr("View Account", "Xem chi tiết")}
             </MenuItem>
             <MenuItem
               render={<Link href={`/accounts/${account.id}/edit`} />}
@@ -216,7 +229,7 @@ export function AccountsTable({
               <MenuItemIcon>
                 <PencilIcon className="h-4 w-4" aria-hidden="true" />
               </MenuItemIcon>
-              Modify Account
+              {tr("Modify Account", "Chỉnh sửa")}
             </MenuItem>
             <MenuSeparator className="my-1 h-px bg-slate-100" />
             <MenuItem
@@ -227,7 +240,7 @@ export function AccountsTable({
               <MenuItemIcon>
                 <Trash2Icon className="h-4 w-4" aria-hidden="true" />
               </MenuItemIcon>
-              Delete Account
+              {tr("Delete Account", "Xóa công ty")}
             </MenuItem>
           </MenuContent>
         </Menu>
@@ -235,7 +248,10 @@ export function AccountsTable({
       emptyState={
         <div className="space-y-2 py-4">
           <p className="text-sm font-medium text-slate-700">
-            No accounts match your current filters.
+            {tr(
+              "No accounts match your current filters.",
+              "Không có công ty nào khớp với bộ lọc hiện tại.",
+            )}
           </p>
           <div className="flex items-center justify-center gap-3">
             {onResetFilters ? (
@@ -244,14 +260,14 @@ export function AccountsTable({
                 onClick={onResetFilters}
                 className="text-sm font-medium text-blue-700 hover:underline"
               >
-                Reset filters
+                {tr("Reset filters", "Đặt lại bộ lọc")}
               </button>
             ) : null}
             <Link
               href="/accounts/new"
               className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
             >
-              Create Account
+              {tr("Create Account", "Tạo công ty")}
             </Link>
           </div>
         </div>

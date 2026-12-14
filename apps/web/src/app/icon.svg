@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <style>
+    .velora-mark { fill: #1D4ED8; }
+    @media (prefers-color-scheme: dark) {
+      .velora-mark { fill: #F5F5F5; }
+    }
+  </style>
+  <path class="velora-mark" d="M2.25 5.5H8.75L19.25 26.5H12.75L2.25 5.5Z" />
+  <path class="velora-mark" d="M23.25 5.5H29.75L20.75 23.5L17.5 17L23.25 5.5Z" fill-opacity="0.62" />
+</svg>

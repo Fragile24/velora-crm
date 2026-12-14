@@ -1,0 +1,267 @@
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import type { AuthUserDto } from '../auth/dto/auth.dto.js';
+import { PrismaService } from '../database/prisma.service.js';
+import type { Prisma } from '../generated/prisma/client.js';
+
+export const SITE_RELEASE_SETTING_KEY = 'site_release';
+const CACHE_TTL_MS = 10_000;
+
+export interface PublicSiteReleaseStatusDto {
+  isReleased: boolean;
+  titleEn: string;
+  titleVi: string;
+  messageEn: string;
+  messageVi: string;
+  launchDate: string | null;
+  updatedAt: string | null;
+}
+
+export interface AdminSiteReleaseStatusDto extends PublicSiteReleaseStatusDto {
+  updatedByEmail: string | null;
+  persisted: boolean;
+}
+
+export interface UpdateSiteReleaseDto {
+  isReleased?: boolean;
+  titleEn?: string;
+  titleVi?: string;
+  messageEn?: string;
+  messageVi?: string;
+  launchDate?: string | null;
+}
+
+interface StoredReleasePayload {
+  isReleased: boolean;
+  titleEn: string;
+  titleVi: string;
+  messageEn: string;
+  messageVi: string;
+  launchDate: string | null;
+}
+
+const DEFAULTS: Omit<StoredReleasePayload, 'isReleased'> = {
+  titleEn: 'Velora CRM is coming soon',
+  titleVi: 'Velora CRM sắp ra mắt',
+  messageEn:
+    'We are putting the final touches on the workspace. Check back soon.',
+  messageVi:
+    'Chúng tôi đang hoàn thiện những bước cuối cùng cho không gian làm việc. Hẹn sớm gặp lại bạn.',
+  launchDate: null,
+};
+
+function readDefaultReleasedFromEnv(): boolean {
+  const raw = process.env.SITE_RELEASED?.trim().toLowerCase();
+  return raw === 'true' || raw === '1' || raw === 'yes';
+}
+
+function asNonEmptyString(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.trim().length > 0
+    ? value.trim()
+    : fallback;
+}
+
+function parseStoredValue(
+  raw: unknown,
+  defaultReleased: boolean,
+): StoredReleasePayload {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { isReleased: defaultReleased, ...DEFAULTS };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    isReleased:
+      typeof obj.isReleased === 'boolean' ? obj.isReleased : defaultReleased,
+    titleEn: asNonEmptyString(obj.titleEn, DEFAULTS.titleEn),
+    titleVi: asNonEmptyString(obj.titleVi, DEFAULTS.titleVi),
+    messageEn: asNonEmptyString(obj.messageEn, DEFAULTS.messageEn),
+    messageVi: asNonEmptyString(obj.messageVi, DEFAULTS.messageVi),
+    launchDate:
+      typeof obj.launchDate === 'string' && obj.launchDate.trim().length > 0
+        ? obj.launchDate.trim()
+        : null,
+  };
+}
+
+@Injectable()
+export class PlatformLaunchService {
+  private readonly logger = new Logger(PlatformLaunchService.name);
+  private cache: { value: AdminSiteReleaseStatusDto; expiresAt: number } | null =
+    null;
+  private memoryFallback: AdminSiteReleaseStatusDto | null = null;
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async isSiteReleased(): Promise<boolean> {
+    const status = await this.getAdminStatus();
+    return status.isReleased;
+  }
+
+  async getPublicStatus(): Promise<PublicSiteReleaseStatusDto> {
+    const full = await this.getAdminStatus();
+    return {
+      isReleased: full.isReleased,
+      titleEn: full.titleEn,
+      titleVi: full.titleVi,
+      messageEn: full.messageEn,
+      messageVi: full.messageVi,
+      launchDate: full.launchDate,
+      updatedAt: full.updatedAt,
+    };
+  }
+
+  async getAdminStatus(): Promise<AdminSiteReleaseStatusDto> {
+    const now = Date.now();
+    if (this.cache && this.cache.expiresAt > now) {
+      return this.cache.value;
+    }
+
+    const envDefault = readDefaultReleasedFromEnv();
+
+    try {
+      const row = await this.prisma.platformSetting.findUnique({
+        where: { key: SITE_RELEASE_SETTING_KEY },
+      });
+      const payload = parseStoredValue(row?.value, envDefault);
+      const result: AdminSiteReleaseStatusDto = {
+        ...payload,
+        updatedAt: row?.updatedAt ? row.updatedAt.toISOString() : null,
+        updatedByEmail: row?.updatedByMail ?? null,
+        persisted: true,
+      };
+      this.cache = { value: result, expiresAt: now + CACHE_TTL_MS };
+      return result;
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code === 'P2021') {
+        this.logger.warn(
+          'Table "platform_settings" is not migrated yet; using in-memory / SITE_RELEASED fallback.',
+        );
+      }
+      const fallback: AdminSiteReleaseStatusDto = this.memoryFallback ?? {
+        isReleased: envDefault,
+        ...DEFAULTS,
+        updatedAt: null,
+        updatedByEmail: null,
+        persisted: false,
+      };
+      this.cache = { value: fallback, expiresAt: now + CACHE_TTL_MS };
+      return fallback;
+    }
+  }
+
+  async updateStatus(
+    input: UpdateSiteReleaseDto,
+    admin: AuthUserDto,
+  ): Promise<AdminSiteReleaseStatusDto> {
+    const current = await this.getAdminStatus();
+
+    const titleEn =
+      input.titleEn !== undefined ? input.titleEn.trim() : current.titleEn;
+    const titleVi =
+      input.titleVi !== undefined ? input.titleVi.trim() : current.titleVi;
+    const messageEn =
+      input.messageEn !== undefined
+        ? input.messageEn.trim()
+        : current.messageEn;
+    const messageVi =
+      input.messageVi !== undefined
+        ? input.messageVi.trim()
+        : current.messageVi;
+
+    if (!titleEn || titleEn.length > 140 || !titleVi || titleVi.length > 140) {
+      throw new BadRequestException(
+        'Headline must be between 1 and 140 characters',
+      );
+    }
+    if (
+      !messageEn ||
+      messageEn.length > 600 ||
+      !messageVi ||
+      messageVi.length > 600
+    ) {
+      throw new BadRequestException(
+        'Message must be between 1 and 600 characters',
+      );
+    }
+
+    let launchDate = current.launchDate;
+    if (input.launchDate !== undefined) {
+      if (input.launchDate === null || input.launchDate.trim() === '') {
+        launchDate = null;
+      } else {
+        const parsed = new Date(input.launchDate);
+        if (Number.isNaN(parsed.getTime())) {
+          throw new BadRequestException('Invalid launch date');
+        }
+        launchDate = parsed.toISOString();
+      }
+    }
+
+    const nextPayload: StoredReleasePayload = {
+      isReleased:
+        typeof input.isReleased === 'boolean'
+          ? input.isReleased
+          : current.isReleased,
+      titleEn,
+      titleVi,
+      messageEn,
+      messageVi,
+      launchDate,
+    };
+
+    const nowIso = new Date().toISOString();
+    const jsonValue: Prisma.InputJsonObject = {
+      isReleased: nextPayload.isReleased,
+      titleEn: nextPayload.titleEn,
+      titleVi: nextPayload.titleVi,
+      messageEn: nextPayload.messageEn,
+      messageVi: nextPayload.messageVi,
+      launchDate: nextPayload.launchDate,
+    };
+
+    try {
+      const saved = await this.prisma.platformSetting.upsert({
+        where: { key: SITE_RELEASE_SETTING_KEY },
+        create: {
+          key: SITE_RELEASE_SETTING_KEY,
+          value: jsonValue,
+          updatedById: admin.id,
+          updatedByMail: admin.email,
+        },
+        update: {
+          value: jsonValue,
+          updatedById: admin.id,
+          updatedByMail: admin.email,
+        },
+      });
+
+      const result: AdminSiteReleaseStatusDto = {
+        ...nextPayload,
+        updatedAt: saved.updatedAt.toISOString(),
+        updatedByEmail: saved.updatedByMail ?? admin.email,
+        persisted: true,
+      };
+      this.memoryFallback = result;
+      this.cache = { value: result, expiresAt: Date.now() + CACHE_TTL_MS };
+      return result;
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code === 'P2021') {
+        const fallback: AdminSiteReleaseStatusDto = {
+          ...nextPayload,
+          updatedAt: nowIso,
+          updatedByEmail: admin.email,
+          persisted: false,
+        };
+        this.memoryFallback = fallback;
+        this.cache = { value: fallback, expiresAt: Date.now() + CACHE_TTL_MS };
+        return fallback;
+      }
+      throw error;
+    }
+  }
+
+  clearCache(): void {
+    this.cache = null;
+  }
+}

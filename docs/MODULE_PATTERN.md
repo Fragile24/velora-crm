@@ -63,7 +63,7 @@ Reuse the shared primitives in `apps/web/src/components/crm/`:
 - `CrmShell` — Top navigation bar + workspace switcher (`x-tenant-slug`)
 - `DataTable` — Accessible sortable table (`<th aria-sort>` + `<button type="button" aria-description="Sortable">`), `@ui-sdk/react/checkbox` `CheckboxGroup` + `parent` header checkbox, keyboard-scrollable region, live sort status announcement
 - `PaginationBar` — `@ui-sdk/react/pagination` + rows-per-page `Select`
-- `BulkActionBar` — Contextual selection bar with cross-page *"Select all N matching"* expansion
+- `BulkActionBar` — Contextual selection bar mounted at the top of the table via `DataTable`'s `topBar` prop, with cross-page *"Select all N matching"* expansion
 - `ConfirmDeleteDialog` — `@ui-sdk/react/alert-dialog` with async `action` pending state
 - `CrmAvatar` — Safe tenant-supplied avatar with initials/icon fallback, `person` and `organization` variants
 - `AvatarUploadField` — Square-image upload with client-side resize and live preview for create/edit forms

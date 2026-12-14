@@ -15,19 +15,18 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import {
   DataTable,
   type DataTableColumn,
   type SortOrder,
 } from "@/components/crm/data-table";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import {
-  ACTIVITY_MODULE_CONFIG,
-  formatActivityDate,
-  formatActivityDateTime,
   getActivityPriorityLabel,
   getActivityStatusLabel,
   getCallDirectionLabel,
+  getLocalizedActivityModuleConfig,
   PRIORITY_BADGE_CLASSES,
   STATUS_BADGE_CLASSES,
 } from "../activities.constants";
@@ -44,6 +43,7 @@ interface ActivitiesTableProps {
   onRequestDelete: (activity: ActivityRecord) => void;
   loading?: boolean;
   onResetFilters?: () => void;
+  topBar?: ReactNode;
 }
 
 export function ActivitiesTable({
@@ -57,8 +57,13 @@ export function ActivitiesTable({
   onRequestDelete,
   loading,
   onResetFilters,
+  topBar,
 }: ActivitiesTableProps) {
-  const config = ACTIVITY_MODULE_CONFIG[moduleType];
+  const { tr, locale, formatDate, formatDateTime } = useI18n();
+  const config = useMemo(
+    () => getLocalizedActivityModuleConfig(moduleType, locale),
+    [moduleType, locale],
+  );
 
   const columns = useMemo<DataTableColumn<ActivityRecord>[]>(() => {
     const base: DataTableColumn<ActivityRecord>[] = [
@@ -75,14 +80,14 @@ export function ActivitiesTable({
               {activity.subject}
             </Link>
             <p className="truncate text-xs text-slate-500">
-              {activity.accountName ?? "No account"}
+              {activity.accountName ?? tr("No account", "Chưa gắn công ty")}
             </p>
           </div>
         ),
       },
       {
         key: "related",
-        header: "Related To",
+        header: tr("Related To", "Liên quan đến"),
         renderCell: (activity) => (
           <div className="min-w-40">
             <p className="text-slate-700">{activity.contactName ?? "—"}</p>
@@ -96,25 +101,25 @@ export function ActivitiesTable({
       },
       {
         key: "status",
-        header: "Status",
+        header: tr("Status", "Trạng thái"),
         sortKey: "status",
         renderCell: (activity) => (
           <span
             className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_BADGE_CLASSES[activity.status]}`}
           >
-            {getActivityStatusLabel(activity.status)}
+            {getActivityStatusLabel(activity.status, locale)}
           </span>
         ),
       },
       {
         key: "priority",
-        header: "Priority",
+        header: tr("Priority", "Mức ưu tiên"),
         sortKey: "priority",
         renderCell: (activity) => (
           <span
             className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${PRIORITY_BADGE_CLASSES[activity.priority]}`}
           >
-            {getActivityPriorityLabel(activity.priority)}
+            {getActivityPriorityLabel(activity.priority, locale)}
           </span>
         ),
       },
@@ -123,11 +128,11 @@ export function ActivitiesTable({
     if (moduleType === "TASK") {
       base.push({
         key: "dueAt",
-        header: "Due Date",
+        header: tr("Due Date", "Hạn hoàn thành"),
         sortKey: "dueAt",
         renderCell: (activity) => (
           <span className="whitespace-nowrap text-xs text-slate-600">
-            {formatActivityDate(activity.dueAt)}
+            {activity.dueAt ? formatDate(activity.dueAt) : "—"}
           </span>
         ),
       });
@@ -135,27 +140,27 @@ export function ActivitiesTable({
       base.push(
         {
           key: "startAt",
-          header: "Start",
+          header: tr("Start", "Bắt đầu"),
           sortKey: "startAt",
           renderCell: (activity) => (
             <span className="whitespace-nowrap text-xs text-slate-600">
-              {formatActivityDateTime(activity.startAt)}
+              {activity.startAt ? formatDateTime(activity.startAt) : "—"}
             </span>
           ),
         },
         {
           key: "endAt",
-          header: "End",
+          header: tr("End", "Kết thúc"),
           sortKey: "endAt",
           renderCell: (activity) => (
             <span className="whitespace-nowrap text-xs text-slate-600">
-              {formatActivityDateTime(activity.endAt)}
+              {activity.endAt ? formatDateTime(activity.endAt) : "—"}
             </span>
           ),
         },
         {
           key: "location",
-          header: "Location",
+          header: tr("Location", "Địa điểm"),
           renderCell: (activity) => (
             <span className="whitespace-nowrap text-slate-700">
               {activity.location ?? "—"}
@@ -167,39 +172,42 @@ export function ActivitiesTable({
       base.push(
         {
           key: "startAt",
-          header: "Call Start",
+          header: tr("Call Start", "Thời điểm gọi"),
           sortKey: "startAt",
           renderCell: (activity) => (
             <span className="whitespace-nowrap text-xs text-slate-600">
-              {formatActivityDateTime(activity.startAt)}
+              {activity.startAt ? formatDateTime(activity.startAt) : "—"}
             </span>
           ),
         },
         {
           key: "callDirection",
-          header: "Direction",
+          header: tr("Direction", "Hướng gọi"),
           renderCell: (activity) => (
             <span className="whitespace-nowrap text-slate-700">
-              {getCallDirectionLabel(activity.callDirection)}
+              {getCallDirectionLabel(activity.callDirection, locale)}
             </span>
           ),
         },
         {
           key: "durationMinutes",
-          header: "Duration",
+          header: tr("Duration", "Thời lượng"),
           sortKey: "durationMinutes",
           align: "right",
           renderCell: (activity) => (
             <span className="whitespace-nowrap text-xs text-slate-600">
               {activity.durationMinutes !== null
-                ? `${activity.durationMinutes} min`
+                ? tr(
+                    `${activity.durationMinutes} min`,
+                    `${activity.durationMinutes} phút`,
+                  )
                 : "—"}
             </span>
           ),
         },
         {
           key: "callResult",
-          header: "Result",
+          header: tr("Result", "Kết quả"),
           renderCell: (activity) => (
             <span className="whitespace-nowrap text-slate-700">
               {activity.callResult ?? "—"}
@@ -212,34 +220,42 @@ export function ActivitiesTable({
     base.push(
       {
         key: "owner",
-        header: "Assigned To",
+        header: tr("Assigned To", "Người phụ trách"),
         renderCell: (activity) => (
           <span className="whitespace-nowrap text-slate-700">
-            {activity.owner?.name ?? "Unassigned"}
+            {activity.owner?.name ?? tr("Unassigned", "Chưa phân công")}
           </span>
         ),
       },
       {
         key: "createdAt",
-        header: "Created",
+        header: tr("Created", "Ngày tạo"),
         sortKey: "createdAt",
         renderCell: (activity) => (
           <time
             dateTime={activity.createdAt}
             className="whitespace-nowrap text-xs text-slate-500"
           >
-            {new Date(activity.createdAt).toLocaleDateString()}
+            {formatDate(activity.createdAt)}
           </time>
         ),
       },
     );
 
     return base;
-  }, [config.basePath, config.subjectLabel, moduleType]);
+  }, [
+    config.basePath,
+    config.subjectLabel,
+    formatDate,
+    formatDateTime,
+    locale,
+    moduleType,
+    tr,
+  ]);
 
   return (
     <DataTable
-      caption={`CRM ${config.plural}`}
+      caption={tr(`CRM ${config.plural}`, `Danh sách ${config.plural.toLowerCase()}`)}
       rows={activities}
       columns={columns}
       selectedIds={selectedIds}
@@ -249,10 +265,14 @@ export function ActivitiesTable({
       onSortChange={onSortChange}
       getRowLabel={(activity) => activity.subject}
       loading={loading}
+      topBar={topBar}
       renderRowActions={(activity) => (
         <Menu>
           <MenuTrigger
-            aria-label={`Actions for ${activity.subject}`}
+            aria-label={tr(
+              `Actions for ${activity.subject}`,
+              `Thao tác cho ${activity.subject}`,
+            )}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
           >
             <EllipsisVerticalIcon className="h-4 w-4" aria-hidden="true" />
@@ -269,7 +289,10 @@ export function ActivitiesTable({
               <MenuItemIcon>
                 <EyeIcon className="h-4 w-4" aria-hidden="true" />
               </MenuItemIcon>
-              View {config.singular}
+              {tr(
+                `View ${config.singular}`,
+                `Xem ${config.singular.toLowerCase()}`,
+              )}
             </MenuItem>
             <MenuItem
               render={
@@ -280,7 +303,10 @@ export function ActivitiesTable({
               <MenuItemIcon>
                 <PencilIcon className="h-4 w-4" aria-hidden="true" />
               </MenuItemIcon>
-              Modify {config.singular}
+              {tr(
+                `Modify ${config.singular}`,
+                `Chỉnh sửa ${config.singular.toLowerCase()}`,
+              )}
             </MenuItem>
             <MenuSeparator className="my-1 h-px bg-slate-100" />
             <MenuItem
@@ -291,7 +317,10 @@ export function ActivitiesTable({
               <MenuItemIcon>
                 <Trash2Icon className="h-4 w-4" aria-hidden="true" />
               </MenuItemIcon>
-              Delete {config.singular}
+              {tr(
+                `Delete ${config.singular}`,
+                `Xóa ${config.singular.toLowerCase()}`,
+              )}
             </MenuItem>
           </MenuContent>
         </Menu>
@@ -299,7 +328,10 @@ export function ActivitiesTable({
       emptyState={
         <div className="space-y-2 py-4">
           <p className="text-sm font-medium text-slate-700">
-            No {config.plural.toLowerCase()} match your current filters.
+            {tr(
+              `No ${config.plural.toLowerCase()} match your current filters.`,
+              `Không có ${config.plural.toLowerCase()} nào khớp với bộ lọc hiện tại.`,
+            )}
           </p>
           <div className="flex items-center justify-center gap-3">
             {onResetFilters ? (
@@ -308,14 +340,17 @@ export function ActivitiesTable({
                 onClick={onResetFilters}
                 className="text-sm font-medium text-blue-700 hover:underline"
               >
-                Reset filters
+                {tr("Reset filters", "Đặt lại bộ lọc")}
               </button>
             ) : null}
             <Link
               href={`${config.basePath}/new`}
               className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
             >
-              Create {config.singular}
+              {tr(
+                `Create ${config.singular}`,
+                `Tạo ${config.singular.toLowerCase()}`,
+              )}
             </Link>
           </div>
         </div>

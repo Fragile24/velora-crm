@@ -16,6 +16,8 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { CheckIcon, GlobeIcon, LockIcon, UsersIcon, XIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { OrganizationRole } from "@/features/organization/organization.types";
+import { useI18n } from "@/lib/i18n/i18n-context";
+import { useTenant } from "@/lib/tenant-context";
 import type {
   AnalyticsDashboardSummary,
   CreateDashboardPayload,
@@ -32,26 +34,34 @@ interface CreateDashboardDialogProps {
 
 const VISIBILITY_OPTIONS: readonly {
   value: DashboardVisibility;
-  label: string;
-  description: string;
+  labelEn: string;
+  labelVi: string;
+  descriptionEn: string;
+  descriptionVi: string;
   icon: typeof GlobeIcon;
 }[] = [
   {
     value: "ALL_USERS",
-    label: "All Users",
-    description: "Visible to everyone in this workspace.",
+    labelEn: "All Users",
+    labelVi: "Tất cả người dùng",
+    descriptionEn: "Visible to everyone in this workspace.",
+    descriptionVi: "Hiển thị với mọi thành viên trong không gian làm việc này.",
     icon: GlobeIcon,
   },
   {
     value: "ONLY_ME",
-    label: "Only Me",
-    description: "Private to you (admins/owners retain audit visibility).",
+    labelEn: "Only Me",
+    labelVi: "Chỉ mình tôi",
+    descriptionEn: "Private to you (admins/owners retain audit visibility).",
+    descriptionVi: "Riêng tư với bạn (quản trị viên/chủ sở hữu vẫn có quyền xem kiểm tra).",
     icon: LockIcon,
   },
   {
     value: "CUSTOM",
-    label: "Selected Roles",
-    description: "Share with specific roles.",
+    labelEn: "Selected Roles",
+    labelVi: "Vai trò được chọn",
+    descriptionEn: "Share with specific roles.",
+    descriptionVi: "Chia sẻ với các vai trò cụ thể.",
     icon: UsersIcon,
   },
 ];
@@ -63,6 +73,9 @@ export function CreateDashboardDialog({
   roles,
   onSubmit,
 }: CreateDashboardDialogProps) {
+  const { tr } = useI18n();
+  const { hasFeature } = useTenant();
+  const roleVisibilityEnabled = hasFeature("dashboardRoleVisibility");
   const [name, setName] = useState(editing?.name ?? "");
   const [description, setDescription] = useState(editing?.description ?? "");
   const [visibility, setVisibility] = useState<DashboardVisibility>(
@@ -101,7 +114,9 @@ export function CreateDashboardDialog({
       onOpenChange(false);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to save dashboard",
+        err instanceof Error
+          ? err.message
+          : tr("Failed to save dashboard", "Không thể lưu bảng điều khiển"),
       );
     } finally {
       setSubmitting(false);
@@ -115,16 +130,24 @@ export function CreateDashboardDialog({
         <div className="flex items-start justify-between gap-4">
           <div>
             <DialogTitle className="text-lg font-semibold text-slate-900">
-              {editing ? "Dashboard Settings" : "Create Dashboard"}
+              {editing
+                ? tr("Dashboard Settings", "Cài đặt bảng điều khiển")
+                : tr("Create Dashboard", "Tạo bảng điều khiển")}
             </DialogTitle>
             <DialogDescription className="mt-1 text-sm text-slate-500">
               {editing
-                ? "Update the dashboard name, description, and sharing visibility."
-                : "Assemble KPIs, charts, funnels, targets, and cohorts in a custom dashboard."}
+                ? tr(
+                    "Update the dashboard name, description, and sharing visibility.",
+                    "Cập nhật tên, mô tả và quyền chia sẻ bảng điều khiển.",
+                  )
+                : tr(
+                    "Assemble KPIs, charts, funnels, targets, and cohorts in a custom dashboard.",
+                    "Kết hợp KPI, biểu đồ, phễu, mục tiêu và phân tích nhóm trong bảng điều khiển tùy chỉnh.",
+                  )}
             </DialogDescription>
           </div>
           <DialogClose
-            aria-label="Close dialog"
+            aria-label={tr("Close dialog", "Đóng hộp thoại")}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
           >
             <XIcon className="h-4 w-4" aria-hidden="true" />
@@ -134,26 +157,30 @@ export function CreateDashboardDialog({
         <form onSubmit={handleSubmit} className="mt-5 space-y-5">
           <Field name="name">
             <FieldLabel className="text-sm font-medium text-slate-700">
-              Dashboard Name <span className="text-red-600">*</span>
+              {tr("Dashboard Name", "Tên bảng điều khiển")}{" "}
+              <span className="text-red-600">*</span>
             </FieldLabel>
             <Input
               required
               value={name}
               onValueChange={setName}
-              placeholder="Q4 Executive Revenue"
+              placeholder={tr("Q4 Executive Revenue", "Doanh thu điều hành Q4")}
               className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900"
             />
           </Field>
 
           <Field name="description">
             <FieldLabel className="text-sm font-medium text-slate-700">
-              Description
+              {tr("Description", "Mô tả")}
             </FieldLabel>
             <Textarea
               rows={3}
               value={description}
               onValueChange={setDescription}
-              placeholder="Track quarterly quota attainment, stage velocity, and rep leaderboard…"
+              placeholder={tr(
+                "Track quarterly quota attainment, stage velocity, and rep leaderboard…",
+                "Theo dõi tiến độ chỉ tiêu quý, tốc độ qua giai đoạn và bảng xếp hạng nhân viên…",
+              )}
               className="w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900"
             />
           </Field>
@@ -161,36 +188,47 @@ export function CreateDashboardDialog({
           {!editing?.isSystem ? (
             <fieldset className="space-y-2.5">
               <legend className="text-sm font-medium text-slate-700">
-                Visibility & Sharing
+                {tr("Visibility & Sharing", "Hiển thị & Chia sẻ")}
               </legend>
               <div className="grid gap-2.5 sm:grid-cols-3">
                 {VISIBILITY_OPTIONS.map((opt) => {
                   const Icon = opt.icon;
                   const selected = visibility === opt.value;
+                  const locked = opt.value === "CUSTOM" && !roleVisibilityEnabled;
                   return (
                     <label
                       key={opt.value}
-                      className="analytics-choice-card flex cursor-pointer flex-col gap-1.5 rounded-lg p-3"
+                      className={`analytics-choice-card flex flex-col gap-1.5 rounded-lg p-3 ${
+                        locked ? "cursor-not-allowed opacity-55" : "cursor-pointer"
+                      }`}
                     >
                       <input
                         type="radio"
                         name="visibility"
                         value={opt.value}
+                        disabled={locked}
                         checked={selected}
-                        onChange={() => setVisibility(opt.value)}
+                        onChange={() => {
+                          if (!locked) setVisibility(opt.value);
+                        }}
                         className="visually-hidden"
                       />
                       <span className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-900">
                         <span className="flex items-center gap-1.5">
                           <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                          {opt.label}
+                          {tr(opt.labelEn, opt.labelVi)}
                         </span>
                         {selected ? (
                           <CheckIcon className="h-3.5 w-3.5" aria-hidden="true" />
                         ) : null}
                       </span>
                       <span className="text-[11px] leading-snug text-slate-500">
-                        {opt.description}
+                        {locked
+                          ? tr(
+                              "Share with specific roles (Scale plan).",
+                              "Chia sẻ với các vai trò cụ thể (gói Scale).",
+                            )
+                          : tr(opt.descriptionEn, opt.descriptionVi)}
                       </span>
                     </label>
                   );
@@ -200,11 +238,14 @@ export function CreateDashboardDialog({
               {visibility === "CUSTOM" ? (
                 <div className="space-y-2 rounded-lg bg-slate-50 p-3.5">
                   <p className="text-xs font-medium text-slate-700">
-                    Choose roles with access
+                    {tr("Choose roles with access", "Chọn vai trò được phép truy cập")}
                   </p>
                   {roles.length === 0 ? (
                     <p className="text-xs text-slate-500">
-                      No roles loaded. Save to grant creator & admin access.
+                      {tr(
+                        "No roles loaded. Save to grant creator & admin access.",
+                        "Chưa tải được danh sách vai trò. Lưu để cấp quyền cho người tạo và quản trị viên.",
+                      )}
                     </p>
                   ) : (
                     <div className="grid gap-2 sm:grid-cols-2">
@@ -251,7 +292,7 @@ export function CreateDashboardDialog({
               type="button"
               className="inline-flex h-10 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
-              Cancel
+              {tr("Cancel", "Hủy")}
             </DialogClose>
             <Button
               type="submit"
@@ -259,10 +300,10 @@ export function CreateDashboardDialog({
               className="inline-flex h-10 items-center rounded-lg bg-blue-700 px-5 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50"
             >
               {submitting
-                ? "Saving…"
+                ? tr("Saving…", "Đang lưu…")
                 : editing
-                  ? "Save Changes"
-                  : "Create Dashboard"}
+                  ? tr("Save Changes", "Lưu thay đổi")
+                  : tr("Create Dashboard", "Tạo bảng điều khiển")}
             </Button>
           </div>
         </form>

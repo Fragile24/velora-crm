@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import { DetailField } from "@/components/crm/detail-field";
 import { DetailTabs } from "@/components/crm/detail-tabs";
@@ -31,12 +31,10 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { deleteActivity, getActivity } from "../activities.api";
 import {
-  ACTIVITY_MODULE_CONFIG,
-  formatActivityDate,
-  formatActivityDateTime,
   getActivityPriorityLabel,
   getActivityStatusLabel,
   getCallDirectionLabel,
+  getLocalizedActivityModuleConfig,
   PRIORITY_BADGE_CLASSES,
   STATUS_BADGE_CLASSES,
 } from "../activities.constants";
@@ -49,10 +47,13 @@ export function ActivityDetailView({
   moduleType: ActivityModuleType;
   activityId: string;
 }) {
-  const config = ACTIVITY_MODULE_CONFIG[moduleType];
   const router = useRouter();
   const { tenantSlug } = useTenant();
-  const { t } = useI18n();
+  const { t, tr, locale, formatDate, formatDateTime } = useI18n();
+  const config = useMemo(
+    () => getLocalizedActivityModuleConfig(moduleType, locale),
+    [moduleType, locale],
+  );
   const timelineEntityLabel = t(
     moduleType === "TASK"
       ? "timeline.entity.task"
@@ -76,7 +77,9 @@ export function ActivityDetailView({
       })
       .catch((err) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : "Record not found");
+        setError(
+          err instanceof Error ? err.message : "__record_not_found__",
+        );
         setLoading(false);
       });
     return () => {
@@ -87,29 +90,37 @@ export function ActivityDetailView({
   const handleDelete = async () => {
     if (!activity) return;
     await deleteActivity(moduleType, activity.id, tenantSlug);
-    toast.success(`Deleted ${activity.subject}`);
+    toast.success(
+      tr(`Deleted ${activity.subject}`, `Đã xóa ${activity.subject}`),
+    );
     router.push(config.basePath);
   };
 
   if (loading) {
     return (
       <div className={CRM_FORM_BODY_CLASS}>
-        <p className="text-sm text-slate-500">Loading details…</p>
+        <p className="text-sm text-slate-500">
+          {tr("Loading details…", "Đang tải chi tiết…")}
+        </p>
       </div>
     );
   }
 
   if (error || !activity) {
+    const resolvedError =
+      !error || error === "__record_not_found__"
+        ? tr("Record not found", "Không tìm thấy bản ghi")
+        : error;
     return (
       <div className={`${CRM_FORM_BODY_CLASS} space-y-4`}>
         <p role="alert" className="text-sm text-red-600">
-          {error ?? "Record not found"}
+          {resolvedError}
         </p>
         <Link
           href={config.basePath}
           className="text-sm font-medium text-blue-700 hover:underline"
         >
-          ← Back to {config.plural}
+          ← {tr(`Back to ${config.plural}`, `Quay lại ${config.plural.toLowerCase()}`)}
         </Link>
       </div>
     );
@@ -125,7 +136,12 @@ export function ActivityDetailView({
               className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900"
             >
               <ArrowLeftIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Back to {config.plural}</span>
+              <span>
+                {tr(
+                  `Back to ${config.plural}`,
+                  `Quay lại ${config.plural.toLowerCase()}`,
+                )}
+              </span>
             </Link>
 
             <div className="min-w-0">
@@ -134,12 +150,12 @@ export function ActivityDetailView({
                 <span
                   className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${STATUS_BADGE_CLASSES[activity.status]}`}
                 >
-                  {getActivityStatusLabel(activity.status)}
+                  {getActivityStatusLabel(activity.status, locale)}
                 </span>
                 <span
                   className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${PRIORITY_BADGE_CLASSES[activity.priority]}`}
                 >
-                  {getActivityPriorityLabel(activity.priority)}
+                  {getActivityPriorityLabel(activity.priority, locale)}
                 </span>
               </div>
               <p className={CRM_FORM_SUBTITLE_CLASS}>
@@ -156,7 +172,7 @@ export function ActivityDetailView({
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               <PrinterIcon className="h-4 w-4" aria-hidden="true" />
-              <span>Print</span>
+              <span>{tr("Print", "In")}</span>
             </Button>
             <Button
               render={
@@ -165,14 +181,19 @@ export function ActivityDetailView({
               className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
             >
               <PencilIcon className="h-4 w-4" aria-hidden="true" />
-              <span>Edit {config.singular}</span>
+              <span>
+                {tr(
+                  `Edit ${config.singular}`,
+                  `Chỉnh sửa ${config.singular.toLowerCase()}`,
+                )}
+              </span>
             </Button>
             <Button
               onClick={() => setDeleteOpen(true)}
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-sm font-medium text-red-600 hover:bg-red-50"
             >
               <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-              <span>Delete</span>
+              <span>{tr("Delete", "Xóa")}</span>
             </Button>
           </div>
         </div>
@@ -190,88 +211,118 @@ export function ActivityDetailView({
         >
           <section className={CRM_FORM_SECTION_CLASS}>
             <h2 className={CRM_FORM_LEGEND_CLASS}>
-              {config.singular} Information
+              {tr(
+                `${config.singular} Information`,
+                `Thông tin ${config.singular.toLowerCase()}`,
+              )}
             </h2>
             <dl className={CRM_FORM_GRID_CLASS}>
               <DetailField
-                label="Assigned To"
-                value={activity.owner?.name ?? "Unassigned"}
+                label={tr("Assigned To", "Người phụ trách")}
+                value={
+                  activity.owner?.name ?? tr("Unassigned", "Chưa phân công")
+                }
               />
               <DetailField
                 label={config.subjectLabel}
                 value={activity.subject}
               />
-              <DetailField label="Account" value={activity.accountName} />
-              <DetailField label="Contact" value={activity.contactName} />
-              <DetailField label="Deal" value={activity.dealTitle} />
               <DetailField
-                label="Status"
-                value={getActivityStatusLabel(activity.status)}
+                label={tr("Account", "Công ty")}
+                value={activity.accountName}
               />
               <DetailField
-                label="Priority"
-                value={getActivityPriorityLabel(activity.priority)}
+                label={tr("Contact", "Liên hệ")}
+                value={activity.contactName}
+              />
+              <DetailField
+                label={tr("Deal", "Cơ hội")}
+                value={activity.dealTitle}
+              />
+              <DetailField
+                label={tr("Status", "Trạng thái")}
+                value={getActivityStatusLabel(activity.status, locale)}
+              />
+              <DetailField
+                label={tr("Priority", "Mức ưu tiên")}
+                value={getActivityPriorityLabel(activity.priority, locale)}
               />
               {moduleType === "TASK" ? (
                 <DetailField
-                  label="Due Date"
-                  value={formatActivityDate(activity.dueAt)}
+                  label={tr("Due Date", "Hạn hoàn thành")}
+                  value={activity.dueAt ? formatDate(activity.dueAt) : "—"}
                 />
               ) : null}
               {moduleType === "MEETING" ? (
                 <>
                   <DetailField
-                    label="Start"
-                    value={formatActivityDateTime(activity.startAt)}
+                    label={tr("Start", "Bắt đầu")}
+                    value={
+                      activity.startAt ? formatDateTime(activity.startAt) : "—"
+                    }
                   />
                   <DetailField
-                    label="End"
-                    value={formatActivityDateTime(activity.endAt)}
+                    label={tr("End", "Kết thúc")}
+                    value={
+                      activity.endAt ? formatDateTime(activity.endAt) : "—"
+                    }
                   />
-                  <DetailField label="Location" value={activity.location} />
+                  <DetailField
+                    label={tr("Location", "Địa điểm")}
+                    value={activity.location}
+                  />
                 </>
               ) : null}
               {moduleType === "CALL" ? (
                 <>
                   <DetailField
-                    label="Call Start"
-                    value={formatActivityDateTime(activity.startAt)}
+                    label={tr("Call Start", "Thời điểm gọi")}
+                    value={
+                      activity.startAt ? formatDateTime(activity.startAt) : "—"
+                    }
                   />
                   <DetailField
-                    label="Duration"
+                    label={tr("Duration", "Thời lượng")}
                     value={
                       activity.durationMinutes !== null
-                        ? `${activity.durationMinutes} minutes`
+                        ? tr(
+                            `${activity.durationMinutes} minutes`,
+                            `${activity.durationMinutes} phút`,
+                          )
                         : null
                     }
                   />
                   <DetailField
-                    label="Call Direction"
-                    value={getCallDirectionLabel(activity.callDirection)}
+                    label={tr("Call Direction", "Hướng gọi")}
+                    value={getCallDirectionLabel(
+                      activity.callDirection,
+                      locale,
+                    )}
                   />
                   <DetailField
-                    label="Call Result"
+                    label={tr("Call Result", "Kết quả cuộc gọi")}
                     value={activity.callResult}
                   />
                 </>
               ) : null}
               <DetailField
-                label="Created"
-                value={new Date(activity.createdAt).toLocaleString()}
+                label={tr("Created", "Ngày tạo")}
+                value={formatDateTime(activity.createdAt)}
               />
               <DetailField
-                label="Last Updated"
-                value={new Date(activity.updatedAt).toLocaleString()}
+                label={tr("Last Updated", "Cập nhật lần cuối")}
+                value={formatDateTime(activity.updatedAt)}
               />
             </dl>
           </section>
 
           <section className={CRM_FORM_SECTION_CLASS}>
             <h2 className={CRM_FORM_LEGEND_CLASS}>
-              Description Information
+              {tr("Description Information", "Thông tin mô tả")}
             </h2>
             <p className="whitespace-pre-wrap text-base leading-7 text-slate-700">
-              {activity.body || "No description provided."}
+              {activity.body ||
+                tr("No description provided.", "Chưa có mô tả.")}
             </p>
           </section>
 
@@ -291,9 +342,15 @@ export function ActivityDetailView({
       <ConfirmDeleteDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        title={`Delete ${activity.subject}?`}
-        description={`This permanently deletes this ${config.singular.toLowerCase()} from the workspace.`}
-        confirmLabel={`Delete ${config.singular}`}
+        title={tr(`Delete ${activity.subject}?`, `Xóa ${activity.subject}?`)}
+        description={tr(
+          `This permanently deletes this ${config.singular.toLowerCase()} from the workspace.`,
+          `Thao tác này sẽ xóa vĩnh viễn ${config.singular.toLowerCase()} này khỏi không gian làm việc.`,
+        )}
+        confirmLabel={tr(
+          `Delete ${config.singular}`,
+          `Xóa ${config.singular.toLowerCase()}`,
+        )}
         onConfirm={handleDelete}
       />
     </div>

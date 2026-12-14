@@ -13,6 +13,7 @@ import {
   CRM_FORM_SECTION_CLASS,
   CRM_FORM_TEXTAREA_CLASS,
 } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import type { ActivityFormValues } from "../activities.types";
 
 interface ActivityDescriptionSectionProps {
@@ -27,20 +28,27 @@ export function ActivityDescriptionSection({
   values,
   onChange,
 }: ActivityDescriptionSectionProps) {
+  const { tr } = useI18n();
+
   return (
     <FieldSet className={CRM_FORM_SECTION_CLASS}>
       <FieldLegend className={CRM_FORM_LEGEND_CLASS}>
-        Description Information
+        {tr("Description Information", "Thông tin mô tả")}
       </FieldLegend>
 
       <Field name="body">
-        <FieldLabel className={CRM_FORM_LABEL_CLASS}>Description</FieldLabel>
+        <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+          {tr("Description", "Mô tả")}
+        </FieldLabel>
         <Textarea
           autoResize
           rows={4}
           value={values.body}
           onValueChange={(value) => onChange("body", value)}
-          placeholder="Add notes, agenda, call summary, or next steps…"
+          placeholder={tr(
+            "Add notes, agenda, call summary, or next steps…",
+            "Thêm ghi chú, nội dung cuộc họp, tóm tắt cuộc gọi hoặc bước tiếp theo…",
+          )}
           className={CRM_FORM_TEXTAREA_CLASS}
         />
       </Field>

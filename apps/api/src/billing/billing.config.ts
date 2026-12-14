@@ -1,7 +1,30 @@
+import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
 import type { PriceCurrency } from './billing.constants.js';
 
 function readEnv(name: string): string {
   return process.env[name]?.trim() ?? '';
+}
+
+export const MAX_OPEN_BANK_PAYMENTS = 3;
+export const STRIPE_PAST_DUE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function getBillingReviewerEmails(): Set<string> {
+  const raw = readEnv('BILLING_ADMIN_EMAILS');
+  if (!raw) return new Set();
+  return new Set(
+    raw
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
+export function isBillingReviewer(email: string | null | undefined): boolean {
+  if (!email) return false;
+  if (isPlatformAdmin(email)) return true;
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  return getBillingReviewerEmails().has(normalized);
 }
 
 export interface BillingWebUrls {

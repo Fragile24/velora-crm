@@ -8,7 +8,11 @@ import type {
   TenantPlan,
 } from '../../generated/prisma/client.js';
 import type { PublicProviderStatus } from '../billing.config.js';
-import type { PriceCurrency } from '../billing.constants.js';
+import type {
+  PlanFeatureMap,
+  PlanLimits,
+  PriceCurrency,
+} from '../billing.constants.js';
 
 export interface BillingCheckoutDto {
   plan: TenantPlan;
@@ -44,19 +48,42 @@ export interface BillingSubscriptionDto {
 }
 
 export interface BillingPlanDto {
-  id: string;
+  id: TenantPlan;
   name: string;
   summary: string;
+  recommended: boolean;
   features: readonly string[];
+  limits: PlanLimits;
+  entitlements: PlanFeatureMap;
   prices: Record<PriceCurrency, Record<BillingInterval, number>>;
+}
+
+export interface WorkspaceUsageDto {
+  members: number;
+  activeMembers: number;
+  pendingInvitations: number;
+  records: number;
+  storageBytes: number;
+  customDashboards: number;
+}
+
+export interface WorkspaceEntitlementsDto {
+  plan: TenantPlan;
+  planName: string;
+  limits: PlanLimits;
+  entitlements: PlanFeatureMap;
+  usage: WorkspaceUsageDto;
 }
 
 export interface BillingOverviewDto {
   plan: TenantPlan;
+  planName: string;
   subscription: BillingSubscriptionDto | null;
+  usage: WorkspaceUsageDto;
   plans: BillingPlanDto[];
   providers: PublicProviderStatus;
   payments: BillingPaymentDto[];
+  canReviewBankTransfers: boolean;
 }
 
 export interface BillingCheckoutResponseDto {

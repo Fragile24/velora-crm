@@ -18,10 +18,12 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
+import { useMemo } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TenantMember } from "@/lib/tenant-context";
 import {
-  ACCOUNT_TYPE_OPTIONS,
-  INDUSTRY_OPTIONS,
+  getAccountTypeOptions,
+  getIndustryOptions,
 } from "../accounts.constants";
 import type { AccountFilters, AccountType } from "../accounts.types";
 
@@ -38,21 +40,31 @@ export function AccountsFilterPanel({
   onChange,
   onReset,
 }: AccountsFilterPanelProps) {
-  const ownerOptions = [
-    { value: "__any__", label: "All Owners" },
-    ...members.map((member) => ({
-      value: member.userId,
-      label: member.name,
-    })),
-  ];
+  const { tr, locale } = useI18n();
 
-  const industryOptions = [
-    { value: "__any__", label: "All Industries" },
-    ...INDUSTRY_OPTIONS.map((industry) => ({
-      value: industry,
-      label: industry,
-    })),
-  ];
+  const accountTypeOptions = useMemo(
+    () => getAccountTypeOptions(locale),
+    [locale],
+  );
+
+  const ownerOptions = useMemo(
+    () => [
+      { value: "__any__", label: tr("All Owners", "Tất cả người phụ trách") },
+      ...members.map((member) => ({
+        value: member.userId,
+        label: member.name,
+      })),
+    ],
+    [members, tr],
+  );
+
+  const industryOptions = useMemo(
+    () => [
+      { value: "__any__", label: tr("All Industries", "Tất cả ngành nghề") },
+      ...getIndustryOptions(locale),
+    ],
+    [locale, tr],
+  );
 
   const update = <K extends keyof AccountFilters>(
     key: K,
@@ -66,21 +78,21 @@ export function AccountsFilterPanel({
       <search>
         <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
           <h2 className="text-sm font-semibold text-slate-900">
-            Filter Accounts
+            {tr("Filter Accounts", "Lọc công ty")}
           </h2>
           <Button
             onClick={onReset}
             className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
           >
             <RotateCcwIcon className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Reset</span>
+            <span>{tr("Reset", "Đặt lại")}</span>
           </Button>
         </div>
 
         <div className="space-y-4">
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Search
+              {tr("Search", "Tìm kiếm")}
             </FieldLabel>
             <InputGroup className="flex items-center rounded-md border border-slate-300 bg-white px-2.5 focus-within:border-blue-600 ">
               <SearchIcon
@@ -91,14 +103,17 @@ export function AccountsFilterPanel({
                 type="text"
                 value={filters.search}
                 onValueChange={(value) => update("search", value)}
-                placeholder="Name, domain, industry…"
+                placeholder={tr(
+                  "Name, domain, industry…",
+                  "Tên, tên miền, ngành nghề…",
+                )}
                 autoCorrect="off"
                 autoCapitalize="none"
                 spellCheck={false}
                 className="h-8 w-full border-0 bg-transparent px-2 text-sm text-slate-900 outline-none placeholder:text-slate-400"
               />
               <InputClear
-                aria-label="Clear search"
+                aria-label={tr("Clear search", "Xóa tìm kiếm")}
                 className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:text-slate-700"
               >
                 <XIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -108,24 +123,27 @@ export function AccountsFilterPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Type
+              {tr("Type", "Loại")}
             </FieldLabel>
             <Select
               multiple
-              items={ACCOUNT_TYPE_OPTIONS}
+              items={accountTypeOptions}
               value={filters.type}
               onValueChange={(next) => update("type", next as AccountType[])}
-              placeholder="Any type"
+              placeholder={tr("Any type", "Mọi loại")}
             >
               <SelectTrigger className="flex h-8 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-800">
-                <SelectValue maxLabels={1} getMoreLabel={(c) => `+${c} more`} />
+                <SelectValue
+                  maxLabels={1}
+                  getMoreLabel={(c) => tr(`+${c} more`, `+${c} mục khác`)}
+                />
                 <ChevronDownIcon
                   className="h-3.5 w-3.5 text-slate-500"
                   aria-hidden="true"
                 />
               </SelectTrigger>
               <SelectContent className="max-h-60 min-w-56 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                {ACCOUNT_TYPE_OPTIONS.map((option) => (
+                {accountTypeOptions.map((option) => (
                   <SelectItem
                     key={option.value}
                     value={option.value}
@@ -146,7 +164,7 @@ export function AccountsFilterPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Account Owner
+              {tr("Account Owner", "Người phụ trách")}
             </FieldLabel>
             <Select
               items={ownerOptions}
@@ -184,7 +202,7 @@ export function AccountsFilterPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Industry
+              {tr("Industry", "Ngành nghề")}
             </FieldLabel>
             <Select
               items={industryOptions}
@@ -223,23 +241,23 @@ export function AccountsFilterPanel({
           <div className="grid grid-cols-2 gap-2">
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Country
+                {tr("Country", "Quốc gia")}
               </FieldLabel>
               <Input
                 value={filters.country}
                 onValueChange={(value) => update("country", value)}
-                placeholder="e.g. USA"
+                placeholder={tr("e.g. USA", "VD: Việt Nam")}
                 className="h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-900"
               />
             </Field>
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                City
+                {tr("City", "Thành phố")}
               </FieldLabel>
               <Input
                 value={filters.city}
                 onValueChange={(value) => update("city", value)}
-                placeholder="e.g. Austin"
+                placeholder={tr("e.g. Austin", "VD: TP. Hồ Chí Minh")}
                 className="h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-900"
               />
             </Field>
@@ -248,7 +266,7 @@ export function AccountsFilterPanel({
           <div className="grid grid-cols-2 gap-2">
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Min Revenue
+                {tr("Min Revenue", "Doanh thu tối thiểu")}
               </FieldLabel>
               <Input
                 inputMode="numeric"
@@ -260,13 +278,13 @@ export function AccountsFilterPanel({
             </Field>
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Max Revenue
+                {tr("Max Revenue", "Doanh thu tối đa")}
               </FieldLabel>
               <Input
                 inputMode="numeric"
                 value={filters.maxRevenue}
                 onValueChange={(value) => update("maxRevenue", value)}
-                placeholder="Any"
+                placeholder={tr("Any", "Bất kỳ")}
                 className="h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-900"
               />
             </Field>

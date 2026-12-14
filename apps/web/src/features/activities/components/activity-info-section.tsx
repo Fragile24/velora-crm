@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@ui-sdk/react/select";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import type { RefObject } from "react";
+import { useMemo, type RefObject } from "react";
 import {
   CRM_FORM_ERROR_CLASS,
   CRM_FORM_GRID_CLASS,
@@ -34,12 +34,13 @@ import {
   CRM_FORM_SELECT_ITEM_CLASS,
   CRM_FORM_SELECT_TRIGGER_CLASS,
 } from "@/components/crm/form-styles";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TenantMember } from "@/lib/tenant-context";
 import {
-  ACTIVITY_MODULE_CONFIG,
-  ACTIVITY_PRIORITY_OPTIONS,
-  ACTIVITY_STATUS_OPTIONS,
-  CALL_DIRECTION_OPTIONS,
+  getLocalizedActivityModuleConfig,
+  getLocalizedActivityPriorityOptions,
+  getLocalizedActivityStatusOptions,
+  getLocalizedCallDirectionOptions,
 } from "../activities.constants";
 import type {
   AccountOption,
@@ -76,31 +77,48 @@ export function ActivityInfoSection({
   onChange,
   subjectRef,
 }: ActivityInfoSectionProps) {
-  const config = ACTIVITY_MODULE_CONFIG[moduleType];
+  const { tr, locale } = useI18n();
+  const config = useMemo(
+    () => getLocalizedActivityModuleConfig(moduleType, locale),
+    [moduleType, locale],
+  );
+  const statusOptions = useMemo(
+    () => getLocalizedActivityStatusOptions(locale),
+    [locale],
+  );
+  const priorityOptions = useMemo(
+    () => getLocalizedActivityPriorityOptions(locale),
+    [locale],
+  );
+  const callDirectionOptions = useMemo(
+    () => getLocalizedCallDirectionOptions(locale),
+    [locale],
+  );
 
+  const noneLabel = tr("— None —", "— Không chọn —");
   const ownerOptions = [
-    { value: "__none__", label: "Unassigned" },
+    { value: "__none__", label: tr("Unassigned", "Chưa phân công") },
     ...members.map((member) => ({
       value: member.userId,
       label: member.name,
     })),
   ];
   const accountSelectOptions = [
-    { value: "__none__", label: "— None —" },
+    { value: "__none__", label: noneLabel },
     ...accountOptions.map((account) => ({
       value: account.id,
       label: account.name,
     })),
   ];
   const contactSelectOptions = [
-    { value: "__none__", label: "— None —" },
+    { value: "__none__", label: noneLabel },
     ...contactOptions.map((contact) => ({
       value: contact.id,
       label: contact.fullName,
     })),
   ];
   const dealSelectOptions = [
-    { value: "__none__", label: "— None —" },
+    { value: "__none__", label: noneLabel },
     ...dealOptions.map((deal) => ({
       value: deal.id,
       label: deal.title,
@@ -128,7 +146,10 @@ export function ActivityInfoSection({
   return (
     <FieldSet className={CRM_FORM_SECTION_CLASS}>
       <FieldLegend className={CRM_FORM_LEGEND_CLASS}>
-        {config.singular} Information
+        {tr(
+          `${config.singular} Information`,
+          `Thông tin ${config.singular.toLowerCase()}`,
+        )}
       </FieldLegend>
 
       <div className={CRM_FORM_GRID_CLASS}>
@@ -146,20 +167,28 @@ export function ActivityInfoSection({
             onValueChange={(value) => onChange("subject", value)}
             placeholder={
               moduleType === "MEETING"
-                ? "Quarterly business review"
+                ? tr("Quarterly business review", "Đánh giá kinh doanh theo quý")
                 : moduleType === "CALL"
-                  ? "Follow-up on renewal terms"
-                  : "Follow up on proposal"
+                  ? tr(
+                      "Follow-up on renewal terms",
+                      "Trao đổi về điều khoản gia hạn",
+                    )
+                  : tr("Follow up on proposal", "Theo dõi báo giá")
             }
             className={CRM_FORM_INPUT_CLASS}
           />
           <FieldError match="valueMissing" className={CRM_FORM_ERROR_CLASS}>
-            {config.subjectLabel} is required.
+            {tr(
+              `${config.subjectLabel} is required.`,
+              `Vui lòng nhập ${config.subjectLabel.toLowerCase()}.`,
+            )}
           </FieldError>
         </Field>
 
         <Field name="ownerId">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Assigned To</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Assigned To", "Người phụ trách")}
+          </FieldLabel>
           <Select
             items={ownerOptions}
             value={values.ownerId || "__none__"}
@@ -195,9 +224,11 @@ export function ActivityInfoSection({
         </Field>
 
         <Field name="status">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Status</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Status", "Trạng thái")}
+          </FieldLabel>
           <Select
-            items={ACTIVITY_STATUS_OPTIONS}
+            items={statusOptions}
             value={values.status}
             onValueChange={(next) => {
               if (typeof next === "string" && next) {
@@ -213,7 +244,7 @@ export function ActivityInfoSection({
               />
             </SelectTrigger>
             <SelectContent className={CRM_FORM_SELECT_CONTENT_CLASS}>
-              {ACTIVITY_STATUS_OPTIONS.map((option) => (
+              {statusOptions.map((option) => (
                 <SelectItem
                   key={option.value}
                   value={option.value}
@@ -233,9 +264,11 @@ export function ActivityInfoSection({
         </Field>
 
         <Field name="priority">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Priority</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Priority", "Mức ưu tiên")}
+          </FieldLabel>
           <Select
-            items={ACTIVITY_PRIORITY_OPTIONS}
+            items={priorityOptions}
             value={values.priority}
             onValueChange={(next) => {
               if (typeof next === "string" && next) {
@@ -251,7 +284,7 @@ export function ActivityInfoSection({
               />
             </SelectTrigger>
             <SelectContent className={CRM_FORM_SELECT_CONTENT_CLASS}>
-              {ACTIVITY_PRIORITY_OPTIONS.map((option) => (
+              {priorityOptions.map((option) => (
                 <SelectItem
                   key={option.value}
                   value={option.value}
@@ -271,7 +304,9 @@ export function ActivityInfoSection({
         </Field>
 
         <Field name="accountId">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Account</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Account", "Công ty")}
+          </FieldLabel>
           <Select
             items={accountSelectOptions}
             value={values.accountId || "__none__"}
@@ -307,7 +342,9 @@ export function ActivityInfoSection({
         </Field>
 
         <Field name="contactId">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Contact</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Contact", "Liên hệ")}
+          </FieldLabel>
           <Select
             items={contactSelectOptions}
             value={values.contactId || "__none__"}
@@ -341,7 +378,9 @@ export function ActivityInfoSection({
         </Field>
 
         <Field name="dealId">
-          <FieldLabel className={CRM_FORM_LABEL_CLASS}>Deal</FieldLabel>
+          <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+            {tr("Deal", "Cơ hội")}
+          </FieldLabel>
           <Select
             items={dealSelectOptions}
             value={values.dealId || "__none__"}
@@ -376,7 +415,9 @@ export function ActivityInfoSection({
 
         {moduleType === "TASK" ? (
           <Field name="dueAt">
-            <FieldLabel className={CRM_FORM_LABEL_CLASS}>Due Date</FieldLabel>
+            <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+              {tr("Due Date", "Hạn hoàn thành")}
+            </FieldLabel>
             <Input
               type="date"
               value={values.dueAt}
@@ -389,7 +430,9 @@ export function ActivityInfoSection({
         {moduleType === "MEETING" ? (
           <>
             <Field name="startAt">
-              <FieldLabel className={CRM_FORM_LABEL_CLASS}>Start</FieldLabel>
+              <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+                {tr("Start", "Bắt đầu")}
+              </FieldLabel>
               <Input
                 type="datetime-local"
                 value={values.startAt}
@@ -398,7 +441,9 @@ export function ActivityInfoSection({
               />
             </Field>
             <Field name="endAt">
-              <FieldLabel className={CRM_FORM_LABEL_CLASS}>End</FieldLabel>
+              <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+                {tr("End", "Kết thúc")}
+              </FieldLabel>
               <Input
                 type="datetime-local"
                 value={values.endAt}
@@ -407,11 +452,13 @@ export function ActivityInfoSection({
               />
             </Field>
             <Field name="location">
-              <FieldLabel className={CRM_FORM_LABEL_CLASS}>Location</FieldLabel>
+              <FieldLabel className={CRM_FORM_LABEL_CLASS}>
+                {tr("Location", "Địa điểm")}
+              </FieldLabel>
               <Input
                 value={values.location}
                 onValueChange={(value) => onChange("location", value)}
-                placeholder="Google Meet"
+                placeholder={tr("Google Meet", "Google Meet / Phòng họp")}
                 className={CRM_FORM_INPUT_CLASS}
               />
             </Field>
@@ -422,10 +469,10 @@ export function ActivityInfoSection({
           <>
             <Field name="callDirection">
               <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-                Call Direction
+                {tr("Call Direction", "Hướng gọi")}
               </FieldLabel>
               <Select
-                items={CALL_DIRECTION_OPTIONS}
+                items={callDirectionOptions}
                 value={values.callDirection || "OUTBOUND"}
                 onValueChange={(next) => {
                   if (typeof next === "string" && next) {
@@ -441,7 +488,7 @@ export function ActivityInfoSection({
                   />
                 </SelectTrigger>
                 <SelectContent className={CRM_FORM_SELECT_CONTENT_CLASS}>
-                  {CALL_DIRECTION_OPTIONS.map((option) => (
+                  {callDirectionOptions.map((option) => (
                     <SelectItem
                       key={option.value}
                       value={option.value}
@@ -461,7 +508,7 @@ export function ActivityInfoSection({
             </Field>
             <Field name="startAt">
               <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-                Call Start
+                {tr("Call Start", "Thời điểm gọi")}
               </FieldLabel>
               <Input
                 type="datetime-local"
@@ -472,7 +519,7 @@ export function ActivityInfoSection({
             </Field>
             <Field name="durationMinutes">
               <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-                Duration (minutes)
+                {tr("Duration (minutes)", "Thời lượng (phút)")}
               </FieldLabel>
               <NumberInput
                 value={values.durationMinutes}
@@ -490,12 +537,15 @@ export function ActivityInfoSection({
             </Field>
             <Field name="callResult">
               <FieldLabel className={CRM_FORM_LABEL_CLASS}>
-                Call Result
+                {tr("Call Result", "Kết quả cuộc gọi")}
               </FieldLabel>
               <Input
                 value={values.callResult}
                 onValueChange={(value) => onChange("callResult", value)}
-                placeholder="Connected, voicemail, callback…"
+                placeholder={tr(
+                  "Connected, voicemail, callback…",
+                  "Đã kết nối, hộp thư thoại, gọi lại…",
+                )}
                 className={CRM_FORM_INPUT_CLASS}
               />
             </Field>

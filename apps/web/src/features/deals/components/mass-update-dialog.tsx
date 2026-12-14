@@ -21,21 +21,15 @@ import {
 } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
 import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useI18n } from "@/lib/i18n/i18n-context";
 import type { TenantMember } from "@/lib/tenant-context";
 import { massUpdateDeals } from "../deals.api";
 import {
-  CURRENCY_OPTIONS,
-  DEAL_STAGE_OPTIONS,
+  getCurrencyOptions,
+  getDealStageOptions,
 } from "../deals.constants";
 import type { BulkDealTarget, MassUpdateField } from "../deals.types";
-
-const FIELD_OPTIONS: { value: MassUpdateField; label: string }[] = [
-  { value: "stage", label: "Stage" },
-  { value: "ownerId", label: "Deal Owner" },
-  { value: "expectedCloseAt", label: "Expected Close Date" },
-  { value: "currency", label: "Currency" },
-];
 
 interface MassUpdateDialogProps {
   open: boolean;
@@ -56,9 +50,26 @@ export function MassUpdateDialog({
   members,
   onSuccess,
 }: MassUpdateDialogProps) {
+  const { tr, locale } = useI18n();
   const [field, setField] = useState<MassUpdateField>("stage");
   const [value, setValue] = useState<string>("QUALIFIED");
   const [error, setError] = useState<string | null>(null);
+
+  const fieldOptions = useMemo<{ value: MassUpdateField; label: string }[]>(
+    () => [
+      { value: "stage", label: tr("Stage", "Giai đoạn") },
+      { value: "ownerId", label: tr("Deal Owner", "Người phụ trách") },
+      {
+        value: "expectedCloseAt",
+        label: tr("Expected Close Date", "Ngày chốt dự kiến"),
+      },
+      { value: "currency", label: tr("Currency", "Tiền tệ") },
+    ],
+    [tr],
+  );
+
+  const stageOptions = useMemo(() => getDealStageOptions(locale), [locale]);
+  const currencyOptions = useMemo(() => getCurrencyOptions(locale), [locale]);
 
   const handleFieldChange = (nextField: MassUpdateField) => {
     setField(nextField);
@@ -71,11 +82,11 @@ export function MassUpdateDialog({
   };
 
   const getSelectOptions = () => {
-    if (field === "stage") return DEAL_STAGE_OPTIONS;
-    if (field === "currency") return CURRENCY_OPTIONS;
+    if (field === "stage") return stageOptions;
+    if (field === "currency") return currencyOptions;
     if (field === "ownerId") {
       return [
-        { value: "__clear__", label: "Unassigned" },
+        { value: "__clear__", label: tr("Unassigned", "Chưa phân công") },
         ...members.map((member) => ({
           value: member.userId,
           label: member.name,
@@ -99,11 +110,20 @@ export function MassUpdateDialog({
         { ...target, field, value: parsedValue },
         tenantSlug,
       );
-      toast.success(`Updated ${result.updatedCount} deal(s)`);
+      toast.success(
+        tr(
+          `Updated ${result.updatedCount} deal${result.updatedCount === 1 ? "" : "s"}`,
+          `Đã cập nhật ${result.updatedCount} cơ hội`,
+        ),
+      );
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Mass update failed");
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr("Mass update failed", "Cập nhật hàng loạt thất bại"),
+      );
     }
   };
 
@@ -114,18 +134,27 @@ export function MassUpdateDialog({
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
             <DialogTitle className="text-base font-semibold text-slate-900">
-              Mass Update Deals
+              {tr("Mass Update Deals", "Cập nhật cơ hội hàng loạt")}
             </DialogTitle>
             <DialogDescription className="text-sm text-slate-600">
-              Apply a single field update to{" "}
+              {tr(
+                "Apply a single field update to ",
+                "Áp dụng cập nhật một trường cho ",
+              )}
               <strong className="font-semibold text-slate-900">
-                {targetCount} selected deal(s)
+                {tr(
+                  `${targetCount} selected deal${targetCount === 1 ? "" : "s"}`,
+                  `${targetCount} cơ hội đã chọn`,
+                )}
               </strong>
               .
             </DialogDescription>
           </div>
           <DialogClose
-            aria-label="Close mass update dialog"
+            aria-label={tr(
+              "Close mass update dialog",
+              "Đóng hộp thoại cập nhật hàng loạt",
+            )}
             className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100"
           >
             <XIcon className="h-4 w-4" aria-hidden="true" />
@@ -135,10 +164,10 @@ export function MassUpdateDialog({
         <div className="mt-5 space-y-4">
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Field to Update
+              {tr("Field to Update", "Trường cần cập nhật")}
             </FieldLabel>
             <Select
-              items={FIELD_OPTIONS}
+              items={fieldOptions}
               value={field}
               onValueChange={(next) => {
                 if (typeof next === "string" && next) {
@@ -154,7 +183,7 @@ export function MassUpdateDialog({
                 />
               </SelectTrigger>
               <SelectContent className="max-h-60 min-w-64 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                {FIELD_OPTIONS.map((option) => (
+                {fieldOptions.map((option) => (
                   <SelectItem
                     key={option.value}
                     value={option.value}
@@ -175,7 +204,7 @@ export function MassUpdateDialog({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              New Value
+              {tr("New Value", "Giá trị mới")}
             </FieldLabel>
             {selectOptions ? (
               <Select
@@ -228,14 +257,20 @@ export function MassUpdateDialog({
 
           <div className="flex justify-end gap-2 pt-2">
             <DialogClose className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-              Cancel
+              {tr("Cancel", "Hủy")}
             </DialogClose>
             <Button
               onClick={handleSubmit}
-              pendingAnnouncement="Updating selected deals"
+              pendingAnnouncement={tr(
+                "Updating selected deals",
+                "Đang cập nhật các cơ hội đã chọn",
+              )}
               className="inline-flex h-9 items-center rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 data-pending:opacity-60"
             >
-              Update {targetCount} Deal{targetCount === 1 ? "" : "s"}
+              {tr(
+                `Update ${targetCount} Deal${targetCount === 1 ? "" : "s"}`,
+                `Cập nhật ${targetCount} cơ hội`,
+              )}
             </Button>
           </div>
         </div>
