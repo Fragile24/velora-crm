@@ -13,8 +13,10 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { RequirePlanFeature } from '../billing/require-plan-feature.decorator.js';
+import { CurrentActor } from '../rbac/current-actor.decorator.js';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
+import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import { ContactsService } from './contacts.service.js';
 import type {
   ExportContactsDto,
@@ -38,7 +40,7 @@ export class ContactsController {
   }
 
   @Patch('mass-update')
-  @RequirePermissions(PERMISSIONS.CONTACTS_BULK)
+  @RequirePermissions(PERMISSIONS.CONTACTS_UPDATE, PERMISSIONS.CONTACTS_BULK)
   @RequirePlanFeature('bulkActions')
   massUpdate(@Body() body: MassUpdateContactsDto) {
     return this.contactsService.massUpdate(body);
@@ -56,13 +58,17 @@ export class ContactsController {
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.CONTACTS_BULK)
   @RequirePlanFeature('massEmail')
-  massEmail(@Body() body: MassEmailContactsDto) {
-    return this.contactsService.massEmail(body);
+  massEmail(
+    @Body() body: MassEmailContactsDto,
+    @CurrentActor() actor: ActiveActor,
+  ) {
+    return this.contactsService.massEmail(body, actor);
   }
 
   @Post('export')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
   @RequirePermissions(PERMISSIONS.CONTACTS_EXPORT)
   @RequirePlanFeature('dataExport')
   async exportContacts(

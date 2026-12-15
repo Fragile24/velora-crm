@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { SortOrder } from '../common/pagination/pagination.util.js';
 import { rethrowPrismaError } from '../database/prisma-errors.js';
 import {
@@ -94,9 +94,17 @@ export class CampaignsRepository {
         if (data.ownerId) {
           await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
         }
+        const mapped = this.mapWriteData(data);
+        const effectiveStart =
+          mapped.startDate !== undefined ? mapped.startDate : existing.startDate;
+        const effectiveEnd =
+          mapped.endDate !== undefined ? mapped.endDate : existing.endDate;
+        if (effectiveStart && effectiveEnd && effectiveEnd < effectiveStart) {
+          throw new BadRequestException('End Date must be after Start Date');
+        }
         const updated = await tx.campaign.update({
           where: { id },
-          data: this.mapWriteData(data),
+          data: mapped,
           include: OWNER_INCLUDE,
         });
         await this.history.recordUpdates(
@@ -121,6 +129,12 @@ export class CampaignsRepository {
       if (result.count === 0) {
         throw new NotFoundException('Campaign not found');
       }
+      await tx.note.deleteMany({
+        where: { tenantId, entityType: 'CAMPAIGN', entityId: id },
+      });
+      await tx.document.deleteMany({
+        where: { tenantId, entityType: 'CAMPAIGN', entityId: id },
+      });
       await this.history.recordDeletes(tx, tenantId, 'CAMPAIGN', [id]);
       return { id, deleted: true };
     });
@@ -140,30 +154,35 @@ export class CampaignsRepository {
         where,
         include: OWNER_INCLUDE,
       });
-      const result = await tx.campaign.updateMany({ where, data });
-
-      if (before.length > 0) {
-        const after = await tx.campaign.findMany({
-          where: { tenantId, id: { in: before.map((campaign) => campaign.id) } },
-          include: OWNER_INCLUDE,
-        });
-        const afterById = new Map(
-          after.map((campaign) => [campaign.id, campaign]),
-        );
-        await this.history.recordUpdates(
-          tx,
-          tenantId,
-          'CAMPAIGN',
-          before.flatMap((campaign) => {
-            const updated = afterById.get(campaign.id);
-            return updated
-              ? [{ entityId: campaign.id, before: campaign, after: updated }]
-              : [];
-          }),
-          CAMPAIGN_HISTORY_FIELDS,
-          { isBulk: true },
-        );
+      if (before.length === 0) {
+        return { updatedCount: 0 };
       }
+      const targetIds = before.map((campaign) => campaign.id);
+      const result = await tx.campaign.updateMany({
+        where: { tenantId, id: { in: targetIds } },
+        data,
+      });
+
+      const after = await tx.campaign.findMany({
+        where: { tenantId, id: { in: targetIds } },
+        include: OWNER_INCLUDE,
+      });
+      const afterById = new Map(
+        after.map((campaign) => [campaign.id, campaign]),
+      );
+      await this.history.recordUpdates(
+        tx,
+        tenantId,
+        'CAMPAIGN',
+        before.flatMap((campaign) => {
+          const updated = afterById.get(campaign.id);
+          return updated
+            ? [{ entityId: campaign.id, before: campaign, after: updated }]
+            : [];
+        }),
+        CAMPAIGN_HISTORY_FIELDS,
+        { isBulk: true },
+      );
 
       return { updatedCount: result.count };
     });
@@ -176,14 +195,30 @@ export class CampaignsRepository {
         where,
         select: { id: true },
       });
-      const result = await tx.campaign.deleteMany({ where });
-      await this.history.recordDeletes(
-        tx,
-        tenantId,
-        'CAMPAIGN',
-        deleted.map((campaign) => campaign.id),
-        { isBulk: true },
-      );
+      if (deleted.length === 0) {
+        return { deletedCount: 0 };
+      }
+      const deletedIds = deleted.map((campaign) => campaign.id);
+      const result = await tx.campaign.deleteMany({
+        where: { tenantId, id: { in: deletedIds } },
+      });
+      await tx.note.deleteMany({
+        where: {
+          tenantId,
+          entityType: 'CAMPAIGN',
+          entityId: { in: deletedIds },
+        },
+      });
+      await tx.document.deleteMany({
+        where: {
+          tenantId,
+          entityType: 'CAMPAIGN',
+          entityId: { in: deletedIds },
+        },
+      });
+      await this.history.recordDeletes(tx, tenantId, 'CAMPAIGN', deletedIds, {
+        isBulk: true,
+      });
       return { deletedCount: result.count };
     });
   }
@@ -200,6 +235,7 @@ export class CampaignsRepository {
         where,
         include: OWNER_INCLUDE,
         orderBy,
+        take: 10_000,
       });
     });
   }
@@ -210,7 +246,7 @@ export class CampaignsRepository {
     ownerId: string,
   ): Promise<void> {
     const member = await tx.tenantMember.findFirst({
-      where: { tenantId, userId: ownerId },
+      where: { tenantId, userId: ownerId, status: 'ACTIVE' },
       select: { id: true },
     });
     if (!member) {

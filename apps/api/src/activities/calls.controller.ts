@@ -37,7 +37,7 @@ export class CallsController {
   }
 
   @Patch('mass-update')
-  @RequirePermissions(PERMISSIONS.ACTIVITIES_BULK)
+  @RequirePermissions(PERMISSIONS.ACTIVITIES_UPDATE, PERMISSIONS.ACTIVITIES_BULK)
   @RequirePlanFeature('bulkActions')
   massUpdate(@Body() body: MassUpdateActivitiesDto) {
     return this.activitiesService.massUpdate('CALL', body);
@@ -54,6 +54,7 @@ export class CallsController {
   @Post('export')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
   @RequirePermissions(PERMISSIONS.ACTIVITIES_EXPORT)
   @RequirePlanFeature('dataExport')
   async exportRecords(

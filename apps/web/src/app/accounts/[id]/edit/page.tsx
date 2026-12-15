@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { CrmShell } from "@/components/crm/crm-shell";
+import { LocalizedFallback } from "@/components/crm/localized-fallback";
 import { EditAccountClient } from "@/features/accounts/components/edit-account-client";
 
 async function EditAccountContent({
@@ -20,9 +21,11 @@ export default function EditAccountPage({
     <CrmShell>
       <Suspense
         fallback={
-          <div className="mx-auto w-full max-w-5xl px-4 py-8 text-sm text-slate-500 sm:px-6">
-            Loading account…
-          </div>
+          <LocalizedFallback
+            en="Loading account…"
+            vi="Đang tải công ty…"
+            className="mx-auto w-full max-w-5xl px-4 py-8 text-sm text-slate-500 sm:px-6"
+          />
         }
       >
         <EditAccountContent params={params} />

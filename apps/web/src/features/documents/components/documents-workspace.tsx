@@ -110,6 +110,11 @@ export function DocumentsWorkspace() {
       listDocuments(queryState, tenantSlug, controller.signal)
         .then((response) => {
           if (!active) return;
+          const targetPage = Math.max(1, response.meta.pageCount);
+          if (queryState.page > targetPage) {
+            setPage(targetPage);
+            return;
+          }
           setDocuments(response.items);
           setTotal(response.meta.total);
           setFetchError(null);

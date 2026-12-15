@@ -37,11 +37,16 @@ export function ChartWidget({ style, data }: ChartWidgetProps) {
   }
 
   if (style === "HORIZONTAL_BAR") {
-    const maxVal = Math.max(1, ...data.series.map((s) => s.value));
+    const maxVal = Math.max(
+      1,
+      ...data.series.map((s) => Math.max(0, s.value)),
+    );
     return (
       <div className="space-y-3">
         {data.series.map((item, idx) => {
-          const pct = Math.max(4, Math.round((item.value / maxVal) * 100));
+          const safeVal = Math.max(0, item.value);
+          const pct =
+            safeVal > 0 ? Math.max(4, Math.round((safeVal / maxVal) * 100)) : 0;
           const isActive = activeIndex === idx;
           return (
             <div
@@ -104,7 +109,7 @@ function VerticalBarChart({
   onHover: (idx: number | null) => void;
 }) {
   const { tr, locale } = useI18n();
-  const maxVal = Math.max(1, ...data.series.map((s) => s.value));
+  const maxVal = Math.max(1, ...data.series.map((s) => Math.max(0, s.value)));
   const activeItem = activeIndex !== null ? data.series[activeIndex] : null;
 
   return (
@@ -127,7 +132,9 @@ function VerticalBarChart({
         className="flex h-52 items-end gap-2.5 pt-4"
       >
         {data.series.map((item, idx) => {
-          const heightPct = Math.max(6, Math.round((item.value / maxVal) * 100));
+          const safeVal = Math.max(0, item.value);
+          const heightPct =
+            safeVal > 0 ? Math.max(6, Math.round((safeVal / maxVal) * 100)) : 0;
           const isActive = activeIndex === idx;
           return (
             <button
@@ -144,7 +151,7 @@ function VerticalBarChart({
               </span>
               <div className="flex w-full flex-1 items-end">
                 <div
-                  className="w-full rounded-t-md transition-[height,opacity,transform] duration-200 ease-out group-hover:-translate-y-0.5"
+                  className="w-full rounded-t-md transition-[height,opacity] duration-200 ease-out"
                   style={{
                     height: `${heightPct}%`,
                     backgroundColor: CHART_COLORS[idx % CHART_COLORS.length],

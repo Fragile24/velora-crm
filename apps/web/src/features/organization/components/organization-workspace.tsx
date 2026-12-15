@@ -29,6 +29,7 @@ import {
   fetchOrganizationRoles,
   fetchOrganizationSettings,
 } from "../organization.api";
+import { getSystemRoleLabel } from "../organization.i18n";
 import type {
   OrganizationRole,
   OrganizationSettings,
@@ -77,15 +78,28 @@ const VALID_TABS = new Set([
 export function OrganizationWorkspace() {
   const searchParams = useSearchParams();
   const { tenantSlug, currentActor, entitlements, can } = useTenant();
-  const { t, locale } = useI18n();
+  const { t, tr, locale } = useI18n();
+  const canReadMembers = can("members:read");
+  const canReadInvitations = can("invitations:read");
+  const canReadRoles = can("roles:read");
   const canReadBilling = can("billing:read");
+  const canReadAudit = can("audit:read");
+  const isTabAllowed = (tab: string) => {
+    if (tab === "members") return canReadMembers;
+    if (tab === "invitations") return canReadInvitations;
+    if (tab === "roles") return canReadRoles;
+    if (tab === "billing") return canReadBilling;
+    if (tab === "audit") return canReadAudit;
+    return VALID_TABS.has(tab);
+  };
 
   const initialTab = searchParams.get("tab");
   const requestedTab =
     initialTab && VALID_TABS.has(initialTab) ? initialTab : "general";
   const [activeTab, setActiveTab] = useState<string>(
-    requestedTab === "billing" && !canReadBilling ? "general" : requestedTab,
+    isTabAllowed(requestedTab) ? requestedTab : "general",
   );
+  const effectiveTab = isTabAllowed(activeTab) ? activeTab : "general";
   const [settings, setSettings] = useState<OrganizationSettings | null>(
     () =>
       peekApiCache<OrganizationSettings>(
@@ -118,12 +132,15 @@ export function OrganizationWorkspace() {
 
   useEffect(() => {
     let active = true;
+    const shouldLoadRoles = canReadRoles || canReadMembers || canReadInvitations;
     Promise.all([
       fetchOrganizationSettings(tenantSlug),
-      fetchOrganizationRoles(tenantSlug).catch(() => ({
-        roles: [],
-        catalog: [],
-      })),
+      shouldLoadRoles
+        ? fetchOrganizationRoles(tenantSlug).catch(() => ({
+            roles: [],
+            catalog: [],
+          }))
+        : Promise.resolve({ roles: [], catalog: [] }),
     ])
       .then(([settingsData, rolesData]) => {
         if (!active) return;
@@ -148,10 +165,17 @@ export function OrganizationWorkspace() {
     return () => {
       active = false;
     };
-  }, [tenantSlug, currentActor?.userId, refreshTick]);
+  }, [
+    tenantSlug,
+    currentActor?.userId,
+    refreshTick,
+    canReadRoles,
+    canReadMembers,
+    canReadInvitations,
+  ]);
 
   const handleTabChange = (next: string | null) => {
-    if (!next || !VALID_TABS.has(next)) return;
+    if (!next || !isTabAllowed(next)) return;
     setActiveTab(next);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -183,7 +207,15 @@ export function OrganizationWorkspace() {
               {currentActor.name}
             </span>
             <span className="rounded bg-blue-50 px-1.5 py-0.5 font-medium text-blue-800">
-              {currentActor.roleName}
+              {getSystemRoleLabel(
+                {
+                  slug: currentActor.roleSlug,
+                  baseRole: currentActor.baseRole,
+                  isSystem: currentActor.isSystemRole,
+                  name: currentActor.roleName,
+                },
+                locale,
+              )}
             </span>
           </div>
         ) : null}
@@ -191,7 +223,7 @@ export function OrganizationWorkspace() {
 
       {settings ? (
         <section
-          aria-label="Organization summary"
+          aria-label={tr("Organization summary", "Tóm tắt tổ chức")}
           className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
         >
           <div className="rounded-xl border border-slate-200 bg-white px-4 py-3.5">
@@ -262,13 +294,16 @@ export function OrganizationWorkspace() {
         </div>
       ) : settings ? (
         <Tabs
-          value={activeTab}
+          value={effectiveTab}
           onValueChange={handleTabChange}
           activation="manual"
           className="space-y-5"
         >
           <TabsList
-            aria-label="Organization settings sections"
+            aria-label={tr(
+              "Organization settings sections",
+              "Các mục cài đặt tổ chức",
+            )}
             className="org-tablist flex flex-nowrap items-center gap-1 overflow-x-auto border-b border-slate-200"
           >
             <TabsTab value="general" className="org-tab">
@@ -277,24 +312,30 @@ export function OrganizationWorkspace() {
               </TabsTabIcon>
               {t("org.tabs.general")}
             </TabsTab>
-            <TabsTab value="members" className="org-tab">
-              <TabsTabIcon>
-                <UsersIcon className="h-4 w-4" aria-hidden="true" />
-              </TabsTabIcon>
-              {t("org.tabs.members")}
-            </TabsTab>
-            <TabsTab value="invitations" className="org-tab">
-              <TabsTabIcon>
-                <MailPlusIcon className="h-4 w-4" aria-hidden="true" />
-              </TabsTabIcon>
-              {t("org.tabs.invitations")}
-            </TabsTab>
-            <TabsTab value="roles" className="org-tab">
-              <TabsTabIcon>
-                <ShieldCheckIcon className="h-4 w-4" aria-hidden="true" />
-              </TabsTabIcon>
-              {t("org.tabs.roles")}
-            </TabsTab>
+            {canReadMembers ? (
+              <TabsTab value="members" className="org-tab">
+                <TabsTabIcon>
+                  <UsersIcon className="h-4 w-4" aria-hidden="true" />
+                </TabsTabIcon>
+                {t("org.tabs.members")}
+              </TabsTab>
+            ) : null}
+            {canReadInvitations ? (
+              <TabsTab value="invitations" className="org-tab">
+                <TabsTabIcon>
+                  <MailPlusIcon className="h-4 w-4" aria-hidden="true" />
+                </TabsTabIcon>
+                {t("org.tabs.invitations")}
+              </TabsTab>
+            ) : null}
+            {canReadRoles ? (
+              <TabsTab value="roles" className="org-tab">
+                <TabsTabIcon>
+                  <ShieldCheckIcon className="h-4 w-4" aria-hidden="true" />
+                </TabsTabIcon>
+                {t("org.tabs.roles")}
+              </TabsTab>
+            ) : null}
             {canReadBilling ? (
               <TabsTab value="billing" className="org-tab">
                 <TabsTabIcon>
@@ -309,12 +350,14 @@ export function OrganizationWorkspace() {
               </TabsTabIcon>
               {t("org.tabs.localization")}
             </TabsTab>
-            <TabsTab value="audit" className="org-tab">
-              <TabsTabIcon>
-                <HistoryIcon className="h-4 w-4" aria-hidden="true" />
-              </TabsTabIcon>
-              {t("org.tabs.audit")}
-            </TabsTab>
+            {canReadAudit ? (
+              <TabsTab value="audit" className="org-tab">
+                <TabsTabIcon>
+                  <HistoryIcon className="h-4 w-4" aria-hidden="true" />
+                </TabsTabIcon>
+                {t("org.tabs.audit")}
+              </TabsTab>
+            ) : null}
           </TabsList>
 
           <TabsPanel value="general">
@@ -325,27 +368,33 @@ export function OrganizationWorkspace() {
             />
           </TabsPanel>
 
-          <TabsPanel value="members">
-            <MembersPanel
-              roles={roles}
-              onDataChanged={() => void loadOrganization()}
-            />
-          </TabsPanel>
+          {canReadMembers ? (
+            <TabsPanel value="members">
+              <MembersPanel
+                roles={roles}
+                onDataChanged={() => void loadOrganization()}
+              />
+            </TabsPanel>
+          ) : null}
 
-          <TabsPanel value="invitations">
-            <InvitationsPanel
-              roles={roles}
-              onDataChanged={() => void loadOrganization()}
-            />
-          </TabsPanel>
+          {canReadInvitations ? (
+            <TabsPanel value="invitations">
+              <InvitationsPanel
+                roles={roles}
+                onDataChanged={() => void loadOrganization()}
+              />
+            </TabsPanel>
+          ) : null}
 
-          <TabsPanel value="roles">
-            <RolesRbacPanel
-              roles={roles}
-              catalog={catalog}
-              onRefresh={loadOrganization}
-            />
-          </TabsPanel>
+          {canReadRoles ? (
+            <TabsPanel value="roles">
+              <RolesRbacPanel
+                roles={roles}
+                catalog={catalog}
+                onRefresh={loadOrganization}
+              />
+            </TabsPanel>
+          ) : null}
 
           {canReadBilling ? (
             <TabsPanel value="billing">
@@ -361,9 +410,11 @@ export function OrganizationWorkspace() {
             />
           </TabsPanel>
 
-          <TabsPanel value="audit">
-            <AuditLogPanel />
-          </TabsPanel>
+          {canReadAudit ? (
+            <TabsPanel value="audit">
+              <AuditLogPanel />
+            </TabsPanel>
+          ) : null}
         </Tabs>
       ) : null}
     </div>

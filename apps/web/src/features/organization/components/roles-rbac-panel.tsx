@@ -25,6 +25,12 @@ import {
   deleteOrganizationRole,
   updateOrganizationRole,
 } from "../organization.api";
+import {
+  getPermissionGroupLabel,
+  getPermissionItemLabel,
+  getSystemRoleDescription,
+  getSystemRoleLabel,
+} from "../organization.i18n";
 import type { OrganizationRole, PermissionGroup } from "../organization.types";
 import { CreateRoleDialog } from "./create-role-dialog";
 
@@ -41,7 +47,7 @@ export function RolesRbacPanel({
 }: RolesRbacPanelProps) {
   const { tenantSlug, currentActor, can, hasFeature, refreshWorkspace } =
     useTenant();
-  const { t } = useI18n();
+  const { t, tr, locale } = useI18n();
   const canView = can("roles:read");
   const canManage = can("roles:manage");
   const customRolesEnabled = hasFeature("customRoles");
@@ -118,11 +124,19 @@ export function RolesRbacPanel({
         permissions: draftPermissions,
       });
       setDraftState(null);
-      toast.success(`Saved permissions for "${selectedRole.name}"`);
+      const roleLabel = getSystemRoleLabel(selectedRole, locale);
+      toast.success(
+        tr(
+          `Saved permissions for "${roleLabel}"`,
+          `Đã lưu quyền cho vai trò "${roleLabel}"`,
+        ),
+      );
       await Promise.all([onRefresh(), refreshWorkspace()]);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to save role permissions",
+        err instanceof Error
+          ? err.message
+          : tr("Failed to save role permissions", "Không thể lưu phân quyền vai trò"),
       );
     } finally {
       setSaving(false);
@@ -166,8 +180,14 @@ export function RolesRbacPanel({
           <div className="mt-4">
             <PlanUpgradeNotice
               compact
-              title="Custom roles and permission editing"
-              description="Standard Owner, Admin, Member, and Viewer roles are included on your plan. Upgrade to Scale to create custom roles or edit permissions."
+              title={tr(
+                "Custom roles and permission editing",
+                "Vai trò tùy chỉnh và chỉnh sửa phân quyền",
+              )}
+              description={tr(
+                "Standard Owner, Admin, Member, and Viewer roles are included on your plan. Upgrade to Scale to create custom roles or edit permissions.",
+                "Các vai trò chuẩn Chủ sở hữu, Quản trị viên, Thành viên và Người xem đã có sẵn trong gói của bạn. Nâng cấp lên gói Scale để tạo vai trò tùy chỉnh hoặc chỉnh sửa quyền.",
+              )}
               requiredPlanName="Scale"
             />
           </div>
@@ -176,11 +196,15 @@ export function RolesRbacPanel({
         <div className="mt-5 grid gap-6 lg:grid-cols-12">
           <div
             role="list"
-            aria-label="Organization roles"
+            aria-label={tr("Organization roles", "Vai trò trong tổ chức")}
             className="space-y-2 lg:col-span-4"
           >
             {roles.map((role) => {
               const isSelected = role.id === selectedRole?.id;
+              const roleLabel = getSystemRoleLabel(role, locale);
+              const roleDescription = role.isSystem
+                ? getSystemRoleDescription(role.slug, role.description, locale)
+                : role.description;
               return (
                 <button
                   key={role.id}
@@ -199,29 +223,34 @@ export function RolesRbacPanel({
                         className="h-4 w-4 text-blue-700"
                         aria-hidden="true"
                       />
-                      {role.name}
+                      {roleLabel}
                     </span>
-                    <span
-                      className={
-                        role.isSystem
-                          ? "rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700"
-                          : "rounded-full border border-blue-200 bg-blue-100 px-2 py-0.5 text-[11px] font-medium text-blue-800"
-                      }
-                    >
+                  </div>
+                  {roleDescription ? (
+                    <p className="line-clamp-2 text-xs text-slate-600">
+                      {roleDescription}
+                    </p>
+                  ) : null}
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-500">
+                    <span>
                       {role.isSystem
                         ? t("org.roles.systemBadge")
                         : t("org.roles.customBadge")}
                     </span>
-                  </div>
-                  {role.description ? (
-                    <p className="line-clamp-2 text-xs text-slate-600">
-                      {role.description}
-                    </p>
-                  ) : null}
-                  <div className="mt-1 flex items-center gap-3 text-[11px] font-medium text-slate-500">
-                    <span>{role.memberCount} member(s)</span>
                     <span>•</span>
-                    <span>{role.permissions.length} permission(s)</span>
+                    <span>
+                      {tr(
+                        `${role.memberCount} ${role.memberCount === 1 ? "member" : "members"}`,
+                        `${role.memberCount} thành viên`,
+                      )}
+                    </span>
+                    <span>•</span>
+                    <span>
+                      {tr(
+                        `${role.permissions.length} ${role.permissions.length === 1 ? "permission" : "permissions"}`,
+                        `${role.permissions.length} quyền`,
+                      )}
+                    </span>
                   </div>
                 </button>
               );
@@ -235,7 +264,7 @@ export function RolesRbacPanel({
                   <div>
                     <div className="flex items-center gap-2">
                       <h3 className="text-base font-semibold text-slate-900">
-                        {selectedRole.name}
+                        {getSystemRoleLabel(selectedRole, locale)}
                       </h3>
                       <span className="rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
                         {selectedRole.baseRole}
@@ -243,20 +272,28 @@ export function RolesRbacPanel({
                     </div>
                     {selectedRole.description ? (
                       <p className="mt-1 text-xs text-slate-600">
-                        {selectedRole.description}
+                        {selectedRole.isSystem
+                          ? getSystemRoleDescription(
+                              selectedRole.slug,
+                              selectedRole.description,
+                              locale,
+                            )
+                          : selectedRole.description}
                       </p>
                     ) : null}
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {!selectedRole.isSystem && canManage ? (
+                    {!selectedRole.isSystem &&
+                    canManage &&
+                    (isOwner || selectedRole.baseRole !== "ADMIN") ? (
                       <Button
                         type="button"
                         onClick={() => setDeleteTarget(selectedRole)}
                         className="inline-flex h-8 items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 text-xs font-medium text-red-700 hover:bg-red-50"
                       >
                         <Trash2Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                        Delete Role
+                        {tr("Delete Role", "Xóa vai trò")}
                       </Button>
                     ) : null}
 
@@ -268,12 +305,14 @@ export function RolesRbacPanel({
                         className="inline-flex h-8 items-center gap-1.5 rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50"
                       >
                         <SaveIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                        {saving ? "Saving…" : t("org.roles.savePermissions")}
+                        {saving
+                          ? tr("Saving…", "Đang lưu…")
+                          : t("org.roles.savePermissions")}
                       </Button>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600">
                         <LockIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                        Read-only
+                        {tr("Read-only", "Chỉ đọc")}
                       </span>
                     )}
                   </div>
@@ -281,14 +320,14 @@ export function RolesRbacPanel({
 
                 <div className="mt-4 space-y-5">
                   <PermissionSection
-                    title="CRM Module Permissions"
+                    title={tr("CRM Module Permissions", "Quyền phân hệ CRM")}
                     groups={crmGroups}
                     selectedPermissions={draftPermissions}
                     disabled={!roleIsEditable}
                     onGroupChange={updateGroupPermissions}
                   />
                   <PermissionSection
-                    title="Organization Permissions"
+                    title={tr("Organization Permissions", "Quyền tổ chức")}
                     groups={orgGroups}
                     selectedPermissions={draftPermissions}
                     disabled={!roleIsEditable}
@@ -316,17 +355,25 @@ export function RolesRbacPanel({
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-        title="Delete Custom Role?"
+        title={tr("Delete Custom Role?", "Xóa vai trò tùy chỉnh?")}
         description={
           deleteTarget
-            ? `Delete custom role "${deleteTarget.name}"? Only roles with zero assigned members can be removed.`
+            ? tr(
+                `Delete custom role "${deleteTarget.name}"? Only roles with zero assigned members can be removed.`,
+                `Xóa vai trò tùy chỉnh "${deleteTarget.name}"? Chỉ những vai trò chưa gán cho thành viên nào mới có thể xóa.`,
+              )
             : ""
         }
-        confirmLabel="Delete Role"
+        confirmLabel={tr("Delete Role", "Xóa vai trò")}
         onConfirm={async () => {
           if (!deleteTarget) return;
           await deleteOrganizationRole(tenantSlug, deleteTarget.id);
-          toast.success(`Deleted role "${deleteTarget.name}"`);
+          toast.success(
+            tr(
+              `Deleted role "${deleteTarget.name}"`,
+              `Đã xóa vai trò "${deleteTarget.name}"`,
+            ),
+          );
           setDeleteTarget(null);
           await onRefresh();
         }}
@@ -350,6 +397,7 @@ function PermissionSection({
   disabled,
   onGroupChange,
 }: PermissionSectionProps) {
+  const { tr, locale } = useI18n();
   const selectedSet = new Set(selectedPermissions);
 
   return (
@@ -361,6 +409,11 @@ function PermissionSection({
         {groups.map((group) => {
           const allKeys = group.permissions.map((p) => p.key);
           const groupValue = allKeys.filter((key) => selectedSet.has(key));
+          const groupLabel = getPermissionGroupLabel(
+            group.key,
+            group.label,
+            locale,
+          );
 
           return (
             <div
@@ -368,7 +421,10 @@ function PermissionSection({
               className="rounded-lg border border-slate-200 bg-white p-3.5"
             >
               <CheckboxGroup
-                aria-label={`${group.label} permissions`}
+                aria-label={tr(
+                  `${groupLabel} permissions`,
+                  `Quyền ${groupLabel}`,
+                )}
                 value={groupValue}
                 allValues={allKeys}
                 disabled={disabled}
@@ -390,7 +446,7 @@ function PermissionSection({
                         }
                       </CheckboxIndicator>
                     </Checkbox>
-                    <span>{group.label}</span>
+                    <span>{groupLabel}</span>
                   </label>
                   <span className="text-xs text-slate-500">
                     {groupValue.length} / {allKeys.length}
@@ -411,7 +467,9 @@ function PermissionSection({
                           <CheckIcon className="h-3 w-3" aria-hidden="true" />
                         </CheckboxIndicator>
                       </Checkbox>
-                      <span>{perm.label}</span>
+                      <span>
+                        {getPermissionItemLabel(perm.key, perm.label, locale)}
+                      </span>
                     </label>
                   ))}
                 </div>

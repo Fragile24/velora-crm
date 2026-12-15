@@ -12,29 +12,29 @@ import {
 } from "@ui-sdk/react/select";
 import { toast } from "@ui-sdk/react/toast";
 import { CheckIcon, ChevronDownIcon, GlobeIcon, PaletteIcon } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { ThemeModeSelector } from "@/components/crm/theme-toggle";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import {
-  COMMON_TIMEZONES,
   DATE_FORMAT_OPTIONS,
-  FISCAL_MONTH_OPTIONS,
   formatOrgCurrency,
   formatOrgDate,
+  getLocalizedCurrencyOptions,
+  getLocalizedFiscalMonthOptions,
+  getLocalizedTimeFormatOptions,
+  getLocalizedTimezoneOptions,
+  getLocalizedWeekStartOptions,
   type LocaleCode,
-  SUPPORTED_CURRENCIES,
   SUPPORTED_LOCALES,
-  TIME_FORMAT_OPTIONS,
-  WEEK_START_OPTIONS,
 } from "@/lib/i18n/locales";
 import { useTenant } from "@/lib/tenant-context";
 import { updateOrganizationSettings } from "../organization.api";
 import type { OrganizationSettings } from "../organization.types";
 
-const ORG_LOCALE_ITEMS = SUPPORTED_LOCALES.map((item) => ({
-  value: item.code,
-  label: `${item.nativeName} — ${item.name}`,
-}));
+const LOCALE_NAME_VI: Record<string, string> = {
+  en: "Tiếng Anh",
+  vi: "Tiếng Việt",
+};
 
 interface LocalizationPanelProps {
   settings: OrganizationSettings;
@@ -46,7 +46,7 @@ export function LocalizationPanel({
   onUpdated,
 }: LocalizationPanelProps) {
   const { tenantSlug, can, refreshWorkspace } = useTenant();
-  const { t, userLocale, setPersonalLocale } = useI18n();
+  const { t, tr, locale, userLocale, setPersonalLocale } = useI18n();
   const canEditOrg = can("organization:update");
 
   const [defaultLocale, setDefaultLocale] = useState(settings.defaultLocale);
@@ -66,20 +66,65 @@ export function LocalizationPanel({
   const [savingPersonal, setSavingPersonal] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const personalItems = [
-    { value: "__org__", label: t("org.localization.followOrg") },
-    ...ORG_LOCALE_ITEMS,
-  ];
+  const orgLocaleItems = useMemo(
+    () =>
+      SUPPORTED_LOCALES.map((item) => ({
+        value: item.code,
+        label:
+          locale === "vi"
+            ? item.code === "vi"
+              ? item.nativeName
+              : `${item.nativeName} — ${LOCALE_NAME_VI[item.code] ?? item.name}`
+            : `${item.nativeName} — ${item.name}`,
+      })),
+    [locale],
+  );
+
+  const personalItems = useMemo(
+    () => [
+      { value: "__org__", label: t("org.localization.followOrg") },
+      ...orgLocaleItems,
+    ],
+    [orgLocaleItems, t],
+  );
+
+  const currencyItems = useMemo(
+    () => getLocalizedCurrencyOptions(locale),
+    [locale],
+  );
+  const timezoneItems = useMemo(
+    () => getLocalizedTimezoneOptions(locale),
+    [locale],
+  );
+  const timeFormatItems = useMemo(
+    () => getLocalizedTimeFormatOptions(locale),
+    [locale],
+  );
+  const weekStartItems = useMemo(
+    () => getLocalizedWeekStartOptions(locale),
+    [locale],
+  );
+  const fiscalMonthItems = useMemo(
+    () => getLocalizedFiscalMonthOptions(locale),
+    [locale],
+  );
 
   const handlePersonalLocaleChange = async (value: string) => {
     setSavingPersonal(true);
     try {
       const next = value === "__org__" ? null : (value as LocaleCode);
       await setPersonalLocale(next);
-      toast.success("Personal language preference updated");
+      toast.success(
+        tr(
+          "Personal language preference updated",
+          "Đã cập nhật tùy chọn ngôn ngữ cá nhân",
+        ),
+      );
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not update language",
+        err instanceof Error
+          ? err.message
+          : tr("Could not update language", "Không thể cập nhật ngôn ngữ"),
       );
     } finally {
       setSavingPersonal(false);
@@ -103,12 +148,20 @@ export function LocalizationPanel({
       });
       onUpdated(updated);
       await refreshWorkspace();
-      toast.success("Organization language & regional defaults saved");
+      toast.success(
+        tr(
+          "Organization language & regional defaults saved",
+          "Đã lưu mặc định ngôn ngữ & khu vực của tổ chức",
+        ),
+      );
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : "Failed to save localization settings",
+          : tr(
+              "Failed to save localization settings",
+              "Không thể lưu cài đặt bản địa hóa",
+            ),
       );
     } finally {
       setSavingOrg(false);
@@ -143,7 +196,7 @@ export function LocalizationPanel({
           <div className="w-full sm:w-72">
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Interface Language
+                {tr("Interface Language", "Ngôn ngữ giao diện")}
               </FieldLabel>
               <Select
                 items={personalItems}
@@ -182,11 +235,13 @@ export function LocalizationPanel({
           <div>
             <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
               <PaletteIcon className="h-4 w-4 text-blue-700" aria-hidden="true" />
-              Appearance Theme
+              {tr("Appearance Theme", "Giao diện hiển thị")}
             </h3>
             <p className="mt-0.5 text-xs text-slate-600">
-              Follow your operating system automatically, or pin light or dark
-              mode for this workspace.
+              {tr(
+                "Follow your operating system automatically, or pin light or dark mode for this workspace.",
+                "Tự động theo hệ điều hành hoặc cố định chế độ sáng/tối cho không gian làm việc này.",
+              )}
             </p>
           </div>
           <ThemeModeSelector />
@@ -224,10 +279,13 @@ export function LocalizationPanel({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel className="text-xs font-medium text-slate-700">
-                  Organization Default Language
+                  {tr(
+                    "Organization Default Language",
+                    "Ngôn ngữ mặc định của tổ chức",
+                  )}
                 </FieldLabel>
                 <Select
-                  items={ORG_LOCALE_ITEMS}
+                  items={orgLocaleItems}
                   value={defaultLocale}
                   disabled={!canEditOrg}
                   onValueChange={(next) => {
@@ -241,7 +299,7 @@ export function LocalizationPanel({
                     <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
                   </SelectTrigger>
                   <SelectContent className="max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                    {ORG_LOCALE_ITEMS.map((item) => (
+                    {orgLocaleItems.map((item) => (
                       <SelectItem
                         key={item.value}
                         value={item.value}
@@ -259,10 +317,10 @@ export function LocalizationPanel({
 
               <Field>
                 <FieldLabel className="text-xs font-medium text-slate-700">
-                  Default Currency
+                  {tr("Default Currency", "Tiền tệ mặc định")}
                 </FieldLabel>
                 <Select
-                  items={[...SUPPORTED_CURRENCIES]}
+                  items={currencyItems}
                   value={defaultCurrency}
                   disabled={!canEditOrg}
                   onValueChange={(next) => {
@@ -276,7 +334,7 @@ export function LocalizationPanel({
                     <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
                   </SelectTrigger>
                   <SelectContent className="max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                    {SUPPORTED_CURRENCIES.map((item) => (
+                    {currencyItems.map((item) => (
                       <SelectItem
                         key={item.value}
                         value={item.value}
@@ -295,10 +353,10 @@ export function LocalizationPanel({
 
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Primary Timezone (IANA)
+                {tr("Primary Timezone (IANA)", "Múi giờ chính (IANA)")}
               </FieldLabel>
               <Select
-                items={[...COMMON_TIMEZONES]}
+                items={timezoneItems}
                 value={timezone}
                 disabled={!canEditOrg}
                 onValueChange={(next) => {
@@ -310,7 +368,7 @@ export function LocalizationPanel({
                   <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
                 </SelectTrigger>
                 <SelectContent className="max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                  {COMMON_TIMEZONES.map((item) => (
+                  {timezoneItems.map((item) => (
                     <SelectItem
                       key={item.value}
                       value={item.value}
@@ -325,15 +383,17 @@ export function LocalizationPanel({
                 </SelectContent>
               </Select>
               <FieldDescription className="text-xs text-slate-500">
-                Used for audit trails, invitation expiration dates, and meeting
-                schedules.
+                {tr(
+                  "Used for audit trails, invitation expiration dates, and meeting schedules.",
+                  "Dùng cho nhật ký kiểm toán, thời hạn lời mời và lịch cuộc họp.",
+                )}
               </FieldDescription>
             </Field>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel className="text-xs font-medium text-slate-700">
-                  Date Format
+                  {tr("Date Format", "Định dạng ngày")}
                 </FieldLabel>
                 <Select
                   items={[...DATE_FORMAT_OPTIONS]}
@@ -366,10 +426,10 @@ export function LocalizationPanel({
 
               <Field>
                 <FieldLabel className="text-xs font-medium text-slate-700">
-                  Time Format
+                  {tr("Time Format", "Định dạng giờ")}
                 </FieldLabel>
                 <Select
-                  items={[...TIME_FORMAT_OPTIONS]}
+                  items={timeFormatItems}
                   value={timeFormat}
                   disabled={!canEditOrg}
                   onValueChange={(next) => {
@@ -381,7 +441,7 @@ export function LocalizationPanel({
                     <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
                   </SelectTrigger>
                   <SelectContent className="rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                    {TIME_FORMAT_OPTIONS.map((item) => (
+                    {timeFormatItems.map((item) => (
                       <SelectItem
                         key={item.value}
                         value={item.value}
@@ -401,10 +461,10 @@ export function LocalizationPanel({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel className="text-xs font-medium text-slate-700">
-                  First Day of Week
+                  {tr("First Day of Week", "Ngày đầu tuần")}
                 </FieldLabel>
                 <Select
-                  items={[...WEEK_START_OPTIONS]}
+                  items={weekStartItems}
                   value={weekStartsOn}
                   disabled={!canEditOrg}
                   onValueChange={(next) => {
@@ -416,7 +476,7 @@ export function LocalizationPanel({
                     <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
                   </SelectTrigger>
                   <SelectContent className="rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                    {WEEK_START_OPTIONS.map((item) => (
+                    {weekStartItems.map((item) => (
                       <SelectItem
                         key={item.value}
                         value={item.value}
@@ -434,10 +494,10 @@ export function LocalizationPanel({
 
               <Field>
                 <FieldLabel className="text-xs font-medium text-slate-700">
-                  Fiscal Year Starts
+                  {tr("Fiscal Year Starts", "Năm tài chính bắt đầu từ")}
                 </FieldLabel>
                 <Select
-                  items={[...FISCAL_MONTH_OPTIONS]}
+                  items={fiscalMonthItems}
                   value={fiscalYearStartMonth}
                   disabled={!canEditOrg}
                   onValueChange={(next) => {
@@ -451,7 +511,7 @@ export function LocalizationPanel({
                     <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
                   </SelectTrigger>
                   <SelectContent className="max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                    {FISCAL_MONTH_OPTIONS.map((item) => (
+                    {fiscalMonthItems.map((item) => (
                       <SelectItem
                         key={item.value}
                         value={item.value}
@@ -481,7 +541,9 @@ export function LocalizationPanel({
                   disabled={savingOrg}
                   className="inline-flex h-9 items-center rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60"
                 >
-                  {savingOrg ? "Saving…" : t("org.localization.save")}
+                  {savingOrg
+                    ? tr("Saving…", "Đang lưu…")
+                    : t("org.localization.save")}
                 </Button>
               </div>
             ) : null}
@@ -494,11 +556,11 @@ export function LocalizationPanel({
             {t("org.localization.previewTitle")}
           </h3>
           <p className="mt-1 text-xs text-slate-600">
-            Formatting sample using{" "}
+            {tr("Formatting sample using", "Mẫu định dạng theo")}{" "}
             <span className="font-mono font-medium text-slate-800">
               {previewLocale}
             </span>{" "}
-            and{" "}
+            {tr("and", "và")}{" "}
             <span className="font-mono font-medium text-slate-800">
               {timezone}
             </span>
@@ -508,7 +570,7 @@ export function LocalizationPanel({
           <dl className="mt-4 space-y-3 text-sm">
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
               <dt className="text-xs font-medium text-slate-500">
-                Sample Timestamp
+                {tr("Sample Timestamp", "Thời gian mẫu")}
               </dt>
               <dd className="mt-0.5 font-mono text-sm font-semibold text-slate-900">
                 {formatOrgDate(sampleDate, {
@@ -523,7 +585,7 @@ export function LocalizationPanel({
 
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
               <dt className="text-xs font-medium text-slate-500">
-                Sample Deal Value
+                {tr("Sample Deal Value", "Giá trị cơ hội mẫu")}
               </dt>
               <dd className="mt-0.5 font-mono text-sm font-semibold text-slate-900">
                 {formatOrgCurrency(148500, defaultCurrency, previewLocale)}
@@ -532,17 +594,17 @@ export function LocalizationPanel({
 
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
               <dt className="text-xs font-medium text-slate-500">
-                Fiscal Year & Week
+                {tr("Fiscal Year & Week", "Năm tài chính & Tuần")}
               </dt>
               <dd className="mt-0.5 text-xs font-medium text-slate-800">
-                Starts{" "}
+                {tr("Starts", "Bắt đầu")}{" "}
                 {
-                  FISCAL_MONTH_OPTIONS.find(
+                  fiscalMonthItems.find(
                     (m) => m.value === fiscalYearStartMonth,
                   )?.label
                 }{" "}
-                · Week begins{" "}
-                {WEEK_START_OPTIONS.find((w) => w.value === weekStartsOn)?.label}
+                · {tr("Week begins", "Tuần bắt đầu vào")}{" "}
+                {weekStartItems.find((w) => w.value === weekStartsOn)?.label}
               </dd>
             </div>
           </dl>

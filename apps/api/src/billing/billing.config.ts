@@ -34,8 +34,14 @@ export interface BillingWebUrls {
 
 export function getBillingWebUrls(): BillingWebUrls {
   return {
-    webApp: readEnv('WEB_APP_URL') || 'http://localhost:3000',
-    apiPublic: readEnv('API_PUBLIC_URL') || 'http://localhost:4000',
+    webApp: (readEnv('WEB_APP_URL') || 'http://localhost:3000').replace(
+      /\/+$/,
+      '',
+    ),
+    apiPublic: (readEnv('API_PUBLIC_URL') || 'http://localhost:4000').replace(
+      /\/+$/,
+      '',
+    ),
   };
 }
 

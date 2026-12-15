@@ -72,6 +72,8 @@ export interface PublicInvitationPreviewDto {
   } | null;
   existingUserName: string | null;
   existingUserHasPassword: boolean;
+  requiresSignIn: boolean;
+  signedInMatchesEmail: boolean;
 }
 
 export interface AcceptInvitationResultDto {

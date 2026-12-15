@@ -160,10 +160,11 @@ export function RichTextEditor({
     const editor = editorRef.current;
     if (!editor) return;
     if (document.activeElement === editor) return;
-    if (editor.innerHTML !== value) {
-      editor.innerHTML = value;
+    const clean = sanitizeNoteHtml(value);
+    if (editor.innerHTML !== clean) {
+      editor.innerHTML = clean;
     }
-    setIsEmpty(isNoteHtmlEmpty(value));
+    setIsEmpty(isNoteHtmlEmpty(clean));
   }, [value]);
 
   useEffect(() => {
@@ -258,14 +259,21 @@ export function RichTextEditor({
     editor.focus();
     restoreSelection();
     const selection = window.getSelection();
-    if (selection && selection.rangeCount > 0 && !selection.isCollapsed) {
+    const anchorNode = selection?.anchorNode;
+    const anchorElement =
+      anchorNode instanceof Element ? anchorNode : anchorNode?.parentElement;
+    const existingAnchor = anchorElement?.closest("a");
+
+    if (selection && selection.rangeCount > 0 && selection.isCollapsed && existingAnchor) {
+      existingAnchor.setAttribute("href", href);
+      existingAnchor.setAttribute("target", "_blank");
+      existingAnchor.setAttribute("rel", "noopener noreferrer");
+    } else if (selection && selection.rangeCount > 0 && !selection.isCollapsed) {
       document.execCommand("createLink", false, href);
-      const anchorNode = selection.anchorNode;
-      const anchorElement =
-        anchorNode instanceof Element
-          ? anchorNode
-          : anchorNode?.parentElement;
-      const anchor = anchorElement?.closest("a");
+      const nextNode = selection.anchorNode;
+      const nextElement =
+        nextNode instanceof Element ? nextNode : nextNode?.parentElement;
+      const anchor = nextElement?.closest("a");
       if (anchor) {
         anchor.setAttribute("target", "_blank");
         anchor.setAttribute("rel", "noopener noreferrer");

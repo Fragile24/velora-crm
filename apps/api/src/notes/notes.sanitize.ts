@@ -30,6 +30,7 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
     ol: ['start'],
   },
   allowedSchemes: ['http', 'https', 'mailto', 'tel'],
+  allowProtocolRelative: false,
   transformTags: {
     a: (tagName, attribs) => ({
       tagName,

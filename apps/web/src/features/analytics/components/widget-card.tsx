@@ -41,7 +41,9 @@ interface WidgetCardProps {
 const WIDTH_OPTIONS = [
   { span: 3, en: "Quarter width (3/12)", vi: "Một phần tư chiều rộng (3/12)" },
   { span: 4, en: "One-third width (4/12)", vi: "Một phần ba chiều rộng (4/12)" },
+  { span: 5, en: "5 columns (5/12)", vi: "5 cột (5/12)" },
   { span: 6, en: "Half width (6/12)", vi: "Nửa chiều rộng (6/12)" },
+  { span: 7, en: "7 columns (7/12)", vi: "7 cột (7/12)" },
   { span: 8, en: "Two-thirds width (8/12)", vi: "Hai phần ba chiều rộng (8/12)" },
   { span: 12, en: "Full width (12/12)", vi: "Toàn chiều rộng (12/12)" },
 ] as const;

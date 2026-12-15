@@ -103,6 +103,7 @@ export class SessionService {
       throw new UnauthorizedException('Your session expired. Sign in again.');
     }
 
+    let lastSeenAt = session.lastSeenAt;
     if (
       now.getTime() - session.lastSeenAt.getTime() >
       SESSION_TOUCH_INTERVAL_MS
@@ -111,6 +112,7 @@ export class SessionService {
         where: { id: session.id },
         data: { lastSeenAt: now },
       });
+      lastSeenAt = now;
     }
 
     return {
@@ -120,7 +122,7 @@ export class SessionService {
         deviceLabel: session.deviceLabel,
         userAgent: session.userAgent,
         ipAddress: session.ipAddress,
-        lastSeenAt: session.lastSeenAt,
+        lastSeenAt,
         createdAt: session.createdAt,
         expiresAt: session.expiresAt,
         revokedAt: session.revokedAt,

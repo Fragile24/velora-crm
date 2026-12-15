@@ -1,13 +1,15 @@
 import { Suspense } from "react";
+import { LocalizedFallback } from "@/components/crm/localized-fallback";
 import { DealsPrintView } from "@/features/deals/components/deals-print-view";
 
 export default function DealsPrintPage() {
   return (
     <Suspense
       fallback={
-        <div className="p-8 text-sm text-slate-500">
-          Preparing deals print view…
-        </div>
+        <LocalizedFallback
+          en="Preparing deals print view…"
+          vi="Đang chuẩn bị bản in cơ hội…"
+        />
       }
     >
       <DealsPrintView />

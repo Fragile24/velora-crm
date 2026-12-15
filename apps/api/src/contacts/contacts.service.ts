@@ -10,7 +10,11 @@ import {
   type PaginatedResponse,
   parseSortOrder,
 } from '../common/pagination/pagination.util.js';
-import { normalizeOptionalAvatarUrl } from '../common/validation/url.util.js';
+import {
+  normalizeOptionalAvatarUrl,
+  normalizeOptionalHttpUrl,
+} from '../common/validation/url.util.js';
+import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import type { ContactStatus, Prisma } from '../generated/prisma/client.js';
 import { ContactsRepository } from './contacts.repository.js';
 import {
@@ -102,6 +106,9 @@ export class ContactsService {
   async massUpdate(
     dto: MassUpdateContactsDto,
   ): Promise<{ updatedCount: number }> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
 
     if (!CONTACT_MASS_UPDATABLE_FIELDS.includes(dto.field)) {
@@ -150,27 +157,52 @@ export class ContactsService {
   }
 
   massDelete(dto: MassDeleteContactsDto): Promise<{ deletedCount: number }> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
     return this.contactsRepository.massDelete(target);
   }
 
-  async massEmail(dto: MassEmailContactsDto): Promise<MassEmailResponseDto> {
+  async massEmail(
+    dto: MassEmailContactsDto,
+    actor?: ActiveActor,
+  ): Promise<MassEmailResponseDto> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
-    const subject = dto.subject?.trim();
-    const body = dto.body?.trim();
+    if (typeof dto.subject !== 'string') {
+      throw new BadRequestException('Email subject is required');
+    }
+    if (typeof dto.body !== 'string') {
+      throw new BadRequestException('Email body is required');
+    }
+    const subject = dto.subject.replace(/[\r\n]+/g, ' ').trim();
+    const body = dto.body.trim();
 
     if (!subject) {
       throw new BadRequestException('Email subject is required');
     }
+    if (subject.length > 300) {
+      throw new BadRequestException(
+        'Email subject must be 300 characters or less',
+      );
+    }
     if (!body) {
       throw new BadRequestException('Email body is required');
+    }
+    if (body.length > 20_000) {
+      throw new BadRequestException(
+        'Email body must be 20,000 characters or less',
+      );
     }
 
     const log = await this.contactsRepository.findForMassEmailAndRecordLog(
       target,
       subject,
       body,
-      dto.sentById,
+      actor?.userId,
     );
 
     return {
@@ -184,10 +216,13 @@ export class ContactsService {
   }
 
   async exportContacts(dto: ExportContactsDto) {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const format = dto.format === 'json' ? 'json' : 'csv';
-    const target: ResolvedBulkTarget = dto.ids?.length
+    const target: ResolvedBulkTarget = dto.ids !== undefined
       ? { ids: this.dedupeIds(dto.ids) }
-      : { filters: parseContactFilterParams(dto.filters) };
+      : { filters: parseContactFilterParams(dto.filters, true) };
 
     const sortBy: ContactSortField = CONTACT_SORT_FIELDS.includes(
       dto.sortBy as ContactSortField,
@@ -210,7 +245,7 @@ export class ContactsService {
 
   private resolveBulkTarget(dto: BulkContactTargetDto): ResolvedBulkTarget {
     if (dto.selectAllMatching) {
-      return { filters: parseContactFilterParams(dto.filters) };
+      return { filters: parseContactFilterParams(dto.filters, true) };
     }
     const ids = this.dedupeIds(dto.ids ?? []);
     if (ids.length === 0) {
@@ -221,8 +256,26 @@ export class ContactsService {
     return { ids };
   }
 
-  private dedupeIds(ids: string[]): string[] {
-    return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  private dedupeIds(ids: unknown): string[] {
+    if (!Array.isArray(ids)) {
+      throw new BadRequestException('ids must be an array');
+    }
+    return [
+      ...new Set(
+        ids
+          .map((id) => {
+            if (typeof id !== 'string') {
+              throw new BadRequestException('ids must be strings');
+            }
+            return id.trim();
+          })
+          .filter(Boolean),
+      ),
+    ];
+  }
+
+  private isPlainObject(value: unknown): value is Record<string, unknown> {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value));
   }
 
   private normalizeOptionalString(value: unknown): string | null | undefined {
@@ -237,6 +290,15 @@ export class ContactsService {
     input: UpdateContactDto,
     requireCoreFields: boolean,
   ): UpdateContactDto {
+    if (!this.isPlainObject(input)) {
+      throw new BadRequestException('Request body must be an object');
+    }
+    if (
+      input.emailOptOut !== undefined &&
+      typeof input.emailOptOut !== 'boolean'
+    ) {
+      throw new BadRequestException('emailOptOut must be a boolean');
+    }
     const firstName = this.normalizeOptionalString(input.firstName);
     const lastName = this.normalizeOptionalString(input.lastName);
     const email = this.normalizeOptionalString(input.email)?.toLowerCase();
@@ -289,7 +351,7 @@ export class ContactsService {
       phone: this.normalizeOptionalString(input.phone),
       mobile: this.normalizeOptionalString(input.mobile),
       fax: this.normalizeOptionalString(input.fax),
-      website: this.normalizeOptionalString(input.website),
+      website: normalizeOptionalHttpUrl(input.website, 'Website'),
       title: this.normalizeOptionalString(input.title),
       department: this.normalizeOptionalString(input.department),
       status: input.status,

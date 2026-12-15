@@ -32,7 +32,7 @@ import {
   UserXIcon,
   XIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import { invalidateApiCache } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n/i18n-context";
@@ -42,26 +42,13 @@ import {
   removeOrganizationMember,
   updateOrganizationMember,
 } from "../organization.api";
+import { getSystemRoleLabel } from "../organization.i18n";
 import type {
   OrganizationMember,
   OrganizationRole,
 } from "../organization.types";
 import { CreateMemberAccountDialog } from "./create-member-account-dialog";
 import { TransferOwnershipDialog } from "./transfer-ownership-dialog";
-
-const STATUS_FILTERS = [
-  { value: "ALL", label: "All statuses" },
-  { value: "ACTIVE", label: "Active" },
-  { value: "SUSPENDED", label: "Suspended" },
-];
-
-const ROLE_FILTERS = [
-  { value: "ALL", label: "All base roles" },
-  { value: "OWNER", label: "Owner" },
-  { value: "ADMIN", label: "Admin" },
-  { value: "MEMBER", label: "Member" },
-  { value: "VIEWER", label: "Viewer" },
-];
 
 interface MembersPanelProps {
   roles: OrganizationRole[];
@@ -70,7 +57,7 @@ interface MembersPanelProps {
 
 export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
   const { tenantSlug, currentActor, can, refreshWorkspace } = useTenant();
-  const { t, formatDate } = useI18n();
+  const { t, tr, locale, formatDate } = useI18n();
   const canView = can("members:read");
   const canUpdate = can("members:update");
   const canRemove = can("members:remove");
@@ -93,6 +80,26 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
   const [savingEdit, setSavingEdit] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 
+  const statusFilters = useMemo(
+    () => [
+      { value: "ALL", label: tr("All statuses", "Tất cả trạng thái") },
+      { value: "ACTIVE", label: tr("Active", "Đang hoạt động") },
+      { value: "SUSPENDED", label: tr("Suspended", "Đã tạm ngưng") },
+    ],
+    [tr],
+  );
+
+  const roleFilters = useMemo(
+    () => [
+      { value: "ALL", label: tr("All base roles", "Tất cả vai trò gốc") },
+      { value: "OWNER", label: tr("Owner", "Chủ sở hữu") },
+      { value: "ADMIN", label: tr("Admin", "Quản trị viên") },
+      { value: "MEMBER", label: tr("Member", "Thành viên") },
+      { value: "VIEWER", label: tr("Viewer", "Người xem") },
+    ],
+    [tr],
+  );
+
   const load = useCallback(async () => {
     invalidateApiCache();
     setRefreshTick((n) => n + 1);
@@ -113,9 +120,7 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
       })
       .catch((err) => {
         if (!active) return;
-        setError(
-          err instanceof Error ? err.message : "Failed to load members",
-        );
+        setError(err instanceof Error ? err.message : "__load_members_error__");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -127,7 +132,9 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
 
   const roleOptions = roles.map((r) => ({
     value: r.id,
-    label: r.isSystem ? r.name : `${r.name} (Custom)`,
+    label: r.isSystem
+      ? getSystemRoleLabel(r, locale)
+      : `${r.name} (${tr("Custom", "Tùy chỉnh")})`,
     baseRole: r.baseRole,
   }));
 
@@ -139,12 +146,28 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
       const updated = await updateOrganizationMember(tenantSlug, member.id, {
         organizationRoleId: nextRoleId,
       });
-      toast.success(`Updated ${updated.name}'s role to ${updated.roleName}`);
+      const roleLabel = getSystemRoleLabel(
+        {
+          slug: updated.roleSlug,
+          baseRole: updated.role,
+          isSystem: updated.isSystemRole,
+          name: updated.roleName,
+        },
+        locale,
+      );
+      toast.success(
+        tr(
+          `Updated ${updated.name}'s role to ${roleLabel}`,
+          `Đã cập nhật vai trò của ${updated.name} thành ${roleLabel}`,
+        ),
+      );
       await Promise.all([load(), refreshWorkspace()]);
       onDataChanged();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not change member role",
+        err instanceof Error
+          ? err.message
+          : tr("Could not change member role", "Không thể đổi vai trò thành viên"),
       );
     }
   };
@@ -157,14 +180,19 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
       });
       toast.success(
         nextStatus === "SUSPENDED"
-          ? `Suspended ${member.name}`
-          : `Reactivated ${member.name}`,
+          ? tr(`Suspended ${member.name}`, `Đã tạm ngưng ${member.name}`)
+          : tr(`Reactivated ${member.name}`, `Đã kích hoạt lại ${member.name}`),
       );
       await Promise.all([load(), refreshWorkspace()]);
       onDataChanged();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not update member status",
+        err instanceof Error
+          ? err.message
+          : tr(
+              "Could not update member status",
+              "Không thể cập nhật trạng thái thành viên",
+            ),
       );
     }
   };
@@ -178,12 +206,22 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
         jobTitle: editTitle.trim() || null,
         department: editDept.trim() || null,
       });
-      toast.success(`Updated ${editTarget.name}'s directory details`);
+      toast.success(
+        tr(
+          `Updated ${editTarget.name}'s directory details`,
+          `Đã cập nhật thông tin danh bạ của ${editTarget.name}`,
+        ),
+      );
       setEditTarget(null);
       await load();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not update member profile",
+        err instanceof Error
+          ? err.message
+          : tr(
+              "Could not update member profile",
+              "Không thể cập nhật hồ sơ thành viên",
+            ),
       );
     } finally {
       setSavingEdit(false);
@@ -219,7 +257,7 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
                 className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
               >
                 <UserPlusIcon className="h-4 w-4" aria-hidden="true" />
-                <span>Create account</span>
+                <span>{tr("Create account", "Tạo tài khoản")}</span>
               </Button>
             ) : null}
 
@@ -243,7 +281,10 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
               aria-hidden="true"
             />
             <Input
-              aria-label="Search organization members"
+              aria-label={tr(
+                "Search organization members",
+                "Tìm kiếm thành viên tổ chức",
+              )}
               value={search}
               onValueChange={setSearch}
               placeholder={t("org.members.searchPlaceholder")}
@@ -253,21 +294,21 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
 
           <div className="w-44">
             <Select
-              items={ROLE_FILTERS}
+              items={roleFilters}
               value={roleFilter}
               onValueChange={(next) => {
                 if (typeof next === "string" && next) setRoleFilter(next);
               }}
             >
               <SelectTrigger
-                aria-label="Filter members by role"
+                aria-label={tr("Filter members by role", "Lọc thành viên theo vai trò")}
                 className="flex h-9 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
               >
                 <SelectValue />
                 <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
               </SelectTrigger>
               <SelectContent className="rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                {ROLE_FILTERS.map((item) => (
+                {roleFilters.map((item) => (
                   <SelectItem
                     key={item.value}
                     value={item.value}
@@ -285,21 +326,21 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
 
           <div className="w-40">
             <Select
-              items={STATUS_FILTERS}
+              items={statusFilters}
               value={statusFilter}
               onValueChange={(next) => {
                 if (typeof next === "string" && next) setStatusFilter(next);
               }}
             >
               <SelectTrigger
-                aria-label="Filter members by status"
+                aria-label={tr("Filter members by status", "Lọc thành viên theo trạng thái")}
                 className="flex h-9 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
               >
                 <SelectValue />
                 <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
               </SelectTrigger>
               <SelectContent className="rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                {STATUS_FILTERS.map((item) => (
+                {statusFilters.map((item) => (
                   <SelectItem
                     key={item.value}
                     value={item.value}
@@ -318,7 +359,9 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
 
         {error ? (
           <p role="alert" className="mt-4 text-sm text-red-600">
-            {error}
+            {error === "__load_members_error__"
+              ? tr("Failed to load members", "Không thể tải danh sách thành viên")
+              : error}
           </p>
         ) : null}
 
@@ -326,12 +369,14 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
           <table className="w-full min-w-[780px] border-collapse text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
               <tr>
-                <th className="px-4 py-2.5">Member</th>
-                <th className="px-4 py-2.5">Title & Department</th>
-                <th className="px-4 py-2.5">Role</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5">Joined</th>
-                <th className="px-4 py-2.5 text-right">Actions</th>
+                <th className="px-4 py-2.5">{tr("Member", "Thành viên")}</th>
+                <th className="px-4 py-2.5">
+                  {tr("Title & Department", "Chức danh & Phòng ban")}
+                </th>
+                <th className="px-4 py-2.5">{tr("Role", "Vai trò")}</th>
+                <th className="px-4 py-2.5">{tr("Status", "Trạng thái")}</th>
+                <th className="px-4 py-2.5">{tr("Joined", "Ngày tham gia")}</th>
+                <th className="px-4 py-2.5 text-right">{tr("Actions", "Thao tác")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
@@ -350,7 +395,10 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
                     colSpan={6}
                     className="px-4 py-8 text-center text-sm text-slate-500"
                   >
-                    No members match the current filter.
+                    {tr(
+                      "No members match the current filter.",
+                      "Không có thành viên nào khớp với bộ lọc hiện tại.",
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -381,7 +429,7 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
                               <span>{member.name}</span>
                               {isSelf ? (
                                 <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800">
-                                  You
+                                  {tr("You", "Bạn")}
                                 </span>
                               ) : null}
                             </div>
@@ -419,7 +467,10 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
                             }}
                           >
                             <SelectTrigger
-                              aria-label={`Role for ${member.name}`}
+                              aria-label={tr(
+                                `Role for ${member.name}`,
+                                `Vai trò của ${member.name}`,
+                              )}
                               className="inline-flex h-8 min-w-36 items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800"
                             >
                               <SelectValue />
@@ -448,7 +499,15 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
                                 aria-hidden="true"
                               />
                             ) : null}
-                            {member.roleName}
+                            {getSystemRoleLabel(
+                              {
+                                slug: member.roleSlug,
+                                baseRole: member.role,
+                                isSystem: member.isSystemRole,
+                                name: member.roleName,
+                              },
+                              locale,
+                            )}
                           </span>
                         )}
                       </td>
@@ -460,10 +519,12 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
                               className="h-3 w-3"
                               aria-hidden="true"
                             />
-                            Suspended
+                            {tr("Suspended", "Đã tạm ngưng")}
                           </span>
                         ) : (
-                          <span className="text-xs text-slate-600">Active</span>
+                          <span className="text-xs text-slate-600">
+                            {tr("Active", "Đang hoạt động")}
+                          </span>
                         )}
                       </td>
 
@@ -481,7 +542,10 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
                                 setEditTitle(member.jobTitle ?? "");
                                 setEditDept(member.department ?? "");
                               }}
-                              aria-label={`Edit details for ${member.name}`}
+                              aria-label={tr(
+                                `Edit details for ${member.name}`,
+                                `Chỉnh sửa thông tin của ${member.name}`,
+                              )}
                               className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                             >
                               <PencilIcon
@@ -505,7 +569,7 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
                                     className="h-3.5 w-3.5"
                                     aria-hidden="true"
                                   />
-                                  Suspend
+                                  {tr("Suspend", "Tạm ngưng")}
                                 </>
                               ) : (
                                 <>
@@ -513,7 +577,7 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
                                     className="h-3.5 w-3.5 text-emerald-700"
                                     aria-hidden="true"
                                   />
-                                  Activate
+                                  {tr("Activate", "Kích hoạt")}
                                 </>
                               )}
                             </button>
@@ -525,7 +589,10 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
                             <button
                               type="button"
                               onClick={() => setRemoveTarget(member)}
-                              aria-label={`Remove ${member.name}`}
+                              aria-label={tr(
+                                `Remove ${member.name}`,
+                                `Xóa ${member.name}`,
+                              )}
                               className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-md border border-red-200 bg-white px-2 text-xs font-medium text-red-700 hover:bg-red-50"
                             >
                               <Trash2Icon
@@ -555,10 +622,14 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
         <DialogContent className="w-full max-w-md p-6">
           <div className="flex items-start justify-between gap-4">
             <DialogTitle className="text-base font-semibold text-slate-900">
-              Edit Member Profile — {editTarget?.name}
+              {tr("Edit Member Profile", "Chỉnh sửa hồ sơ thành viên")} —{" "}
+              {editTarget?.name}
             </DialogTitle>
             <DialogClose
-              aria-label="Close edit member dialog"
+              aria-label={tr(
+                "Close edit member dialog",
+                "Đóng hộp thoại chỉnh sửa thành viên",
+              )}
               className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100"
             >
               <XIcon className="h-4 w-4" aria-hidden="true" />
@@ -567,38 +638,41 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
           <form onSubmit={handleSaveProfile} className="mt-4 space-y-4">
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Job Title
+                {tr("Job Title", "Chức danh")}
               </FieldLabel>
               <Input
                 name="jobTitle"
                 value={editTitle}
                 onValueChange={setEditTitle}
-                placeholder="Account Executive"
+                placeholder={tr("Account Executive", "Chuyên viên kinh doanh")}
                 className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
               />
             </Field>
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Department
+                {tr("Department", "Phòng ban")}
               </FieldLabel>
               <Input
                 name="department"
                 value={editDept}
                 onValueChange={setEditDept}
-                placeholder="Sales, Operations, Finance…"
+                placeholder={tr(
+                  "Sales, Operations, Finance…",
+                  "Kinh doanh, Vận hành, Tài chính…",
+                )}
                 className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
               />
             </Field>
             <div className="flex justify-end gap-2 pt-2">
               <DialogClose className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-                Cancel
+                {tr("Cancel", "Hủy")}
               </DialogClose>
               <Button
                 type="submit"
                 disabled={savingEdit}
                 className="inline-flex h-9 items-center rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60"
               >
-                {savingEdit ? "Saving…" : "Save"}
+                {savingEdit ? tr("Saving…", "Đang lưu…") : tr("Save", "Lưu")}
               </Button>
             </div>
           </form>
@@ -631,17 +705,25 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
         onOpenChange={(open) => {
           if (!open) setRemoveTarget(null);
         }}
-        title="Remove Organization Member?"
+        title={tr("Remove Organization Member?", "Xóa thành viên khỏi tổ chức?")}
         description={
           removeTarget
-            ? `Removing ${removeTarget.name} (${removeTarget.email}) revokes their access to this workspace immediately.`
+            ? tr(
+                `Removing ${removeTarget.name} (${removeTarget.email}) revokes their access to this workspace immediately.`,
+                `Xóa ${removeTarget.name} (${removeTarget.email}) sẽ thu hồi ngay quyền truy cập của họ vào không gian làm việc này.`,
+              )
             : ""
         }
-        confirmLabel="Remove Member"
+        confirmLabel={tr("Remove Member", "Xóa thành viên")}
         onConfirm={async () => {
           if (!removeTarget) return;
           await removeOrganizationMember(tenantSlug, removeTarget.id);
-          toast.success(`Removed ${removeTarget.name} from organization`);
+          toast.success(
+            tr(
+              `Removed ${removeTarget.name} from organization`,
+              `Đã xóa ${removeTarget.name} khỏi tổ chức`,
+            ),
+          );
           setRemoveTarget(null);
           await Promise.all([load(), refreshWorkspace()]);
           onDataChanged();

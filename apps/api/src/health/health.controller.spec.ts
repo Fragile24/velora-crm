@@ -30,6 +30,7 @@ describe('HealthController', () => {
     ]);
 
     const result = await controller.getHealth();
+    expect(result.status).toBe('ok');
     expect(result.service).toBe('velora-crm-api');
     expect(result.tenancy).toBe('row-level-isolation');
     expect(result.database).toBe('connected');
@@ -46,11 +47,14 @@ describe('HealthController', () => {
     expect(result.rlsEnforced).toBe(false);
   });
 
-  it('reports disconnected when database query fails', async () => {
+  it('reports disconnected and sets 503 status when database query fails', async () => {
     queryRawMock.mockRejectedValue(new Error('ECONNREFUSED'));
+    const statusMock = vi.fn();
 
-    const result = await controller.getHealth();
+    const result = await controller.getHealth({ status: statusMock } as never);
+    expect(result.status).toBe('degraded');
     expect(result.database).toBe('disconnected');
     expect(result.rlsEnforced).toBeNull();
+    expect(statusMock).toHaveBeenCalledWith(503);
   });
 });

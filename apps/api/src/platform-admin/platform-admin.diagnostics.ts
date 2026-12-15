@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+import { STRIPE_PAST_DUE_GRACE_MS } from '../billing/billing.config.js';
 import type { TenantTransactionClient } from '../database/tenant-db.service.js';
 import type { MemberRole, TenantPlan } from '../generated/prisma/client.js';
 import { SYSTEM_ROLE_DEFINITIONS } from '../rbac/permissions.constants.js';
@@ -52,6 +54,7 @@ export async function inspectTenantDiagnostics(
       select: {
         plan: true,
         status: true,
+        provider: true,
         currentPeriodEnd: true,
         stripeSubscriptionId: true,
       },
@@ -137,15 +140,26 @@ export async function inspectTenantDiagnostics(
   const isExpiredNonStripe = Boolean(
     subscription &&
       subscription.plan !== 'FREE' &&
-      !subscription.stripeSubscriptionId &&
+      (subscription.provider !== 'STRIPE' || !subscription.stripeSubscriptionId) &&
       subscription.currentPeriodEnd &&
       subscription.currentPeriodEnd.getTime() <= now.getTime(),
+  );
+  const isExpiredPastDueStripe = Boolean(
+    subscription &&
+      subscription.plan !== 'FREE' &&
+      subscription.provider === 'STRIPE' &&
+      subscription.stripeSubscriptionId &&
+      subscription.status === 'PAST_DUE' &&
+      subscription.currentPeriodEnd &&
+      subscription.currentPeriodEnd.getTime() + STRIPE_PAST_DUE_GRACE_MS <=
+        now.getTime(),
   );
   const planMismatch = Boolean(
     (subscription && subscription.plan !== tenantPlan) ||
       (tenantPlan !== 'FREE' && !subscription) ||
       (tenantPlan !== 'FREE' && subscription?.status === 'CANCELED') ||
-      isExpiredNonStripe,
+      isExpiredNonStripe ||
+      isExpiredPastDueStripe,
   );
   if (planMismatch) {
     issues.push({
@@ -301,9 +315,19 @@ export async function runTenantRepairAction(
       const isExpired = Boolean(
         sub &&
           sub.plan !== 'FREE' &&
-          !sub.stripeSubscriptionId &&
+          (sub.provider !== 'STRIPE' || !sub.stripeSubscriptionId) &&
           sub.currentPeriodEnd &&
           sub.currentPeriodEnd.getTime() <= now.getTime(),
+      );
+      const isPastDueExpired = Boolean(
+        sub &&
+          sub.plan !== 'FREE' &&
+          sub.provider === 'STRIPE' &&
+          sub.stripeSubscriptionId &&
+          sub.status === 'PAST_DUE' &&
+          sub.currentPeriodEnd &&
+          sub.currentPeriodEnd.getTime() + STRIPE_PAST_DUE_GRACE_MS <=
+            now.getTime(),
       );
 
       if (!sub) {
@@ -323,12 +347,17 @@ export async function runTenantRepairAction(
         };
       }
 
-      if (isExpired || sub.status === 'CANCELED') {
+      if (isExpired || isPastDueExpired || sub.status === 'CANCELED') {
         let changed = 0;
-        if (sub.plan !== 'FREE' || sub.status !== 'CANCELED') {
+        if (sub.plan !== 'FREE' || sub.status !== 'CANCELED' || sub.stripeSubscriptionId) {
           await tx.billingSubscription.update({
             where: { tenantId },
-            data: { plan: 'FREE', status: 'CANCELED', cancelAtPeriodEnd: false },
+            data: {
+              plan: 'FREE',
+              status: 'CANCELED',
+              cancelAtPeriodEnd: false,
+              stripeSubscriptionId: null,
+            },
           });
           changed += 1;
         }
@@ -348,7 +377,7 @@ export async function runTenantRepairAction(
         };
       }
 
-      if (tenant.plan !== sub.plan) {
+      if (tenant.plan !== sub.plan && sub.status !== 'PAST_DUE') {
         await tx.tenant.update({
           where: { id: tenantId },
           data: { plan: sub.plan },
@@ -405,15 +434,18 @@ export async function runTenantRepairAction(
         select: { userId: true, status: true },
       });
       const memberIds = members.map((m) => m.userId);
-      const targetOwnerId =
-        options.reassignOrphanedToUserId &&
-        members.some(
-          (m) =>
-            m.userId === options.reassignOrphanedToUserId &&
-            m.status === 'ACTIVE',
+      const requestedOwnerId = options.reassignOrphanedToUserId?.trim();
+      if (
+        requestedOwnerId &&
+        !members.some(
+          (m) => m.userId === requestedOwnerId && m.status === 'ACTIVE',
         )
-          ? options.reassignOrphanedToUserId
-          : null;
+      ) {
+        throw new BadRequestException(
+          'Reassignment target must be an active member of this workspace',
+        );
+      }
+      const targetOwnerId = requestedOwnerId || null;
 
       const where =
         memberIds.length > 0

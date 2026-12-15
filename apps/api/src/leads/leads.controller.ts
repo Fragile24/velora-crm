@@ -13,8 +13,10 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { RequirePlanFeature } from '../billing/require-plan-feature.decorator.js';
+import { CurrentActor } from '../rbac/current-actor.decorator.js';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import { RequirePermissions } from '../rbac/require-permissions.decorator.js';
+import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import type {
   LinkCampaignToLeadDto,
   LinkDealToLeadDto,
@@ -43,7 +45,7 @@ export class LeadsController {
   }
 
   @Patch('mass-update')
-  @RequirePermissions(PERMISSIONS.LEADS_BULK)
+  @RequirePermissions(PERMISSIONS.LEADS_UPDATE, PERMISSIONS.LEADS_BULK)
   @RequirePlanFeature('bulkActions')
   massUpdate(@Body() body: MassUpdateLeadsDto) {
     return this.leadsService.massUpdate(body);
@@ -61,13 +63,17 @@ export class LeadsController {
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.LEADS_BULK)
   @RequirePlanFeature('massEmail')
-  massEmail(@Body() body: MassEmailLeadsDto) {
-    return this.leadsService.massEmail(body);
+  massEmail(
+    @Body() body: MassEmailLeadsDto,
+    @CurrentActor() actor: ActiveActor,
+  ) {
+    return this.leadsService.massEmail(body, actor);
   }
 
   @Post('export')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
   @RequirePermissions(PERMISSIONS.LEADS_EXPORT)
   @RequirePlanFeature('dataExport')
   async exportLeads(
@@ -83,6 +89,7 @@ export class LeadsController {
 
   @Get(':id/campaigns')
   @RequirePermissions(PERMISSIONS.LEADS_READ)
+  @RequirePlanFeature('campaigns')
   findCampaigns(@Param('id') id: string) {
     return this.recordLinksService.campaignsForLead(id);
   }

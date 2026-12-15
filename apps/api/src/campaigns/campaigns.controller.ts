@@ -43,7 +43,7 @@ export class CampaignsController {
   }
 
   @Patch('mass-update')
-  @RequirePermissions(PERMISSIONS.CAMPAIGNS_BULK)
+  @RequirePermissions(PERMISSIONS.CAMPAIGNS_UPDATE, PERMISSIONS.CAMPAIGNS_BULK)
   @RequirePlanFeature('bulkActions')
   massUpdate(@Body() body: MassUpdateCampaignsDto) {
     return this.campaignsService.massUpdate(body);
@@ -60,6 +60,7 @@ export class CampaignsController {
   @Post('export')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
   @RequirePermissions(PERMISSIONS.CAMPAIGNS_EXPORT)
   @RequirePlanFeature('dataExport')
   async exportCampaigns(

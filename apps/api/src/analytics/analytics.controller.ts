@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -34,8 +35,8 @@ export class AnalyticsController {
 
   @Get('home')
   @RequirePermissions(PERMISSIONS.ANALYTICS_READ)
-  getHomeAnalytics() {
-    return this.analyticsService.getHomeAnalytics();
+  getHomeAnalytics(@CurrentActor() actor: ActiveActor) {
+    return this.analyticsService.getHomeAnalytics(actor);
   }
 
   @Get('catalog')
@@ -115,6 +116,9 @@ export class AnalyticsController {
   }
 
   @Post('dashboards/:id/export')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
   @RequirePermissions(PERMISSIONS.ANALYTICS_READ)
   @RequirePlanFeature('dataExport')
   async exportDashboard(

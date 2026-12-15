@@ -44,6 +44,23 @@ export const ENUM_LABELS: Record<string, string> = {
 
   // Remarks and campaign statuses
   PLANNED: 'Planned',
+  INACTIVE: 'Inactive',
+
+  // Lead sources
+  ADVERTISEMENT: 'Advertisement',
+  COLD_CALL: 'Cold Call',
+  EMPLOYEE_REFERRAL: 'Employee Referral',
+  EXTERNAL_REFERRAL: 'External Referral',
+  ONLINE_STORE: 'Online Store',
+  PUBLIC_RELATIONS: 'Public Relations',
+  SALES_EMAIL_ALIAS: 'Sales Email Alias',
+  SEMINAR_PARTNER: 'Seminar Partner',
+  INTERNAL_SEMINAR: 'Internal Seminar',
+  TRADE_SHOW: 'Trade Show',
+  WEB_DOWNLOAD: 'Web Download',
+  WEB_RESEARCH: 'Web Research',
+  CHAT: 'Chat',
+  WEBSITE: 'Website',
 
   // Lead statuses
   NEW: 'New',
@@ -85,7 +102,13 @@ export const ENUM_LABELS: Record<string, string> = {
 
 export function enumLabel(value: string | null | undefined): string | null {
   if (!value) return null;
-  return ENUM_LABELS[value] ?? value;
+  if (ENUM_LABELS[value]) return ENUM_LABELS[value];
+  return value.includes('_')
+    ? value
+        .toLowerCase()
+        .replaceAll('_', ' ')
+        .replace(/\b\w/g, (char) => char.toUpperCase())
+    : value;
 }
 
 export function fullName(

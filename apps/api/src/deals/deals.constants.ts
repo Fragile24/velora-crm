@@ -13,6 +13,8 @@ export const DEAL_CURRENCIES = [
   'INR',
   'BRL',
   'SEK',
+  'VND',
+  'SGD',
 ] as const;
 
 export type DealCurrency = (typeof DEAL_CURRENCIES)[number];

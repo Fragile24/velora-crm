@@ -1,7 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
-import { rethrowPrismaError } from '../database/prisma-errors.js';
+import {
+  isPrismaUniqueConstraintError,
+  rethrowPrismaError,
+} from '../database/prisma-errors.js';
 import type { OAuthProvider, Prisma } from '../generated/prisma/client.js';
 import { SYSTEM_ROLE_DEFINITIONS } from '../rbac/permissions.constants.js';
 
@@ -60,6 +63,7 @@ export class AuthRepository {
     provider: OAuthProvider;
     providerAccountId: string;
     email: string;
+    emailVerified: boolean;
   }) {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.userOAuthAccount.findUnique({
@@ -78,6 +82,12 @@ export class AuthRepository {
         select: USER_AUTH_SELECT,
       });
       if (!user) return null;
+
+      if (!input.emailVerified) {
+        throw new ForbiddenException(
+          'OAuth provider email is not verified and cannot be linked automatically',
+        );
+      }
 
       const linked = await tx.userOAuthAccount.upsert({
         where: {
@@ -149,98 +159,121 @@ export class AuthRepository {
     timezone: string;
     defaultCurrency: string;
   }) {
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        const existingUser = await tx.user.findUnique({
-          where: { email: input.email },
-          select: { id: true },
-        });
-        if (existingUser) {
-          return null;
-        }
+    const maxAttempts = 3;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          const existingUser = await tx.user.findUnique({
+            where: { email: input.email },
+            select: { id: true },
+          });
+          if (existingUser) {
+            return null;
+          }
 
-        const slug = await this.reserveUniqueTenantSlug(
-          tx,
-          input.workspaceName,
-        );
+          const baseSlug = await this.reserveUniqueTenantSlug(
+            tx,
+            input.workspaceName,
+          );
+          const slug =
+            attempt === 0
+              ? baseSlug
+              : `${baseSlug}-${randomBytes(3).toString('hex')}`;
 
-        const user = await tx.user.create({
-          data: {
-            email: input.email,
-            name: input.name,
-            passwordHash: input.passwordHash,
-            preferredLocale: input.defaultLocale,
-          },
-          select: USER_AUTH_SELECT,
-        });
+          const user = await tx.user.create({
+            data: {
+              email: input.email,
+              name: input.name,
+              passwordHash: input.passwordHash,
+              preferredLocale: input.defaultLocale,
+            },
+            select: USER_AUTH_SELECT,
+          });
 
-        const tenant = await tx.tenant.create({
-          data: {
-            name: input.workspaceName,
-            slug,
-            plan: 'FREE',
-            defaultLocale: input.defaultLocale,
-            timezone: input.timezone,
-            defaultCurrency: input.defaultCurrency,
-          },
-          select: TENANT_SELECT,
-        });
+          const tenant = await tx.tenant.create({
+            data: {
+              name: input.workspaceName,
+              slug,
+              plan: 'FREE',
+              defaultLocale: input.defaultLocale,
+              timezone: input.timezone,
+              defaultCurrency: input.defaultCurrency,
+            },
+            select: TENANT_SELECT,
+          });
 
-        await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenant.id}, true)`;
-        await this.setCurrentUser(tx, user.id);
+          await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenant.id}, true)`;
+          await this.setCurrentUser(tx, user.id);
 
-        let ownerRole: {
-          id: string;
-          name: string;
-          slug: string;
-          isSystem: boolean;
-        } | null = null;
+          let ownerRole: {
+            id: string;
+            name: string;
+            slug: string;
+            isSystem: boolean;
+          } | null = null;
 
-        for (const def of SYSTEM_ROLE_DEFINITIONS) {
-          const createdRole = await tx.organizationRole.create({
+          for (const def of SYSTEM_ROLE_DEFINITIONS) {
+            const createdRole = await tx.organizationRole.create({
+              data: {
+                tenantId: tenant.id,
+                slug: def.slug,
+                name: def.name,
+                description: def.description,
+                isSystem: true,
+                baseRole: def.baseRole,
+                permissions: [...def.permissions],
+              },
+              select: ROLE_SELECT,
+            });
+            if (def.baseRole === 'OWNER') {
+              ownerRole = createdRole;
+            }
+          }
+
+          const member = await tx.tenantMember.create({
             data: {
               tenantId: tenant.id,
-              slug: def.slug,
-              name: def.name,
-              description: def.description,
-              isSystem: true,
-              baseRole: def.baseRole,
-              permissions: [...def.permissions],
+              userId: user.id,
+              role: 'OWNER',
+              status: 'ACTIVE',
+              organizationRoleId: ownerRole?.id ?? null,
             },
-            select: ROLE_SELECT,
           });
-          if (def.baseRole === 'OWNER') {
-            ownerRole = createdRole;
+
+          return {
+            user,
+            memberships: [
+              {
+                role: member.role,
+                organizationRoleId: ownerRole?.id ?? null,
+                organizationRole: ownerRole,
+                tenant,
+              },
+            ],
+          };
+        });
+      } catch (error) {
+        if (isPrismaUniqueConstraintError(error)) {
+          const rawTarget = (error as { meta?: { target?: unknown } })?.meta
+            ?.target;
+          const target = Array.isArray(rawTarget)
+            ? rawTarget.join(',')
+            : typeof rawTarget === 'string'
+              ? rawTarget
+              : '';
+          if (target.includes('slug') && attempt < maxAttempts - 1) {
+            continue;
+          }
+          if (target.includes('email')) {
+            return null;
           }
         }
-
-        const member = await tx.tenantMember.create({
-          data: {
-            tenantId: tenant.id,
-            userId: user.id,
-            role: 'OWNER',
-            status: 'ACTIVE',
-            organizationRoleId: ownerRole?.id ?? null,
-          },
+        rethrowPrismaError(error, {
+          conflict: 'An account with this email already exists',
         });
-
-        return {
-          user,
-          memberships: [
-            {
-              role: member.role,
-              organizationRoleId: ownerRole?.id ?? null,
-              organizationRole: ownerRole,
-              tenant,
-            },
-          ],
-        };
-      });
-    } catch (error) {
-      rethrowPrismaError(error, {
-        conflict: 'An account with this email already exists',
-      });
+      }
     }
+    return null;
   }
 
   private async reserveUniqueTenantSlug(

@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import {
   parsePagination,
   parseSortOrder,
@@ -39,48 +40,100 @@ export interface LeadListQuery extends LeadFilterParams {
   sortOrder: SortOrder;
 }
 
+const ALLOWED_LEAD_FILTER_KEYS = new Set([
+  'search',
+  'leadStatus',
+  'leadSource',
+  'rating',
+  'industry',
+  'ownerId',
+  'country',
+  'city',
+  'emailOptOut',
+  'minRevenue',
+  'maxRevenue',
+]);
+
 function splitCsvValues(value?: string | string[]): string[] {
   if (!value) return [];
   const list = Array.isArray(value) ? value : [value];
   return list
+    .filter((entry): entry is string => typeof entry === 'string')
     .flatMap((entry) => entry.split(','))
     .map((entry) => entry.trim())
     .filter(Boolean);
 }
 
-function parseOptionalBoolean(value?: string | boolean): boolean | undefined {
+function parseEnumFilter<T extends string>(
+  raw: unknown,
+  allowed: readonly T[],
+  fieldName: string,
+  strict: boolean,
+): T[] {
+  if (strict && raw !== undefined && typeof raw !== 'string' && !Array.isArray(raw)) {
+    throw new BadRequestException(`Invalid ${fieldName} filter`);
+  }
+  const tokens = splitCsvValues(raw as string | string[] | undefined);
+  const valid: T[] = [];
+  for (const token of tokens) {
+    if (allowed.includes(token as T)) {
+      valid.push(token as T);
+    } else if (strict) {
+      throw new BadRequestException(`Invalid ${fieldName} filter value: ${token}`);
+    }
+  }
+  return valid;
+}
+
+function parseOptionalBoolean(
+  value: unknown,
+  fieldName: string,
+  strict: boolean,
+): boolean | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
   if (typeof value === 'boolean') return value;
   if (value === 'true') return true;
   if (value === 'false') return false;
+  if (strict) {
+    throw new BadRequestException(`${fieldName} filter must be a boolean`);
+  }
   return undefined;
 }
 
-function parseOptionalNumber(value?: string | number): number | undefined {
+function parseOptionalNumber(
+  value: unknown,
+  fieldName: string,
+  strict: boolean,
+): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : undefined;
+  if (!Number.isFinite(parsed) || (strict && parsed < 0)) {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a non-negative number`);
+    }
+    return undefined;
+  }
+  return parsed;
 }
 
 export function parseLeadFilterParams(
   raw: Record<string, string | string[] | boolean | number | undefined> = {},
+  strict = false,
 ): LeadFilterParams {
-  const statusValues = splitCsvValues(
-    raw.leadStatus as string | string[] | undefined,
-  ).filter((item): item is LeadStatus =>
-    LEAD_STATUSES.includes(item as LeadStatus),
-  );
+  if (strict && (!raw || typeof raw !== 'object' || Array.isArray(raw))) {
+    throw new BadRequestException('filters must be an object');
+  }
+  if (strict) {
+    for (const key of Object.keys(raw)) {
+      if (!ALLOWED_LEAD_FILTER_KEYS.has(key)) {
+        throw new BadRequestException(`Unknown filter key: ${key}`);
+      }
+    }
+  }
 
-  const sourceValues = splitCsvValues(
-    raw.leadSource as string | string[] | undefined,
-  ).filter((item): item is LeadSource =>
-    LEAD_SOURCES.includes(item as LeadSource),
-  );
-
-  const ratingValues = splitCsvValues(
-    raw.rating as string | string[] | undefined,
-  ).filter((item): item is LeadRating =>
-    LEAD_RATINGS.includes(item as LeadRating),
-  );
+  const statusValues = parseEnumFilter(raw.leadStatus, LEAD_STATUSES, 'leadStatus', strict);
+  const sourceValues = parseEnumFilter(raw.leadSource, LEAD_SOURCES, 'leadSource', strict);
+  const ratingValues = parseEnumFilter(raw.rating, LEAD_RATINGS, 'rating', strict);
 
   const trimString = (v: unknown) =>
     typeof v === 'string' && v.trim() ? v.trim() : undefined;
@@ -94,15 +147,9 @@ export function parseLeadFilterParams(
     ownerId: trimString(raw.ownerId),
     country: trimString(raw.country),
     city: trimString(raw.city),
-    emailOptOut: parseOptionalBoolean(
-      raw.emailOptOut as string | boolean | undefined,
-    ),
-    minRevenue: parseOptionalNumber(
-      raw.minRevenue as string | number | undefined,
-    ),
-    maxRevenue: parseOptionalNumber(
-      raw.maxRevenue as string | number | undefined,
-    ),
+    emailOptOut: parseOptionalBoolean(raw.emailOptOut, 'emailOptOut', strict),
+    minRevenue: parseOptionalNumber(raw.minRevenue, 'minRevenue', strict),
+    maxRevenue: parseOptionalNumber(raw.maxRevenue, 'maxRevenue', strict),
   };
 }
 

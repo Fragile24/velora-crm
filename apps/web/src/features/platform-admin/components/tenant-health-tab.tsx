@@ -360,7 +360,7 @@ export function TenantHealthTab({
             />
           </label>
           <label className="space-y-1 text-xs font-medium text-[var(--text-secondary)]">
-            <span>Slug</span>
+            <span>{isVi ? "Mã định danh (slug)" : "Slug"}</span>
             <input
               type="text"
               required
@@ -389,7 +389,7 @@ export function TenantHealthTab({
               onChange={(e) => setDefaultLocale(e.target.value)}
               className="h-9 w-full rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-2.5 text-sm text-[var(--text-primary)]"
             >
-              <option value="en">English (en)</option>
+              <option value="en">{isVi ? "Tiếng Anh (en)" : "English (en)"}</option>
               <option value="vi">Tiếng Việt (vi)</option>
             </select>
           </label>

@@ -126,7 +126,8 @@ const DataTableRow = memo(
     prev.selectable === next.selectable &&
     prev.selectLabelPrefix === next.selectLabelPrefix &&
     prev.onSelectCellClick === next.onSelectCellClick &&
-    Boolean(prev.renderRowActions) === Boolean(next.renderRowActions),
+    prev.renderRowActions === next.renderRowActions &&
+    prev.getRowLabel === next.getRowLabel,
 ) as typeof DataTableRowInner;
 
 export function DataTable<T extends { id: string }>({
@@ -160,6 +161,9 @@ export function DataTable<T extends { id: string }>({
   );
 
   const lastAnchorIndexRef = useRef<number | null>(null);
+  useEffect(() => {
+    lastAnchorIndexRef.current = null;
+  }, [pageIds]);
   const selectionRef = useRef({
     pageIds,
     selectedIds,

@@ -13,7 +13,6 @@ import type {
   OrganizationSettings,
   PublicInvitationPreview,
   RolesResponse,
-  TenantPlan,
 } from "./organization.types";
 
 export function fetchOrganizationSettings(tenantSlug: string) {
@@ -51,9 +50,6 @@ export function createOrganizationWorkspace(
   payload: {
     name: string;
     slug: string;
-    plan?: TenantPlan;
-    ownerEmail?: string;
-    ownerName?: string;
     defaultLocale?: string;
     timezone?: string;
     defaultCurrency?: string;

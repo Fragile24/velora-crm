@@ -5,6 +5,7 @@ export interface HistoryField<T> {
   label: string;
   kind?: HistoryChangeKind;
   get: (record: T) => unknown;
+  compare?: (record: T) => unknown;
 }
 
 export interface HistoryChange {

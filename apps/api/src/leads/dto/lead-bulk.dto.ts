@@ -22,7 +22,6 @@ export type MassDeleteLeadsDto = BulkLeadTargetDto;
 export interface MassEmailLeadsDto extends BulkLeadTargetDto {
   subject: string;
   body: string;
-  sentById?: string;
 }
 
 export interface ExportLeadsDto extends BulkLeadTargetDto {

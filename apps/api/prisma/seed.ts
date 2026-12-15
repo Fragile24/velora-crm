@@ -3,17 +3,11 @@ import { randomBytes } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import {
-  AccountType,
-  ActivityPriority,
   ActivityStatus,
   CallDirection,
-  CampaignStatus,
-  CampaignType,
-  ContactStatus,
-  DealStage,
-  LeadRating,
-  LeadSource,
-  LeadStatus,
+  type LeadRating,
+  type LeadSource,
+  type LeadStatus,
   PrismaClient,
 } from '../src/generated/prisma/client.js';
 import { hashPassword } from '../src/auth/password.util.js';
@@ -22,6 +16,30 @@ import {
   PERMISSIONS,
   SYSTEM_ROLE_DEFINITIONS,
 } from '../src/rbac/permissions.constants.js';
+import {
+  ACCOUNT_TYPE_CYCLE,
+  ACTIVITY_PRIORITY_CYCLE,
+  ACTIVITY_STATUS_CYCLE,
+  CALL_RESULTS,
+  CALL_SUBJECTS,
+  CAMPAIGN_NAMES,
+  CAMPAIGN_STATUS_CYCLE,
+  CAMPAIGN_TYPE_CYCLE,
+  CONTACT_DEPARTMENTS,
+  CONTACT_STATUS_CYCLE,
+  DEAL_DESCRIPTION_CYCLE,
+  DEAL_STAGE_CYCLE,
+  DEAL_TITLE_CYCLE,
+  EXTRA_COMPANIES,
+  FIRST_NAMES,
+  LAST_NAMES,
+  MEETING_SUBJECTS,
+  RATING_CYCLE,
+  SAMPLE_LEADS,
+  SOURCE_CYCLE,
+  STATUS_CYCLE,
+  TASK_SUBJECTS,
+} from './seed-data.js';
 
 const DEMO_PASSWORD = 'Velora123!';
 const DEMO_PASSWORD_HASH = hashPassword(DEMO_PASSWORD);
@@ -33,405 +51,6 @@ const connectionString =
 
 const pool = new pg.Pool({ connectionString });
 const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
-
-const SAMPLE_LEADS = [
-  {
-    firstName: 'Elena',
-    lastName: 'Vance',
-    company: 'Northstar Robotics',
-    title: 'VP of Operations',
-    email: 'elena.vance@northstar-robotics.io',
-    secondaryEmail: 'e.vance@personal.io',
-    phone: '+1-415-555-0141',
-    mobile: '+1-415-555-0191',
-    fax: '+1-415-555-0100',
-    website: 'https://northstar-robotics.io',
-    leadSource: LeadSource.TRADE_SHOW,
-    leadStatus: LeadStatus.PRE_QUALIFIED,
-    industry: 'Manufacturing',
-    noOfEmployees: 420,
-    annualRevenue: '18500000.00',
-    rating: LeadRating.HOT,
-    emailOptOut: false,
-    skypeId: 'elena.northstar',
-    twitter: '@elenavance',
-    country: 'United States',
-    building: 'Suite 900, Pier 70',
-    street: '420 22nd Street',
-    city: 'San Francisco',
-    state: 'CA',
-    zipCode: '94107',
-    coordinates: '37.7582, -122.3853',
-    description:
-      'Met at Automate Expo. Evaluating multi-site CRM rollout for Q2 across 4 manufacturing hubs.',
-  },
-  {
-    firstName: 'Marcus',
-    lastName: 'Okafor',
-    company: 'Helios Cloud Systems',
-    title: 'Chief Revenue Officer',
-    email: 'm.okafor@helioscloud.com',
-    phone: '+1-212-555-0174',
-    mobile: '+1-917-555-0132',
-    website: 'https://helioscloud.com',
-    leadSource: LeadSource.WEBSITE,
-    leadStatus: LeadStatus.CONTACTED,
-    industry: 'SaaS',
-    noOfEmployees: 185,
-    annualRevenue: '12400000.00',
-    rating: LeadRating.HOT,
-    emailOptOut: false,
-    twitter: '@marcusokafor',
-    country: 'United States',
-    building: 'Floor 24',
-    street: '140 Broadway',
-    city: 'New York',
-    state: 'NY',
-    zipCode: '10005',
-    coordinates: '40.7088, -74.0101',
-    description:
-      'Inbound enterprise demo request. Needs row-level multi-tenant isolation for regional sales pods.',
-  },
-  {
-    firstName: 'Hannah',
-    lastName: 'Lindqvist',
-    company: 'Fjord Biotech AB',
-    title: 'Head of Commercial',
-    email: 'hannah@fjordbiotech.se',
-    phone: '+46-8-555-0182',
-    website: 'https://fjordbiotech.se',
-    leadSource: LeadSource.PARTNER,
-    leadStatus: LeadStatus.NEW,
-    industry: 'Healthcare',
-    noOfEmployees: 95,
-    annualRevenue: '6200000.00',
-    rating: LeadRating.WARM,
-    emailOptOut: false,
-    country: 'Sweden',
-    building: 'House 4B',
-    street: 'Sveavägen 98',
-    city: 'Stockholm',
-    state: 'Stockholm',
-    zipCode: '113 50',
-    coordinates: '59.3452, 18.0558',
-    description: 'Referred by Nordic implementation partner for clinical pipeline tracking.',
-  },
-  {
-    firstName: 'Kenji',
-    lastName: 'Takahashi',
-    company: 'Kuroda Logistics',
-    title: 'Director of IT',
-    email: 'k.takahashi@kuroda-logistics.jp',
-    phone: '+81-3-5550-0114',
-    mobile: '+81-90-5550-0194',
-    website: 'https://kuroda-logistics.jp',
-    leadSource: LeadSource.EXTERNAL_REFERRAL,
-    leadStatus: LeadStatus.ATTEMPTED_TO_CONTACT,
-    industry: 'Logistics',
-    noOfEmployees: 1200,
-    annualRevenue: '84000000.00',
-    rating: LeadRating.ACTIVE,
-    emailOptOut: true,
-    skypeId: 'kenji.kuroda',
-    country: 'Japan',
-    building: 'Marunouchi Park Bldg 15F',
-    street: '2-6-1 Marunouchi',
-    city: 'Tokyo',
-    state: 'Tokyo',
-    zipCode: '100-6915',
-    coordinates: '35.6795, 139.7615',
-    description: 'Prefers direct phone outreach; opted out of automated marketing campaigns.',
-  },
-  {
-    firstName: 'Priya',
-    lastName: 'Nair',
-    company: 'Solis FinTech',
-    title: 'Founder & CEO',
-    email: 'priya@solisfintech.co.uk',
-    phone: '+44-20-7946-0199',
-    website: 'https://solisfintech.co.uk',
-    leadSource: LeadSource.WEB_DOWNLOAD,
-    leadStatus: LeadStatus.PRE_QUALIFIED,
-    industry: 'Finance',
-    noOfEmployees: 64,
-    annualRevenue: '4900000.00',
-    rating: LeadRating.HOT,
-    emailOptOut: false,
-    twitter: '@priyanair_fin',
-    country: 'United Kingdom',
-    building: 'Level 8, Moor Place',
-    street: '1 Fore Street Avenue',
-    city: 'London',
-    state: 'Greater London',
-    zipCode: 'EC2Y 9DT',
-    coordinates: '51.5186, -0.0906',
-    description: 'Downloaded multi-tenant security whitepaper; scheduled technical review.',
-  },
-  {
-    firstName: 'Lucas',
-    lastName: 'Ferreira',
-    company: 'Verde Energia',
-    title: 'Sales Operations Lead',
-    email: 'lucas.ferreira@verdeenergia.com.br',
-    phone: '+55-11-5555-0148',
-    website: 'https://verdeenergia.com.br',
-    leadSource: LeadSource.COLD_CALL,
-    leadStatus: LeadStatus.CONTACT_IN_FUTURE,
-    industry: 'Energy',
-    noOfEmployees: 310,
-    annualRevenue: '27500000.00',
-    rating: LeadRating.WARM,
-    emailOptOut: false,
-    country: 'Brazil',
-    building: 'Torre Sul, Conj 1204',
-    street: 'Av. Brigadeiro Faria Lima 3477',
-    city: 'São Paulo',
-    state: 'SP',
-    zipCode: '04538-133',
-    coordinates: '-23.5868, -46.6821',
-    description: 'Current vendor renewal expires in October; follow up in Q3.',
-  },
-  {
-    firstName: 'Claire',
-    lastName: 'Beaumont',
-    company: 'Atelier Lumière',
-    title: 'Managing Director',
-    email: 'claire@atelierlumiere.fr',
-    phone: '+33-1-42-68-55-12',
-    website: 'https://atelierlumiere.fr',
-    leadSource: LeadSource.ADVERTISEMENT,
-    leadStatus: LeadStatus.NEW,
-    industry: 'Retail',
-    noOfEmployees: 48,
-    annualRevenue: '3100000.00',
-    rating: LeadRating.COLD,
-    emailOptOut: false,
-    country: 'France',
-    street: '24 Rue du Faubourg Saint-Honoré',
-    city: 'Paris',
-    state: 'Île-de-France',
-    zipCode: '75008',
-    coordinates: '48.8698, 2.3189',
-    description: 'Clicked LinkedIn campaign for boutique retail clienteling.',
-  },
-  {
-    firstName: 'David',
-    lastName: 'Kowalski',
-    company: 'Apex Freight Tech',
-    title: 'Head of Partnerships',
-    email: null,
-    phone: '+1-312-555-0166',
-    website: 'https://apexfreight.io',
-    leadSource: LeadSource.SEMINAR_PARTNER,
-    leadStatus: LeadStatus.NOT_CONTACTED,
-    industry: 'Logistics',
-    noOfEmployees: 240,
-    annualRevenue: '15800000.00',
-    rating: LeadRating.WARM,
-    emailOptOut: false,
-    country: 'United States',
-    street: '233 S Wacker Drive',
-    city: 'Chicago',
-    state: 'IL',
-    zipCode: '60606',
-    coordinates: '41.8789, -87.6359',
-    description: 'Phone-only lead captured at partner seminar; needs email enrichment.',
-  },
-];
-
-const EXTRA_COMPANIES = [
-  ['Aurelia Health', 'Healthcare', 'United States', 'Boston', 'MA', 320, '21000000.00'],
-  ['Cobalt Security', 'Technology', 'Canada', 'Toronto', 'ON', 140, '9800000.00'],
-  ['Kestrel Aviation', 'Manufacturing', 'Germany', 'Munich', 'BY', 780, '63000000.00'],
-  ['Meridian Retail Group', 'Retail', 'Australia', 'Sydney', 'NSW', 540, '41500000.00'],
-  ['Opal Education Labs', 'Education', 'United Kingdom', 'Manchester', 'ENG', 82, '3900000.00'],
-  ['Stratos Telecom', 'Telecommunications', 'Singapore', 'Singapore', 'SG', 610, '52000000.00'],
-  ['Quarry Real Estate', 'Real Estate', 'United States', 'Austin', 'TX', 115, '14200000.00'],
-  ['Boreal Consulting', 'Consulting', 'Canada', 'Vancouver', 'BC', 75, '7100000.00'],
-  ['Vanguard Analytics', 'SaaS', 'United States', 'Seattle', 'WA', 210, '19400000.00'],
-  ['Cinder Energy', 'Energy', 'Netherlands', 'Amsterdam', 'NH', 260, '24800000.00'],
-  ['Lumen MedTech', 'Healthcare', 'Switzerland', 'Zurich', 'ZH', 175, '16900000.00'],
-  ['Harbor Payments', 'Finance', 'Ireland', 'Dublin', 'D', 295, '33000000.00'],
-  ['Trellis Commerce', 'Retail', 'United States', 'Denver', 'CO', 92, '5600000.00'],
-  ['Redwood AI', 'Technology', 'United States', 'Palo Alto', 'CA', 58, '8400000.00'],
-  ['Saffron Hospitality', 'Hospitality', 'Spain', 'Barcelona', 'CT', 410, '29000000.00'],
-  ['Orchid BioLabs', 'Healthcare', 'South Korea', 'Seoul', 'SEO', 230, '18200000.00'],
-  ['Ironclad Supply', 'Logistics', 'United States', 'Atlanta', 'GA', 350, '31500000.00'],
-  ['Beacon Legal Tech', 'SaaS', 'United Kingdom', 'Bristol', 'ENG', 68, '4700000.00'],
-  ['Atlas Robotics', 'Manufacturing', 'Germany', 'Berlin', 'BE', 190, '15300000.00'],
-  ['Zephyr Mobility', 'Transportation', 'France', 'Lyon', 'ARA', 155, '11200000.00'],
-  ['Crestline Media', 'Media', 'United States', 'Los Angeles', 'CA', 130, '10600000.00'],
-  ['Summit Agritech', 'Agriculture', 'Australia', 'Melbourne', 'VIC', 88, '6400000.00'],
-  ['Cascade Cloud', 'SaaS', 'United States', 'Portland', 'OR', 112, '9100000.00'],
-  ['Pinnacle Capital', 'Finance', 'United States', 'Miami', 'FL', 205, '47000000.00'],
-] as const;
-
-const FIRST_NAMES = [
-  'Nadia', 'Owen', 'Camila', 'Liam', 'Sora', 'Mateo', 'Freya', 'Noah',
-  'Zara', 'Ethan', 'Amina', 'Julian', 'Chloe', 'Ravi', 'Tessa', 'Victor',
-  'Mila', 'Caleb', 'Yuki', 'Samir', 'Nora', 'Gabriel', 'Anika', 'Leo',
-];
-
-const LAST_NAMES = [
-  'Reyes', 'Bennett', 'Morales', 'Gallagher', 'Watanabe', 'Silva', 'Nyman', 'Brooks',
-  'Al-Mansoor', 'Kim', 'Diallo', 'Weber', 'Tremblay', 'Patel', 'Keller', 'Novak',
-  'Haddad', 'Foster', 'Sato', 'Choudhury', 'Olsen', 'Costa', 'Desai', 'Moretti',
-];
-
-const STATUS_CYCLE = [
-  LeadStatus.NEW,
-  LeadStatus.CONTACTED,
-  LeadStatus.PRE_QUALIFIED,
-  LeadStatus.ATTEMPTED_TO_CONTACT,
-  LeadStatus.CONTACT_IN_FUTURE,
-  LeadStatus.NOT_CONTACTED,
-  LeadStatus.NOT_QUALIFIED,
-  LeadStatus.LOST_LEAD,
-];
-
-const SOURCE_CYCLE = [
-  LeadSource.WEBSITE,
-  LeadSource.TRADE_SHOW,
-  LeadSource.PARTNER,
-  LeadSource.COLD_CALL,
-  LeadSource.EMPLOYEE_REFERRAL,
-  LeadSource.WEB_DOWNLOAD,
-  LeadSource.ADVERTISEMENT,
-  LeadSource.CHAT,
-];
-
-const RATING_CYCLE = [
-  LeadRating.HOT,
-  LeadRating.WARM,
-  LeadRating.COLD,
-  LeadRating.ACTIVE,
-  LeadRating.ACQUIRED,
-];
-
-const CONTACT_DEPARTMENTS = [
-  'Sales',
-  'Operations',
-  'Marketing',
-  'Engineering',
-  'Finance',
-  'Customer Support',
-];
-
-const CONTACT_STATUS_CYCLE = [
-  ContactStatus.ACTIVE,
-  ContactStatus.LEAD,
-  ContactStatus.ACTIVE,
-  ContactStatus.INACTIVE,
-];
-
-const DEAL_STAGE_CYCLE = [
-  DealStage.LEAD,
-  DealStage.QUALIFIED,
-  DealStage.PROPOSAL,
-  DealStage.NEGOTIATION,
-  DealStage.WON,
-  DealStage.LOST,
-];
-
-const DEAL_TITLE_CYCLE = [
-  'Platform rollout',
-  'Annual renewal',
-  'Expansion package',
-  'Security review',
-  'Multi-site deployment',
-  'Pilot program',
-];
-
-const DEAL_DESCRIPTION_CYCLE = [
-  'Multi-team rollout with onboarding support and quarterly business reviews.',
-  'Renewal of the current workspace with an upgraded enterprise plan.',
-  'Additional seats and modules for a growing regional team.',
-  'Security and compliance review ahead of procurement sign-off.',
-  'Deployment across multiple offices with data migration included.',
-  'Time-boxed pilot focused on pipeline reporting and automation.',
-];
-
-const ACCOUNT_TYPE_CYCLE = [
-  AccountType.CUSTOMER,
-  AccountType.PROSPECT,
-  AccountType.PARTNER,
-  AccountType.RESELLER,
-];
-
-const ACTIVITY_STATUS_CYCLE = [
-  ActivityStatus.NOT_STARTED,
-  ActivityStatus.IN_PROGRESS,
-  ActivityStatus.COMPLETED,
-  ActivityStatus.WAITING,
-];
-
-const ACTIVITY_PRIORITY_CYCLE = [
-  ActivityPriority.NORMAL,
-  ActivityPriority.HIGH,
-  ActivityPriority.LOW,
-  ActivityPriority.URGENT,
-];
-
-const CAMPAIGN_TYPE_CYCLE = [
-  CampaignType.EMAIL,
-  CampaignType.WEBINAR,
-  CampaignType.EVENT,
-  CampaignType.SOCIAL,
-  CampaignType.DIRECT_MAIL,
-  CampaignType.TELEMARKETING,
-];
-
-const CAMPAIGN_STATUS_CYCLE = [
-  CampaignStatus.PLANNED,
-  CampaignStatus.IN_PROGRESS,
-  CampaignStatus.COMPLETED,
-  CampaignStatus.CANCELLED,
-];
-
-const CAMPAIGN_NAMES = [
-  'Q1 Manufacturing Summit',
-  'Spring Product Webinar',
-  'Enterprise Security Roundtable',
-  'Manufacturing Expo Follow-up',
-  'Partner Enablement Series',
-  'Customer Expansion Direct Mail',
-];
-
-const TASK_SUBJECTS = [
-  'Follow up on proposal',
-  'Send security whitepaper',
-  'Schedule operations review',
-  'Confirm procurement steps',
-  'Prepare renewal quote',
-  'Collect implementation requirements',
-  'Check in after demo',
-  'Review contract redlines',
-];
-
-const MEETING_SUBJECTS = [
-  'Discovery call with operations',
-  'Technical architecture review',
-  'Contract negotiation session',
-  'Quarterly business review',
-  'Implementation kickoff',
-  'Security and compliance walkthrough',
-];
-
-const CALL_SUBJECTS = [
-  'Outbound initial qualification',
-  'Follow-up on renewal terms',
-  'Procurement checkpoint',
-  'Technical questions follow-up',
-  'Executive sponsor introduction',
-  'Customer health check-in',
-];
-
-const CALL_RESULTS = [
-  'Connected',
-  'Left voicemail',
-  'No answer',
-  'Callback requested',
-];
 
 function accountDomain(row: SeedLeadRow): string {
   return (
@@ -498,6 +117,14 @@ interface SeedLeadRow {
 }
 
 async function main() {
+  if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.ALLOW_PROD_SEED !== 'true'
+  ) {
+    throw new Error(
+      'Refusing to run demo seed in production without ALLOW_PROD_SEED=true',
+    );
+  }
   const tenant = await prisma.tenant.upsert({
     where: { slug: 'velora' },
     update: { name: 'Velora HQ', status: 'ACTIVE' },
@@ -575,7 +202,7 @@ async function main() {
   for (const spec of ownerSpecs) {
     const user = await prisma.user.upsert({
       where: { email: spec.email },
-      update: { name: spec.name, passwordHash: DEMO_PASSWORD_HASH },
+      update: { name: spec.name },
       create: {
         email: spec.email,
         name: spec.name,

@@ -15,6 +15,7 @@ export interface OAuthStatePayload {
   provider: OAuthProviderKey;
   tenantSlug: string | null;
   redirectPath: string;
+  codeVerifier?: string;
 }
 
 export function readCookieValue(
@@ -95,6 +96,9 @@ export function parseOAuthState(raw: string | null): OAuthStatePayload | null {
       provider: parsed.provider,
       tenantSlug: parsed.tenantSlug ?? null,
       redirectPath: parsed.redirectPath.slice(0, 500),
+      ...(typeof parsed.codeVerifier === 'string' && parsed.codeVerifier
+        ? { codeVerifier: parsed.codeVerifier }
+        : {}),
     };
   } catch {
     return null;

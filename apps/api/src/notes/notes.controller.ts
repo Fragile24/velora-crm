@@ -21,8 +21,11 @@ export class NotesController {
 
   @Get()
   @RequirePermissions(PERMISSIONS.NOTES_READ)
-  findAll(@Query() query: Record<string, string | string[] | undefined>) {
-    return this.notesService.findAll(query);
+  findAll(
+    @Query() query: Record<string, string | string[] | undefined>,
+    @CurrentActor() actor: ActiveActor,
+  ) {
+    return this.notesService.findAll(query, actor);
   }
 
   @Post()
@@ -33,13 +36,17 @@ export class NotesController {
 
   @Patch(':id')
   @RequirePermissions(PERMISSIONS.NOTES_UPDATE)
-  update(@Param('id') id: string, @Body() body: UpdateNoteDto) {
-    return this.notesService.update(id, body);
+  update(
+    @Param('id') id: string,
+    @Body() body: UpdateNoteDto,
+    @CurrentActor() actor: ActiveActor,
+  ) {
+    return this.notesService.update(id, body, actor);
   }
 
   @Delete(':id')
   @RequirePermissions(PERMISSIONS.NOTES_DELETE)
-  remove(@Param('id') id: string) {
-    return this.notesService.remove(id);
+  remove(@Param('id') id: string, @CurrentActor() actor: ActiveActor) {
+    return this.notesService.remove(id, actor);
   }
 }

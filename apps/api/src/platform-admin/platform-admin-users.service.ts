@@ -1,10 +1,18 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import type { AuthUserDto } from '../auth/dto/auth.dto.js';
-import { hashPassword, normalizeEmail } from '../auth/password.util.js';
+import {
+  hashPassword,
+  normalizeEmail,
+  validatePassword,
+} from '../auth/password.util.js';
+import { isPlatformAdmin } from './platform-admin.config.js';
 import { SessionService } from '../auth/session.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
@@ -33,6 +41,8 @@ const VALID_MEMBER_STATUSES = new Set<MemberStatus>(['ACTIVE', 'SUSPENDED']);
 
 @Injectable()
 export class PlatformAdminUsersService {
+  private readonly logger = new Logger(PlatformAdminUsersService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantDb: TenantDbService,
@@ -66,10 +76,11 @@ export class PlatformAdminUsersService {
       typeof input.password === 'string' && input.password.length > 0
         ? input.password
         : null;
-    if (rawPassword && rawPassword.length < 8) {
-      throw new BadRequestException(
-        'Password must be at least 8 characters long',
-      );
+    if (rawPassword) {
+      const passwordError = validatePassword(rawPassword);
+      if (passwordError) {
+        throw new BadRequestException(passwordError);
+      }
     }
 
     const markOnboarded = input.markOnboarded !== false;
@@ -127,6 +138,14 @@ export class PlatformAdminUsersService {
           userUpdate.name = input.name.trim();
         }
         if (rawPassword) {
+          if (
+            isPlatformAdmin(existingUser.email) &&
+            existingUser.id !== admin.id
+          ) {
+            throw new ForbiddenException(
+              'Cannot overwrite another platform administrator password here',
+            );
+          }
           userUpdate.passwordHash = hashPassword(rawPassword);
         }
         if (markOnboarded && !existingUser.onboardingCompletedAt) {
@@ -137,6 +156,12 @@ export class PlatformAdminUsersService {
             where: { id: existingUser.id },
             data: userUpdate,
           });
+          if (rawPassword) {
+            await this.sessionService.revokeAllForUser(
+              existingUser.id,
+              'PASSWORD_RESET_BY_ADMIN',
+            );
+          }
         }
       } else {
         userName = input.name?.trim() || email.split('@')[0];
@@ -173,6 +198,15 @@ export class PlatformAdminUsersService {
             ? { department: input.department?.trim() || null }
             : {}),
         },
+      });
+
+      await tx.organizationInvitation.updateMany({
+        where: {
+          tenantId,
+          email: { equals: email, mode: 'insensitive' },
+          status: 'PENDING',
+        },
+        data: { status: 'REVOKED', revokedAt: now },
       });
 
       await tx.organizationAuditLog.create({
@@ -235,6 +269,8 @@ export class PlatformAdminUsersService {
         });
         if (sysRole) {
           updateData.organizationRole = { connect: { id: sysRole.id } };
+        } else {
+          updateData.organizationRole = { disconnect: true };
         }
       }
 
@@ -364,6 +400,9 @@ export class PlatformAdminUsersService {
       if (!invitation) {
         throw new NotFoundException('Invitation not found');
       }
+      if (invitation.status === 'ACCEPTED') {
+        throw new ConflictException('Accepted invitations cannot be revoked');
+      }
 
       await tx.organizationInvitation.update({
         where: { id: invitation.id },
@@ -422,61 +461,78 @@ export class PlatformAdminUsersService {
       take: 50,
     });
 
-    return Promise.all(
-      users.map(async (user) => {
-        const memberships = await this.prisma.$transaction(async (tx) => {
-          await tx.$executeRaw`SELECT set_config('app.current_user_id', ${user.id}, true)`;
-          return tx.tenantMember.findMany({
-            where: { userId: user.id },
-            include: {
-              tenant: {
-                select: { id: true, name: true, slug: true, status: true },
+    const results: PlatformUserListItemDto[] = [];
+    const batchSize = 5;
+    for (let i = 0; i < users.length; i += batchSize) {
+      const batch = users.slice(i, i + batchSize);
+      const batchResults = await Promise.all(
+        batch.map(async (user) => {
+          const memberships = await this.prisma.$transaction(async (tx) => {
+            await tx.$executeRaw`SELECT set_config('app.current_user_id', ${user.id}, true)`;
+            return tx.tenantMember.findMany({
+              where: { userId: user.id },
+              include: {
+                tenant: {
+                  select: { id: true, name: true, slug: true, status: true },
+                },
               },
-            },
-            orderBy: { createdAt: 'asc' },
+              orderBy: { createdAt: 'asc' },
+            });
           });
-        });
 
-        return {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          preferredLocale: user.preferredLocale,
-          onboardingCompletedAt: user.onboardingCompletedAt,
-          hasPassword: Boolean(user.passwordHash),
-          activeSessions: user._count.sessions,
-          createdAt: user.createdAt,
-          memberships: memberships.map((m) => ({
-            memberId: m.id,
-            tenantId: m.tenant.id,
-            tenantName: m.tenant.name,
-            tenantSlug: m.tenant.slug,
-            tenantStatus: m.tenant.status,
-            role: m.role,
-            status: m.status,
-          })),
-        };
-      }),
-    );
+          return {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            preferredLocale: user.preferredLocale,
+            onboardingCompletedAt: user.onboardingCompletedAt,
+            hasPassword: Boolean(user.passwordHash),
+            activeSessions: user._count.sessions,
+            createdAt: user.createdAt,
+            memberships: memberships.map((m) => ({
+              memberId: m.id,
+              tenantId: m.tenant.id,
+              tenantName: m.tenant.name,
+              tenantSlug: m.tenant.slug,
+              tenantStatus: m.tenant.status,
+              role: m.role,
+              status: m.status,
+            })),
+          };
+        }),
+      );
+      results.push(...batchResults);
+    }
+    return results;
   }
 
   async resetUserPassword(
     userId: string,
-    input: ResetPlatformUserPasswordDto,
+    rawInput: ResetPlatformUserPasswordDto,
+    admin?: AuthUserDto,
+    actorSessionId?: string,
   ): Promise<{ updated: boolean; sessionsRevoked: number }> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as ResetPlatformUserPasswordDto);
     const newPassword = input.newPassword ?? '';
-    if (newPassword.length < 8) {
-      throw new BadRequestException(
-        'New password must be at least 8 characters long',
-      );
+    const passwordError = validatePassword(newPassword);
+    if (passwordError) {
+      throw new BadRequestException(passwordError);
     }
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true },
+      select: { id: true, email: true },
     });
     if (!user) {
       throw new NotFoundException('User not found');
+    }
+    if (admin && isPlatformAdmin(user.email) && user.id !== admin.id) {
+      throw new ForbiddenException(
+        'Cannot reset another platform administrator password',
+      );
     }
 
     await this.prisma.user.update({
@@ -486,18 +542,32 @@ export class PlatformAdminUsersService {
 
     let sessionsRevoked = 0;
     if (input.revokeSessions !== false) {
-      const revoked = await this.sessionService.revokeAllForUser(
-        userId,
-        'PASSWORD_RESET_BY_ADMIN',
-      );
+      const exceptSessionId =
+        admin && user.id === admin.id ? actorSessionId : undefined;
+      const revoked = exceptSessionId
+        ? await this.sessionService.revokeAllForUser(
+            userId,
+            'PASSWORD_RESET_BY_ADMIN',
+            exceptSessionId,
+          )
+        : await this.sessionService.revokeAllForUser(
+            userId,
+            'PASSWORD_RESET_BY_ADMIN',
+          );
       sessionsRevoked = revoked.count;
     }
+
+    this.logger.log(
+      `Platform admin ${admin?.email ?? 'unknown'} reset password for user ${userId} (reason=${typeof input.reason === 'string' ? input.reason.trim() || 'none' : 'none'}, sessionsRevoked=${sessionsRevoked})`,
+    );
 
     return { updated: true, sessionsRevoked };
   }
 
   async revokeUserSessions(
     userId: string,
+    admin?: AuthUserDto,
+    actorSessionId?: string,
   ): Promise<{ sessionsRevoked: number }> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -507,14 +577,25 @@ export class PlatformAdminUsersService {
       throw new NotFoundException('User not found');
     }
 
-    const revoked = await this.sessionService.revokeAllForUser(
-      userId,
-      'REVOKED_BY_ADMIN',
+    const exceptSessionId =
+      admin && user.id === admin.id ? actorSessionId : undefined;
+    const revoked = exceptSessionId
+      ? await this.sessionService.revokeAllForUser(
+          userId,
+          'REVOKED_BY_ADMIN',
+          exceptSessionId,
+        )
+      : await this.sessionService.revokeAllForUser(userId, 'REVOKED_BY_ADMIN');
+    this.logger.log(
+      `Platform admin ${admin?.email ?? 'unknown'} revoked ${revoked.count} session(s) for user ${userId}`,
     );
     return { sessionsRevoked: revoked.count };
   }
 
-  async completeUserOnboarding(userId: string): Promise<{ completed: boolean }> {
+  async completeUserOnboarding(
+    userId: string,
+    admin?: AuthUserDto,
+  ): Promise<{ completed: boolean }> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { id: true },
@@ -527,6 +608,9 @@ export class PlatformAdminUsersService {
       where: { id: userId },
       data: { onboardingCompletedAt: new Date() },
     });
+    this.logger.log(
+      `Platform admin ${admin?.email ?? 'unknown'} completed onboarding for user ${userId}`,
+    );
     return { completed: true };
   }
 }

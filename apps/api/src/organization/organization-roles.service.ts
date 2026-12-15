@@ -11,6 +11,7 @@ import {
   normalizePermissions,
   PERMISSION_CATALOG,
   PERMISSION_SET,
+  ROLE_RANK,
   type PermissionGroupDefinition,
 } from '../rbac/permissions.constants.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
@@ -53,10 +54,14 @@ export class OrganizationRolesService {
   }
 
   async createRole(
-    input: CreateRoleDto,
+    rawInput: CreateRoleDto,
     actor?: ActiveActor,
   ): Promise<OrganizationRoleResponseDto> {
-    const name = input.name?.trim();
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as CreateRoleDto);
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
     if (!name || name.length < 2 || name.length > 60) {
       throw new BadRequestException(
         'Role name must be between 2 and 60 characters',
@@ -77,19 +82,32 @@ export class OrganizationRolesService {
       );
     }
 
-    if (baseRole === 'ADMIN' && actor && actor.baseRole !== 'OWNER') {
-      throw new ForbiddenException(
-        'Only an Owner can create custom roles with the Admin tier',
-      );
+    if (actor) {
+      if (baseRole === 'ADMIN' && actor.baseRole !== 'OWNER') {
+        throw new ForbiddenException(
+          'Only an Owner can create custom roles with the Admin tier',
+        );
+      }
+      if (ROLE_RANK[baseRole] > ROLE_RANK[actor.baseRole]) {
+        throw new ForbiddenException(
+          'You cannot create a role higher than your own workspace tier',
+        );
+      }
     }
 
     const permissions = this.validatePermissions(input.permissions);
+    this.assertCanGrantPermissions(actor, permissions);
+
+    const description =
+      typeof input.description === 'string'
+        ? input.description.trim().slice(0, 300) || null
+        : null;
 
     const created = await this.repository.createRole(
       {
         name,
         slug,
-        description: input.description?.trim() || null,
+        description,
         baseRole,
         permissions,
       },
@@ -106,26 +124,36 @@ export class OrganizationRolesService {
 
   async updateRole(
     roleId: string,
-    input: UpdateRoleDto,
+    rawInput: UpdateRoleDto,
     actor?: ActiveActor,
   ): Promise<OrganizationRoleResponseDto> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as UpdateRoleDto);
     const existing = await this.repository.findRoleById(roleId);
     if (!existing) {
       throw new NotFoundException('Role not found');
     }
 
-    if (existing.isSystem && existing.baseRole === 'OWNER') {
-      throw new ForbiddenException('Owner role permissions cannot be modified');
+    if (existing.isSystem) {
+      throw new ForbiddenException(
+        'System roles and their default permissions cannot be modified',
+      );
     }
 
-    if (
-      existing.baseRole === 'ADMIN' &&
-      actor &&
-      actor.baseRole !== 'OWNER'
-    ) {
-      throw new ForbiddenException(
-        'Only an Owner can modify Admin-tier role permissions',
-      );
+    if (actor) {
+      if (existing.baseRole === 'ADMIN' && actor.baseRole !== 'OWNER') {
+        throw new ForbiddenException(
+          'Only an Owner can modify Admin-tier role permissions',
+        );
+      }
+      if (ROLE_RANK[existing.baseRole] > ROLE_RANK[actor.baseRole]) {
+        throw new ForbiddenException(
+          'You cannot modify a role higher than your own workspace tier',
+        );
+      }
+      this.assertCanGrantPermissions(actor, existing.permissions);
     }
 
     const data: {
@@ -136,8 +164,8 @@ export class OrganizationRolesService {
     } = {};
 
     if (input.name !== undefined) {
-      if (existing.isSystem) {
-        throw new BadRequestException('System roles cannot be renamed');
+      if (typeof input.name !== 'string') {
+        throw new BadRequestException('Role name must be a string');
       }
       const name = input.name.trim();
       if (!name || name.length < 2 || name.length > 60) {
@@ -156,11 +184,16 @@ export class OrganizationRolesService {
     }
 
     if (input.description !== undefined) {
-      data.description = input.description?.trim() || null;
+      if (input.description !== null && typeof input.description !== 'string') {
+        throw new BadRequestException('Role description must be a string');
+      }
+      data.description = input.description?.trim().slice(0, 300) || null;
     }
 
     if (input.permissions !== undefined) {
-      data.permissions = this.validatePermissions(input.permissions);
+      const nextPermissions = this.validatePermissions(input.permissions);
+      this.assertCanGrantPermissions(actor, nextPermissions);
+      data.permissions = nextPermissions;
     }
 
     const updated = await this.repository.updateRole(roleId, data, {
@@ -188,9 +221,33 @@ export class OrganizationRolesService {
       throw new BadRequestException('System roles cannot be deleted');
     }
 
+    if (actor) {
+      if (existing.baseRole === 'ADMIN' && actor.baseRole !== 'OWNER') {
+        throw new ForbiddenException(
+          'Only an Owner can delete Admin-tier custom roles',
+        );
+      }
+      if (ROLE_RANK[existing.baseRole] > ROLE_RANK[actor.baseRole]) {
+        throw new ForbiddenException(
+          'You cannot delete a role higher than your own workspace tier',
+        );
+      }
+      this.assertCanGrantPermissions(actor, existing.permissions);
+    }
+
     if (existing._count.members > 0) {
       throw new ConflictException(
         `Cannot delete "${existing.name}" while ${existing._count.members} member(s) are assigned to it`,
+      );
+    }
+
+    const pendingInvites =
+      typeof this.repository.countPendingInvitationsForRole === 'function'
+        ? await this.repository.countPendingInvitationsForRole(roleId)
+        : 0;
+    if (pendingInvites > 0) {
+      throw new ConflictException(
+        `Cannot delete "${existing.name}" while ${pendingInvites} pending invitation(s) reference it. Revoke them first.`,
       );
     }
 
@@ -201,6 +258,20 @@ export class OrganizationRolesService {
     });
 
     return { deletedId: roleId };
+  }
+
+  private assertCanGrantPermissions(
+    actor: ActiveActor | undefined,
+    permissions: readonly string[],
+  ): void {
+    if (!actor || actor.baseRole === 'OWNER') return;
+    const held = new Set<string>(actor.permissions);
+    const missing = permissions.filter((permission) => !held.has(permission));
+    if (missing.length > 0) {
+      throw new ForbiddenException(
+        'You cannot grant or manage permissions that your own role does not hold',
+      );
+    }
   }
 
   private validatePermissions(input: unknown): string[] {

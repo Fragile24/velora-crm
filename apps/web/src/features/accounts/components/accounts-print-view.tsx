@@ -4,7 +4,9 @@ import { Button } from "@ui-sdk/react/button";
 import { ArrowLeftIcon, PrinterIcon } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+
+const emptySubscribe = () => () => {};
 import { apiFetch } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
@@ -26,6 +28,12 @@ export function AccountsPrintView() {
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const isClient = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
+  const [printedAt] = useState(() => new Date());
 
   const idsParam = searchParams.get("ids") ?? "";
   const queryString = searchParams.toString();
@@ -112,7 +120,8 @@ export function AccountsPrintView() {
           </p>
         </div>
         <p className="text-xs text-slate-500">
-          {tr("Generated", "Tạo lúc")} {formatDateTime(new Date())}
+          {tr("Generated", "Tạo lúc")}{" "}
+          {isClient ? formatDateTime(printedAt) : "—"}
         </p>
       </header>
 

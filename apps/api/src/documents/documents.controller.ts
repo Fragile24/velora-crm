@@ -24,7 +24,11 @@ import type { UploadDocumentDto } from './dto/upload-document.dto.js';
 
 function contentDisposition(name: string): string {
   const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+  const encoded = encodeURIComponent(name).replace(
+    /[!'()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
 @Controller('documents')
@@ -33,8 +37,11 @@ export class DocumentsController {
 
   @Get()
   @RequirePermissions(PERMISSIONS.DOCUMENTS_READ)
-  findAll(@Query() query: Record<string, string | string[] | undefined>) {
-    return this.documentsService.findAll(query);
+  findAll(
+    @Query() query: Record<string, string | string[] | undefined>,
+    @CurrentActor() actor: ActiveActor,
+  ) {
+    return this.documentsService.findAll(query, actor);
   }
 
   @Post()
@@ -56,20 +63,23 @@ export class DocumentsController {
   @RequirePermissions(PERMISSIONS.DOCUMENTS_READ)
   @Header('Cache-Control', 'no-store')
   @Header('X-Content-Type-Options', 'nosniff')
+  @Header('Content-Security-Policy', "default-src 'none'; sandbox")
   async download(
     @Param('id') id: string,
     @Res({ passthrough: true }) res: Response,
+    @CurrentActor() actor: ActiveActor,
   ) {
-    const document = await this.documentsService.download(id);
+    const document = await this.documentsService.download(id, actor);
+    const buffer = Buffer.from(document.data);
     res.setHeader('Content-Type', document.mimeType);
-    res.setHeader('Content-Length', String(document.sizeBytes));
+    res.setHeader('Content-Length', String(buffer.byteLength));
     res.setHeader('Content-Disposition', contentDisposition(document.name));
-    return new StreamableFile(Buffer.from(document.data));
+    return new StreamableFile(buffer);
   }
 
   @Delete(':id')
   @RequirePermissions(PERMISSIONS.DOCUMENTS_DELETE)
-  remove(@Param('id') id: string) {
-    return this.documentsService.remove(id);
+  remove(@Param('id') id: string, @CurrentActor() actor: ActiveActor) {
+    return this.documentsService.remove(id, actor);
   }
 }

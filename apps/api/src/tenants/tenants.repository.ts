@@ -12,9 +12,14 @@ export class TenantsRepository {
     private readonly tenantDb: TenantDbService,
   ) {}
 
-  findAllActive() {
+  findAllActiveForUser(userId: string) {
     return this.prisma.tenant.findMany({
-      where: { status: 'ACTIVE' },
+      where: {
+        status: 'ACTIVE',
+        members: {
+          some: { userId, status: 'ACTIVE' },
+        },
+      },
       orderBy: { createdAt: 'asc' },
     });
   }
@@ -26,7 +31,7 @@ export class TenantsRepository {
   findMembersForActiveTenant() {
     return this.tenantDb.withTenant((tx, tenantId) =>
       tx.tenantMember.findMany({
-        where: { tenantId },
+        where: { tenantId, status: 'ACTIVE' },
         include: {
           user: {
             select: { id: true, name: true, email: true, preferredLocale: true },
@@ -40,7 +45,11 @@ export class TenantsRepository {
     );
   }
 
-  async createWithOptionalOwner(input: CreateTenantDto) {
+  async createForExistingOwner(
+    input: Omit<CreateTenantDto, 'ownerEmail' | 'ownerName'> & {
+      ownerUserId: string;
+    },
+  ) {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const tenant = await tx.tenant.create({
@@ -76,26 +85,15 @@ export class TenantsRepository {
           }
         }
 
-        if (input.ownerEmail) {
-          const user = await tx.user.upsert({
-            where: { email: input.ownerEmail },
-            update: {},
-            create: {
-              email: input.ownerEmail,
-              name: input.ownerName ?? input.ownerEmail.split('@')[0],
-            },
-          });
-
-          await tx.tenantMember.create({
-            data: {
-              tenantId: tenant.id,
-              userId: user.id,
-              role: 'OWNER',
-              status: 'ACTIVE',
-              organizationRoleId: ownerRoleId,
-            },
-          });
-        }
+        await tx.tenantMember.create({
+          data: {
+            tenantId: tenant.id,
+            userId: input.ownerUserId,
+            role: 'OWNER',
+            status: 'ACTIVE',
+            organizationRoleId: ownerRoleId,
+          },
+        });
 
         return tenant;
       });

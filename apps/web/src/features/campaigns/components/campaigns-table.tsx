@@ -40,6 +40,9 @@ interface CampaignsTableProps {
   sortOrder: SortOrder;
   onSortChange: (sortKey: string) => void;
   onRequestDelete: (campaign: CampaignRecord) => void;
+  canCreate?: boolean;
+  canUpdate?: boolean;
+  canDelete?: boolean;
   loading?: boolean;
   onResetFilters?: () => void;
   topBar?: ReactNode;
@@ -53,6 +56,9 @@ export function CampaignsTable({
   sortOrder,
   onSortChange,
   onRequestDelete,
+  canCreate = true,
+  canUpdate = true,
+  canDelete = true,
   loading,
   onResetFilters,
   topBar,
@@ -211,26 +217,32 @@ export function CampaignsTable({
               </MenuItemIcon>
               {tr("View Campaign", "Xem chiến dịch")}
             </MenuItem>
-            <MenuItem
-              render={<Link href={`/campaigns/${campaign.id}/edit`} />}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
-            >
-              <MenuItemIcon>
-                <PencilIcon className="h-4 w-4" aria-hidden="true" />
-              </MenuItemIcon>
-              {tr("Modify Campaign", "Chỉnh sửa chiến dịch")}
-            </MenuItem>
-            <MenuSeparator className="my-1 h-px bg-slate-100" />
-            <MenuItem
-              destructive
-              onSelect={() => onRequestDelete(campaign)}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 data-highlighted:bg-red-50"
-            >
-              <MenuItemIcon>
-                <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-              </MenuItemIcon>
-              {tr("Delete Campaign", "Xóa chiến dịch")}
-            </MenuItem>
+            {canUpdate ? (
+              <MenuItem
+                render={<Link href={`/campaigns/${campaign.id}/edit`} />}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
+              >
+                <MenuItemIcon>
+                  <PencilIcon className="h-4 w-4" aria-hidden="true" />
+                </MenuItemIcon>
+                {tr("Modify Campaign", "Chỉnh sửa chiến dịch")}
+              </MenuItem>
+            ) : null}
+            {canDelete ? (
+              <>
+                <MenuSeparator className="my-1 h-px bg-slate-100" />
+                <MenuItem
+                  destructive
+                  onSelect={() => onRequestDelete(campaign)}
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 data-highlighted:bg-red-50"
+                >
+                  <MenuItemIcon>
+                    <Trash2Icon className="h-4 w-4" aria-hidden="true" />
+                  </MenuItemIcon>
+                  {tr("Delete Campaign", "Xóa chiến dịch")}
+                </MenuItem>
+              </>
+            ) : null}
           </MenuContent>
         </Menu>
       )}
@@ -252,12 +264,14 @@ export function CampaignsTable({
                 {tr("Reset filters", "Đặt lại bộ lọc")}
               </button>
             ) : null}
-            <Link
-              href="/campaigns/new"
-              className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
-            >
-              {tr("Create Campaign", "Tạo chiến dịch")}
-            </Link>
+            {canCreate ? (
+              <Link
+                href="/campaigns/new"
+                className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
+              >
+                {tr("Create Campaign", "Tạo chiến dịch")}
+              </Link>
+            ) : null}
           </div>
         </div>
       }

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { TenantDbService } from '../database/tenant-db.service.js';
 import type { TenantPlan } from '../generated/prisma/client.js';
@@ -163,7 +164,6 @@ export class PlanEntitlementsService {
       throw new BadRequestException('Invalid member capacity increment');
     }
     const scope = this.resolveScope(explicit);
-    if (!scope) return;
 
     const limit = getPlanDefinition(scope.plan).limits.maxMembers;
     if (limit === null) return;
@@ -207,7 +207,6 @@ export class PlanEntitlementsService {
       throw new BadRequestException('Invalid record capacity increment');
     }
     const scope = this.resolveScope(explicit);
-    if (!scope) return;
 
     const limit = getPlanDefinition(scope.plan).limits.maxRecords;
     if (limit === null) return;
@@ -244,7 +243,6 @@ export class PlanEntitlementsService {
       throw new BadRequestException('Invalid file size');
     }
     const scope = this.resolveScope(explicit);
-    if (!scope) return;
 
     const limit = getPlanDefinition(scope.plan).limits.maxStorageBytes;
     if (limit === null) return;
@@ -275,7 +273,6 @@ export class PlanEntitlementsService {
     explicit?: { tenantId: string; plan: TenantPlan },
   ): Promise<void> {
     const scope = this.resolveScope(explicit);
-    if (!scope) return;
 
     this.assertFeature('customDashboards', scope.plan);
 
@@ -303,10 +300,14 @@ export class PlanEntitlementsService {
 
   private resolveScope(
     explicit?: { tenantId: string; plan: TenantPlan },
-  ): { tenantId: string; plan: TenantPlan } | null {
+  ): { tenantId: string; plan: TenantPlan } {
     if (explicit) return explicit;
     const active = this.tenantContext.get();
-    if (!active) return null;
+    if (!active) {
+      throw new UnauthorizedException(
+        'Tenant context is required for entitlement check',
+      );
+    }
     return { tenantId: active.tenantId, plan: active.plan };
   }
 

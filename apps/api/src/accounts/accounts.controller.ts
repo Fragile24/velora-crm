@@ -37,7 +37,7 @@ export class AccountsController {
   }
 
   @Patch('mass-update')
-  @RequirePermissions(PERMISSIONS.ACCOUNTS_BULK)
+  @RequirePermissions(PERMISSIONS.ACCOUNTS_UPDATE, PERMISSIONS.ACCOUNTS_BULK)
   @RequirePlanFeature('bulkActions')
   massUpdate(@Body() body: MassUpdateAccountsDto) {
     return this.accountsService.massUpdate(body);
@@ -54,6 +54,7 @@ export class AccountsController {
   @Post('export')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
   @RequirePermissions(PERMISSIONS.ACCOUNTS_EXPORT)
   @RequirePlanFeature('dataExport')
   async exportAccounts(

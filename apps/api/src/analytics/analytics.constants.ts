@@ -53,7 +53,7 @@ export const DASHBOARD_VISIBILITIES: readonly DashboardVisibility[] = [
   'CUSTOM',
 ];
 
-export const VALID_COL_SPANS = [3, 4, 6, 8, 12] as const;
+export const VALID_COL_SPANS = [3, 4, 5, 6, 7, 8, 12] as const;
 
 export type AggregationOp = 'COUNT' | 'SUM' | 'AVG';
 

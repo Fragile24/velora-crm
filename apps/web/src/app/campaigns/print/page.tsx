@@ -1,9 +1,15 @@
 import { Suspense } from "react";
+import { LocalizedFallback } from "@/components/crm/localized-fallback";
 import { CampaignsPrintView } from "@/features/campaigns/components/campaigns-print-view";
 
 export default function CampaignsPrintPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-slate-500">Preparing campaigns print view…</div>}>
+    <Suspense       fallback={
+        <LocalizedFallback
+          en="Preparing campaigns print view…"
+          vi="Đang chuẩn bị bản in chiến dịch…"
+        />
+      }>
       <CampaignsPrintView />
     </Suspense>
   );

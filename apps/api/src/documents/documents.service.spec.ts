@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import { MAX_DOCUMENT_BYTES } from './documents.constants.js';
 import type { DocumentsRepository } from './documents.repository.js';
@@ -137,5 +141,56 @@ describe('DocumentsService', () => {
       id: 'document_1',
       deleted: true,
     });
+  });
+
+  it('coerces dangerous upload MIME types like text/html and image/svg+xml to application/octet-stream', async () => {
+    repo.create.mockResolvedValue(
+      makeDocumentRow({ mimeType: 'application/octet-stream' }),
+    );
+
+    await service.upload(
+      { entityType: 'LEAD', entityId: 'lead_1' },
+      makeFile({ mimetype: 'text/html; charset=utf-8' }),
+      ACTOR,
+    );
+    expect(repo.create).toHaveBeenCalledWith(
+      expect.objectContaining({ mimeType: 'application/octet-stream' }),
+    );
+
+    await service.upload(
+      { entityType: 'LEAD', entityId: 'lead_1' },
+      makeFile({ mimetype: 'image/svg+xml' }),
+      ACTOR,
+    );
+    expect(repo.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ mimeType: 'application/octet-stream' }),
+    );
+  });
+
+  it('rejects document access when the actor lacks the parent entity read permission', async () => {
+    const unauthorizedActor = {
+      ...ACTOR,
+      permissions: ['documents:read', 'documents:create'],
+    } as ActiveActor;
+
+    await expect(
+      service.findAll({ entityType: 'LEAD' }, unauthorizedActor),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      service.upload(
+        { entityType: 'DEAL', entityId: 'deal_1' },
+        makeFile(),
+        unauthorizedActor,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    repo.findForDownload.mockResolvedValue({
+      ...makeDocumentRow({ entityType: 'CONTACT' }),
+      data: Buffer.from('abc'),
+    });
+    await expect(
+      service.download('document_1', unauthorizedActor),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

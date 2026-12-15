@@ -113,6 +113,9 @@ export class ActivitiesService {
     moduleType: ActivityModuleType,
     dto: MassUpdateActivitiesDto,
   ): Promise<{ updatedCount: number }> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
 
     if (!ACTIVITY_MASS_UPDATABLE_FIELDS.includes(dto.field)) {
@@ -180,6 +183,9 @@ export class ActivitiesService {
     moduleType: ActivityModuleType,
     dto: MassDeleteActivitiesDto,
   ): Promise<{ deletedCount: number }> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
     return this.activitiesRepository.massDelete(moduleType, target);
   }
@@ -188,10 +194,13 @@ export class ActivitiesService {
     moduleType: ActivityModuleType,
     dto: ExportActivitiesDto,
   ) {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const format = dto.format === 'json' ? 'json' : 'csv';
-    const target: ResolvedBulkTarget = dto.ids?.length
+    const target: ResolvedBulkTarget = dto.ids !== undefined
       ? { ids: this.dedupeIds(dto.ids) }
-      : { filters: parseActivityFilterParams(dto.filters) };
+      : { filters: parseActivityFilterParams(dto.filters, true) };
 
     const sortBy: ActivitySortField = ACTIVITY_SORT_FIELDS.includes(
       dto.sortBy as ActivitySortField,
@@ -216,7 +225,7 @@ export class ActivitiesService {
 
   private resolveBulkTarget(dto: BulkActivityTargetDto): ResolvedBulkTarget {
     if (dto.selectAllMatching) {
-      return { filters: parseActivityFilterParams(dto.filters) };
+      return { filters: parseActivityFilterParams(dto.filters, true) };
     }
     const ids = this.dedupeIds(dto.ids ?? []);
     if (ids.length === 0) {
@@ -227,8 +236,26 @@ export class ActivitiesService {
     return { ids };
   }
 
-  private dedupeIds(ids: string[]): string[] {
-    return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  private dedupeIds(ids: unknown): string[] {
+    if (!Array.isArray(ids)) {
+      throw new BadRequestException('ids must be an array');
+    }
+    return [
+      ...new Set(
+        ids
+          .map((id) => {
+            if (typeof id !== 'string') {
+              throw new BadRequestException('ids must be strings');
+            }
+            return id.trim();
+          })
+          .filter(Boolean),
+      ),
+    ];
+  }
+
+  private isPlainObject(value: unknown): value is Record<string, unknown> {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value));
   }
 
   private normalizeOptionalString(value: unknown): string | null | undefined {
@@ -251,7 +278,11 @@ export class ActivitiesService {
         `${fieldName} must be a non-negative number`,
       );
     }
-    return Math.round(parsed);
+    const rounded = Math.round(parsed);
+    if (rounded > 2_147_483_647) {
+      throw new BadRequestException(`${fieldName} is out of range`);
+    }
+    return rounded;
   }
 
   private parseOptionalDate(value: unknown): Date | null | undefined {
@@ -271,6 +302,9 @@ export class ActivitiesService {
     input: UpdateActivityDto,
     requireCoreFields: boolean,
   ): UpdateActivityDto {
+    if (!this.isPlainObject(input)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const subject = this.normalizeOptionalString(input.subject);
 
     if (requireCoreFields) {
@@ -306,9 +340,9 @@ export class ActivitiesService {
       throw new BadRequestException('End must be after Start');
     }
 
-    let completedAt = input.completedAt;
+    let completedAt = this.parseOptionalDate(input.completedAt);
     if (input.status === 'COMPLETED' && completedAt === undefined) {
-      completedAt = new Date().toISOString();
+      completedAt = new Date();
     } else if (
       input.status !== undefined &&
       input.status !== 'COMPLETED' &&
@@ -341,7 +375,7 @@ export class ActivitiesService {
           ? null
           : completedAt === undefined
             ? undefined
-            : new Date(completedAt).toISOString(),
+            : completedAt.toISOString(),
     };
   }
 }

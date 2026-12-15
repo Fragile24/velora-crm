@@ -119,6 +119,12 @@ export class LeadsRepository {
       if (result.count === 0) {
         throw new NotFoundException('Lead not found');
       }
+      await tx.note.deleteMany({
+        where: { tenantId, entityType: 'LEAD', entityId: id },
+      });
+      await tx.document.deleteMany({
+        where: { tenantId, entityType: 'LEAD', entityId: id },
+      });
       await this.history.recordDeletes(tx, tenantId, 'LEAD', [id]);
       return { id, deleted: true };
     });
@@ -135,28 +141,33 @@ export class LeadsRepository {
       }
       const where = this.buildBulkWhereClause(tenantId, target);
       const before = await tx.lead.findMany({ where, include: OWNER_INCLUDE });
-      const result = await tx.lead.updateMany({ where, data });
-
-      if (before.length > 0) {
-        const after = await tx.lead.findMany({
-          where: { tenantId, id: { in: before.map((lead) => lead.id) } },
-          include: OWNER_INCLUDE,
-        });
-        const afterById = new Map(after.map((lead) => [lead.id, lead]));
-        await this.history.recordUpdates(
-          tx,
-          tenantId,
-          'LEAD',
-          before.flatMap((lead) => {
-            const updated = afterById.get(lead.id);
-            return updated
-              ? [{ entityId: lead.id, before: lead, after: updated }]
-              : [];
-          }),
-          LEAD_HISTORY_FIELDS,
-          { isBulk: true },
-        );
+      if (before.length === 0) {
+        return { updatedCount: 0 };
       }
+      const targetIds = before.map((lead) => lead.id);
+      const result = await tx.lead.updateMany({
+        where: { tenantId, id: { in: targetIds } },
+        data,
+      });
+
+      const after = await tx.lead.findMany({
+        where: { tenantId, id: { in: targetIds } },
+        include: OWNER_INCLUDE,
+      });
+      const afterById = new Map(after.map((lead) => [lead.id, lead]));
+      await this.history.recordUpdates(
+        tx,
+        tenantId,
+        'LEAD',
+        before.flatMap((lead) => {
+          const updated = afterById.get(lead.id);
+          return updated
+            ? [{ entityId: lead.id, before: lead, after: updated }]
+            : [];
+        }),
+        LEAD_HISTORY_FIELDS,
+        { isBulk: true },
+      );
 
       return { updatedCount: result.count };
     });
@@ -169,14 +180,22 @@ export class LeadsRepository {
         where,
         select: { id: true },
       });
-      const result = await tx.lead.deleteMany({ where });
-      await this.history.recordDeletes(
-        tx,
-        tenantId,
-        'LEAD',
-        deleted.map((lead) => lead.id),
-        { isBulk: true },
-      );
+      if (deleted.length === 0) {
+        return { deletedCount: 0 };
+      }
+      const deletedIds = deleted.map((lead) => lead.id);
+      const result = await tx.lead.deleteMany({
+        where: { tenantId, id: { in: deletedIds } },
+      });
+      await tx.note.deleteMany({
+        where: { tenantId, entityType: 'LEAD', entityId: { in: deletedIds } },
+      });
+      await tx.document.deleteMany({
+        where: { tenantId, entityType: 'LEAD', entityId: { in: deletedIds } },
+      });
+      await this.history.recordDeletes(tx, tenantId, 'LEAD', deletedIds, {
+        isBulk: true,
+      });
       return { deletedCount: result.count };
     });
   }
@@ -242,6 +261,7 @@ export class LeadsRepository {
         where,
         include: OWNER_INCLUDE,
         orderBy,
+        take: 10_000,
       });
     });
   }
@@ -252,7 +272,7 @@ export class LeadsRepository {
     ownerId: string,
   ): Promise<void> {
     const member = await tx.tenantMember.findFirst({
-      where: { tenantId, userId: ownerId },
+      where: { tenantId, userId: ownerId, status: 'ACTIVE' },
       select: { id: true },
     });
     if (!member) {

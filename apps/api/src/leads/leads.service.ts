@@ -10,7 +10,11 @@ import {
   type PaginatedResponse,
   parseSortOrder,
 } from '../common/pagination/pagination.util.js';
-import { normalizeOptionalAvatarUrl } from '../common/validation/url.util.js';
+import {
+  normalizeOptionalAvatarUrl,
+  normalizeOptionalHttpUrl,
+} from '../common/validation/url.util.js';
+import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import type {
   LeadRating,
   LeadSource,
@@ -101,6 +105,9 @@ export class LeadsService {
   }
 
   async massUpdate(dto: MassUpdateLeadsDto): Promise<{ updatedCount: number }> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
 
     if (!LEAD_MASS_UPDATABLE_FIELDS.includes(dto.field)) {
@@ -171,27 +178,52 @@ export class LeadsService {
   }
 
   massDelete(dto: MassDeleteLeadsDto): Promise<{ deletedCount: number }> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
     return this.leadsRepository.massDelete(target);
   }
 
-  async massEmail(dto: MassEmailLeadsDto): Promise<MassEmailResponseDto> {
+  async massEmail(
+    dto: MassEmailLeadsDto,
+    actor?: ActiveActor,
+  ): Promise<MassEmailResponseDto> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
-    const subject = dto.subject?.trim();
-    const body = dto.body?.trim();
+    if (typeof dto.subject !== 'string') {
+      throw new BadRequestException('Email subject is required');
+    }
+    if (typeof dto.body !== 'string') {
+      throw new BadRequestException('Email body is required');
+    }
+    const subject = dto.subject.replace(/[\r\n]+/g, ' ').trim();
+    const body = dto.body.trim();
 
     if (!subject) {
       throw new BadRequestException('Email subject is required');
     }
+    if (subject.length > 300) {
+      throw new BadRequestException(
+        'Email subject must be 300 characters or less',
+      );
+    }
     if (!body) {
       throw new BadRequestException('Email body is required');
+    }
+    if (body.length > 20_000) {
+      throw new BadRequestException(
+        'Email body must be 20,000 characters or less',
+      );
     }
 
     const log = await this.leadsRepository.findForMassEmailAndRecordLog(
       target,
       subject,
       body,
-      dto.sentById,
+      actor?.userId,
     );
 
     return {
@@ -205,10 +237,13 @@ export class LeadsService {
   }
 
   async exportLeads(dto: ExportLeadsDto) {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const format = dto.format === 'json' ? 'json' : 'csv';
-    const target: ResolvedBulkTarget = dto.ids?.length
+    const target: ResolvedBulkTarget = dto.ids !== undefined
       ? { ids: this.dedupeIds(dto.ids) }
-      : { filters: parseLeadFilterParams(dto.filters) };
+      : { filters: parseLeadFilterParams(dto.filters, true) };
 
     const sortBy: LeadSortField = LEAD_SORT_FIELDS.includes(
       dto.sortBy as LeadSortField,
@@ -227,7 +262,7 @@ export class LeadsService {
 
   private resolveBulkTarget(dto: BulkLeadTargetDto): ResolvedBulkTarget {
     if (dto.selectAllMatching) {
-      return { filters: parseLeadFilterParams(dto.filters) };
+      return { filters: parseLeadFilterParams(dto.filters, true) };
     }
     const ids = this.dedupeIds(dto.ids ?? []);
     if (ids.length === 0) {
@@ -238,8 +273,24 @@ export class LeadsService {
     return { ids };
   }
 
-  private dedupeIds(ids: string[]): string[] {
-    return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  private dedupeIds(ids: unknown): string[] {
+    if (!Array.isArray(ids)) {
+      throw new BadRequestException('ids must be an array');
+    }
+    return [
+      ...new Set(
+        ids.map((id) => {
+          if (typeof id !== 'string') {
+            throw new BadRequestException('ids must be strings');
+          }
+          return id.trim();
+        }).filter(Boolean),
+      ),
+    ];
+  }
+
+  private isPlainObject(value: unknown): value is Record<string, unknown> {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value));
   }
 
   private normalizeOptionalString(value: unknown): string | null | undefined {
@@ -263,13 +314,29 @@ export class LeadsService {
         `${fieldName} must be a non-negative number`,
       );
     }
-    return integerOnly ? Math.round(parsed) : parsed;
+    const normalized = integerOnly ? Math.round(parsed) : parsed;
+    if (integerOnly && normalized > 2_147_483_647) {
+      throw new BadRequestException(`${fieldName} is out of range`);
+    }
+    if (!integerOnly && normalized >= 1e13) {
+      throw new BadRequestException(`${fieldName} is out of range`);
+    }
+    return normalized;
   }
 
   private normalizeLeadPayload(
     input: UpdateLeadDto,
     requireCoreFields: boolean,
   ): UpdateLeadDto {
+    if (!this.isPlainObject(input)) {
+      throw new BadRequestException('Request body must be an object');
+    }
+    if (
+      input.emailOptOut !== undefined &&
+      typeof input.emailOptOut !== 'boolean'
+    ) {
+      throw new BadRequestException('emailOptOut must be a boolean');
+    }
     const company = this.normalizeOptionalString(input.company);
     const lastName = this.normalizeOptionalString(input.lastName);
 
@@ -336,7 +403,7 @@ export class LeadsService {
       phone: this.normalizeOptionalString(input.phone),
       mobile: this.normalizeOptionalString(input.mobile),
       fax: this.normalizeOptionalString(input.fax),
-      website: this.normalizeOptionalString(input.website),
+      website: normalizeOptionalHttpUrl(input.website, 'Website'),
       leadSource: input.leadSource,
       leadStatus: input.leadStatus,
       industry: this.normalizeOptionalString(input.industry),

@@ -136,37 +136,72 @@ export class PlatformLaunchService {
         this.logger.warn(
           'Table "platform_settings" is not migrated yet; using in-memory / SITE_RELEASED fallback.',
         );
+        const fallback: AdminSiteReleaseStatusDto = this.memoryFallback ?? {
+          isReleased: envDefault,
+          ...DEFAULTS,
+          updatedAt: null,
+          updatedByEmail: null,
+          persisted: false,
+        };
+        this.cache = { value: fallback, expiresAt: now + CACHE_TTL_MS };
+        return fallback;
       }
-      const fallback: AdminSiteReleaseStatusDto = this.memoryFallback ?? {
-        isReleased: envDefault,
+
+      this.logger.error(
+        'Failed to read platform site release status from database',
+        error instanceof Error ? error.stack : undefined,
+      );
+      if (this.cache?.value) {
+        return this.cache.value;
+      }
+      if (this.memoryFallback) {
+        return this.memoryFallback;
+      }
+      return {
+        isReleased: false,
         ...DEFAULTS,
         updatedAt: null,
         updatedByEmail: null,
         persisted: false,
       };
-      this.cache = { value: fallback, expiresAt: now + CACHE_TTL_MS };
-      return fallback;
     }
   }
 
   async updateStatus(
-    input: UpdateSiteReleaseDto,
+    rawInput: UpdateSiteReleaseDto,
     admin: AuthUserDto,
   ): Promise<AdminSiteReleaseStatusDto> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as UpdateSiteReleaseDto);
+    this.clearCache();
     const current = await this.getAdminStatus();
 
     const titleEn =
-      input.titleEn !== undefined ? input.titleEn.trim() : current.titleEn;
+      typeof input.titleEn === 'string'
+        ? input.titleEn.trim()
+        : input.titleEn === undefined
+          ? current.titleEn
+          : '';
     const titleVi =
-      input.titleVi !== undefined ? input.titleVi.trim() : current.titleVi;
+      typeof input.titleVi === 'string'
+        ? input.titleVi.trim()
+        : input.titleVi === undefined
+          ? current.titleVi
+          : '';
     const messageEn =
-      input.messageEn !== undefined
+      typeof input.messageEn === 'string'
         ? input.messageEn.trim()
-        : current.messageEn;
+        : input.messageEn === undefined
+          ? current.messageEn
+          : '';
     const messageVi =
-      input.messageVi !== undefined
+      typeof input.messageVi === 'string'
         ? input.messageVi.trim()
-        : current.messageVi;
+        : input.messageVi === undefined
+          ? current.messageVi
+          : '';
 
     if (!titleEn || titleEn.length > 140 || !titleVi || titleVi.length > 140) {
       throw new BadRequestException(

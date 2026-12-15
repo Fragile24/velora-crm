@@ -159,7 +159,7 @@ New users complete a first-run wizard at `/onboarding` before entering the CRM s
 - Completion uses `POST /api/account/onboarding`. `CrmShell` and the sign-in flow redirect users with an unset timestamp to `/onboarding`.
 - UI lives in `apps/web/src/features/onboarding/`; keep step data in state so Back never loses input.
 
-## 5. Change Timeline (Every Detail View)
+## 8. Change Timeline (Every Detail View)
 
 Every CRM record detail view exposes an **Overview / Timeline** pair through the shared `DetailTabs` wrapper. The Timeline tab is the tenant-scoped, read-only audit trail for that record.
 

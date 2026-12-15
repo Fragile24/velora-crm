@@ -342,4 +342,106 @@ describe('BillingService', () => {
       expect.objectContaining({ downgrade: true, status: 'CANCELED' }),
     );
   });
+
+  it('blocks switching payment methods while Stripe subscription is active and blocks lower-tier checkout mid-period', async () => {
+    process.env.BILLING_BANK_BIN = '970436';
+    process.env.BILLING_BANK_ACCOUNT_NUMBER = '123456789';
+    const { service, repository } = makeService();
+
+    repository.findSubscription.mockResolvedValue({
+      id: 'sub_1',
+      plan: 'PRO',
+      status: 'ACTIVE',
+      provider: 'STRIPE',
+      stripeSubscriptionId: 'sub_stripe_1',
+      currentPeriodEnd: new Date(Date.now() + 86_400_000),
+    });
+
+    await expect(
+      service.createCheckout({
+        tenantId: 'tenant_1',
+        actor: ACTOR,
+        dto: { plan: 'ENTERPRISE', interval: 'MONTHLY', provider: 'BANK' },
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    repository.findSubscription.mockResolvedValue({
+      id: 'sub_2',
+      plan: 'ENTERPRISE',
+      status: 'ACTIVE',
+      provider: 'BANK',
+      stripeSubscriptionId: null,
+      currentPeriodEnd: new Date(Date.now() + 86_400_000),
+    });
+
+    await expect(
+      service.createCheckout({
+        tenantId: 'tenant_1',
+        actor: ACTOR,
+        dto: { plan: 'PRO', interval: 'MONTHLY', provider: 'BANK' },
+      }),
+    ).rejects.toThrow(ConflictException);
+    expect(repository.createPayment).not.toHaveBeenCalled();
+  });
+
+  it('does not mark MoMo payment as FAILED on pending result codes (1000, 7000, 9000)', async () => {
+    process.env.BILLING_MOMO_PARTNER_CODE = 'MOMO_TEST';
+    process.env.BILLING_MOMO_ACCESS_KEY = 'access';
+    process.env.BILLING_MOMO_SECRET_KEY = 'secret';
+    const { service, repository } = makeService();
+
+    repository.findPaymentByProviderRef.mockResolvedValue({
+      id: 'pay_momo',
+      provider: 'MOMO',
+      plan: 'PRO',
+      interval: 'MONTHLY',
+      amount: 690_000,
+      status: 'PENDING',
+    });
+
+    for (const [idx, resultCode] of [1000, 7000, 9000].entries()) {
+      repository.beginEvent.mockResolvedValueOnce({
+        event: { id: `evt_pending_${idx}`, processedAt: null },
+        isNew: true,
+      });
+      const base = {
+        partnerCode: 'MOMO_TEST',
+        orderId: 'order_momo_1',
+        requestId: `req_${idx}`,
+        amount: 690_000,
+        orderInfo: 'Growth plan',
+        orderType: 'momo_wallet',
+        transId: 900000 + idx,
+        resultCode,
+        message: 'Pending',
+        payType: 'qr',
+        responseTime: 1700000000000 + idx,
+        extraData: Buffer.from(
+          JSON.stringify({ tenantId: 'tenant_1' }),
+        ).toString('base64'),
+      };
+      const rawSignature = [
+        `accessKey=access`,
+        `amount=${base.amount}`,
+        `extraData=${base.extraData}`,
+        `message=${base.message}`,
+        `orderId=${base.orderId}`,
+        `orderInfo=${base.orderInfo}`,
+        `orderType=${base.orderType}`,
+        `partnerCode=${base.partnerCode}`,
+        `payType=${base.payType}`,
+        `requestId=${base.requestId}`,
+        `responseTime=${base.responseTime}`,
+        `resultCode=${base.resultCode}`,
+        `transId=${base.transId}`,
+      ].join('&');
+      const signature = hmacSha256Hex('secret', rawSignature);
+
+      await service.handleMomoWebhook({ ...base, signature });
+    }
+
+    expect(repository.setPaymentStatus).not.toHaveBeenCalled();
+    expect(repository.activatePayment).not.toHaveBeenCalled();
+    expect(repository.markEventProcessed).toHaveBeenCalledTimes(3);
+  });
 });

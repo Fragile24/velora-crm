@@ -46,12 +46,18 @@ const ACTIVITY_FUNNEL_ORDER = [
   'COMPLETED',
 ];
 
+const CONTACT_FUNNEL_ORDER = ['ACTIVE', 'INACTIVE'];
+const ACCOUNT_FUNNEL_ORDER = ['PROSPECT', 'CUSTOMER', 'PARTNER'];
 const CAMPAIGN_FUNNEL_ORDER = ['PLANNED', 'IN_PROGRESS', 'COMPLETED'];
 
-export function toNumber(raw: unknown): number {
-  if (raw === null || raw === undefined) return 0;
+export function toNullableNumber(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
   const num = Number(raw);
-  return Number.isFinite(num) ? num : 0;
+  return Number.isFinite(num) ? num : null;
+}
+
+export function toNumber(raw: unknown): number {
+  return toNullableNumber(raw) ?? 0;
 }
 
 export function toMonthKey(date: Date): string {
@@ -66,10 +72,19 @@ function aggregate(rows: NormalizedRecord[], config: WidgetConfig): number {
   if (op === 'COUNT' || field === 'id') {
     return rows.length;
   }
-  const sum = rows.reduce((acc, row) => acc + toNumber(row.fields[field]), 0);
   if (op === 'AVG') {
-    return rows.length > 0 ? Math.round((sum / rows.length) * 100) / 100 : 0;
+    let sum = 0;
+    let count = 0;
+    for (const row of rows) {
+      const value = toNullableNumber(row.fields[field]);
+      if (value !== null) {
+        sum += value;
+        count += 1;
+      }
+    }
+    return count > 0 ? Math.round((sum / count) * 100) / 100 : 0;
   }
+  const sum = rows.reduce((acc, row) => acc + toNumber(row.fields[field]), 0);
   return Math.round(sum * 100) / 100;
 }
 
@@ -184,7 +199,9 @@ function computeChart(
       ? 'stage'
       : module === 'LEADS'
         ? 'leadStatus'
-        : 'status');
+        : module === 'ACCOUNTS'
+          ? 'type'
+          : 'status');
   const buckets = new Map<string, NormalizedRecord[]>();
   for (const row of rows) {
     const key = String(row.fields[groupBy] ?? 'Unspecified');
@@ -253,12 +270,14 @@ function computeFunnel(
       ? 'stage'
       : module === 'LEADS'
         ? 'leadStatus'
-        : 'status');
+        : module === 'ACCOUNTS'
+          ? 'type'
+          : 'status');
   const measureField =
     config.measureField ??
     (module === 'DEALS'
       ? 'valueCents'
-      : module === 'LEADS'
+      : module === 'LEADS' || module === 'ACCOUNTS'
         ? 'annualRevenue'
         : 'id');
   const orderedKeys =
@@ -268,7 +287,11 @@ function computeFunnel(
         ? LEAD_FUNNEL_ORDER
         : module === 'ACTIVITIES'
           ? ACTIVITY_FUNNEL_ORDER
-          : CAMPAIGN_FUNNEL_ORDER;
+          : module === 'CONTACTS'
+            ? CONTACT_FUNNEL_ORDER
+            : module === 'ACCOUNTS'
+              ? ACCOUNT_FUNNEL_ORDER
+              : CAMPAIGN_FUNNEL_ORDER;
 
   const buckets = new Map<string, { count: number; value: number }>();
   for (const key of orderedKeys) {
@@ -301,10 +324,10 @@ function computeFunnel(
     };
   });
 
-  const firstTotal = rawStages.reduce((sum, stage) => sum + stage.count, 0);
+  const totalCount = rows.length;
   const lastCount = rawStages[rawStages.length - 1]?.count ?? 0;
   const overallConversionPercent =
-    firstTotal > 0 ? Math.round((lastCount / firstTotal) * 1000) / 10 : 0;
+    totalCount > 0 ? Math.round((lastCount / totalCount) * 1000) / 10 : 0;
 
   return {
     kind: 'FUNNEL',
@@ -328,38 +351,43 @@ function computeComparator(
     buckets.set(key, list);
   }
 
-  let primaryLabel = 'Primary';
-  let secondaryLabel = 'Secondary';
+  let primaryLabel = config.measureField ?? 'Metric A';
+  let secondaryLabel = config.secondaryMeasureField ?? 'Count';
+  if (module === 'DEALS') {
+    primaryLabel = 'Closed Won';
+    secondaryLabel = 'Open Pipeline';
+  } else if (module === 'CAMPAIGNS') {
+    primaryLabel = 'Expected Revenue';
+    secondaryLabel = 'Budget';
+  } else if (module === 'ACTIVITIES') {
+    primaryLabel = 'Completed';
+    secondaryLabel = 'Open';
+  } else if (module === 'LEADS') {
+    primaryLabel = 'Qualified / Hot';
+    secondaryLabel = 'Total Leads';
+  }
 
   const comparedRows = Array.from(buckets.entries()).map(([key, bucket]) => {
     let primaryValue = 0;
     let secondaryValue = 0;
 
     if (module === 'DEALS') {
-      primaryLabel = 'Closed Won';
-      secondaryLabel = 'Open Pipeline';
       for (const row of bucket) {
         const val = toNumber(row.fields.valueCents);
         if (row.fields.stage === 'WON') primaryValue += val;
         else if (row.fields.stage !== 'LOST') secondaryValue += val;
       }
     } else if (module === 'CAMPAIGNS') {
-      primaryLabel = 'Expected Revenue';
-      secondaryLabel = 'Budget';
       for (const row of bucket) {
         primaryValue += toNumber(row.fields.expectedRevenue);
         secondaryValue += toNumber(row.fields.budget);
       }
     } else if (module === 'ACTIVITIES') {
-      primaryLabel = 'Completed';
-      secondaryLabel = 'Open';
       for (const row of bucket) {
         if (row.fields.status === 'COMPLETED') primaryValue += 1;
         else if (row.fields.status !== 'CANCELLED') secondaryValue += 1;
       }
     } else if (module === 'LEADS') {
-      primaryLabel = 'Qualified / Hot';
-      secondaryLabel = 'Total Leads';
       secondaryValue = bucket.length;
       for (const row of bucket) {
         if (
@@ -370,8 +398,6 @@ function computeComparator(
         }
       }
     } else {
-      primaryLabel = config.measureField ?? 'Metric A';
-      secondaryLabel = config.secondaryMeasureField ?? 'Count';
       primaryValue = aggregate(bucket, config);
       secondaryValue = config.secondaryMeasureField
         ? bucket.reduce(
@@ -387,9 +413,13 @@ function computeComparator(
         ? secondaryValue > 0
           ? Math.round(((primaryValue - secondaryValue) / secondaryValue) * 100)
           : null
-        : denom > 0
-          ? Math.round((primaryValue / denom) * 100)
-          : null;
+        : module === 'LEADS'
+          ? secondaryValue > 0
+            ? Math.round((primaryValue / secondaryValue) * 100)
+            : null
+          : denom > 0
+            ? Math.round((primaryValue / denom) * 100)
+            : null;
 
     return {
       key,
@@ -428,7 +458,9 @@ function computeCohort(
       ? 'stage'
       : module === 'LEADS'
         ? 'leadStatus'
-        : 'status');
+        : module === 'ACCOUNTS'
+          ? 'type'
+          : 'status');
 
   const monthKeys = new Set(rows.map((row) => toMonthKey(row.anchorDate)));
   const useMonthCohort = monthKeys.size >= 2;
@@ -437,7 +469,11 @@ function computeCohort(
       ? 'leadSource'
       : module === 'DEALS' || module === 'ACTIVITIES'
         ? 'owner'
-        : 'type';
+        : module === 'ACCOUNTS'
+          ? 'industry'
+          : module === 'CONTACTS'
+            ? 'department'
+            : 'type';
 
   const colSet = new Set<string>();
   const cohortMap = new Map<string, Map<string, number>>();
@@ -522,7 +558,9 @@ function computeQuadrant(
         ? 'expectedRevenue'
         : module === 'LEADS' || module === 'ACCOUNTS'
           ? 'annualRevenue'
-          : 'durationMinutes');
+          : module === 'CONTACTS'
+            ? 'id'
+            : 'durationMinutes');
   const xField = config.secondaryMeasureField;
 
   const buckets = new Map<string, NormalizedRecord[]>();
@@ -569,7 +607,7 @@ function computeQuadrant(
     xLabel: config.xLabel ?? (xField ? formatEnumLabel(xField) : 'Record Count'),
     yLabel: config.yLabel ?? formatEnumLabel(yField),
     xUnit: xField ? 'currency' : 'number',
-    yUnit: config.unit === 'number' ? 'number' : 'currency',
+    yUnit: config.unit === 'number' || yField === 'id' ? 'number' : 'currency',
     benchmarkX,
     benchmarkY,
     points: rawPoints.map((point) => ({

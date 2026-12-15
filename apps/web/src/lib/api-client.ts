@@ -125,6 +125,8 @@ function deriveInvalidationPrefixes(mutationPath: string): string[] | undefined 
     prefixes.push("/api/analytics", "/api/billing", "/api/history");
   } else if (resource === "documents") {
     prefixes.push("/api/billing");
+  } else if (resource === "notes") {
+    prefixes.push("/api/history");
   } else if (resource === "organization") {
     prefixes.push("/api/tenants", "/api/billing", "/api/auth");
   } else if (resource === "billing" || resource === "tenants" || resource === "account") {
@@ -244,7 +246,11 @@ export function apiFetch<T>(
       return undefined as T;
     }
 
-    return (await response.json()) as T;
+    const rawText = await response.text();
+    if (!rawText) {
+      return undefined as T;
+    }
+    return JSON.parse(rawText) as T;
   })();
 
   if (cacheable) {
@@ -367,7 +373,7 @@ export async function apiFileDownload(
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1_000);
 
   return { filename };
 }
@@ -408,8 +414,8 @@ export async function apiDownload(
   }
 
   const disposition = response.headers.get("Content-Disposition") ?? "";
-  const match = /filename="([^"]+)"/.exec(disposition);
-  const filename = match?.[1] ?? fallbackFilename;
+  const filename =
+    parseDownloadFilename(disposition) ?? fallbackFilename;
 
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
@@ -419,7 +425,7 @@ export async function apiDownload(
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1_000);
 
   return { filename };
 }

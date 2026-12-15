@@ -64,8 +64,13 @@ export function getClientIp(
   },
   fallback?: string,
 ): string | null {
+  const normalizedFallback = fallback?.trim();
+  if (normalizedFallback && normalizedFallback !== '::1' && normalizedFallback !== '127.0.0.1') {
+    return normalizedFallback.slice(0, 64);
+  }
   const forwarded = headers['x-forwarded-for'];
   const first = Array.isArray(forwarded) ? forwarded[0] : forwarded;
   const ip = first?.split(',')[0]?.trim();
-  return ip || fallback?.trim() || null;
+  const candidate = ip || normalizedFallback || '';
+  return candidate ? candidate.slice(0, 64) : null;
 }

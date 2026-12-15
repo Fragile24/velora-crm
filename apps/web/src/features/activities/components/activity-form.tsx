@@ -151,6 +151,21 @@ export function ActivityForm({
     event.preventDefault();
     if (submitting) return;
 
+    if (
+      moduleType === "MEETING" &&
+      values.startAt &&
+      values.endAt &&
+      new Date(values.endAt).getTime() < new Date(values.startAt).getTime()
+    ) {
+      setSubmitError(
+        tr(
+          "Meeting end time must be on or after the start time.",
+          "Thời gian kết thúc cuộc họp phải cùng hoặc sau thời gian bắt đầu.",
+        ),
+      );
+      return;
+    }
+
     setSubmitError(null);
     setSubmitting(true);
     const intent = intentRef.current;

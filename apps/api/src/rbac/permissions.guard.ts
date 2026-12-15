@@ -135,8 +135,12 @@ export class PermissionsGuard implements CanActivate {
     request.actor = actor;
     this.tenantContext.setActor(actor);
 
-    if (skipPermissions || requiredPermissions.length === 0) {
+    if (skipPermissions) {
       return true;
+    }
+
+    if (requiredPermissions.length === 0) {
+      throw new ForbiddenException('Route is missing explicit permission policy');
     }
 
     const actorPermissions = new Set<string>(actor.permissions);

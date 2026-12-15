@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { LocalizedFallback } from "@/components/crm/localized-fallback";
 import { InviteAcceptanceView } from "@/features/organization/components/invite-acceptance-view";
 
 async function InviteTokenContent({
@@ -18,9 +19,11 @@ export default function InviteAcceptPage({
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
-          Loading invitation…
-        </div>
+        <LocalizedFallback
+          en="Loading invitation…"
+          vi="Đang tải lời mời…"
+          className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500"
+        />
       }
     >
       <InviteTokenContent params={params} />

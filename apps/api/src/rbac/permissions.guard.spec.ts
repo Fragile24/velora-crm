@@ -266,4 +266,56 @@ describe('PermissionsGuard', () => {
       UnauthorizedException,
     );
   });
+
+  it('keeps customPermissions=[] empty instead of falling back to base role defaults', async () => {
+    mockMetadata({ required: [PERMISSIONS.LEADS_READ] });
+    findUniqueMock.mockResolvedValue(
+      makeMember({
+        id: 'm_empty',
+        userId: 'u_empty',
+        role: 'MEMBER',
+        status: 'ACTIVE',
+        organizationRoleId: 'r_empty',
+        organizationRole: {
+          id: 'r_empty',
+          name: 'Restricted',
+          slug: 'restricted',
+          isSystem: false,
+          permissions: [],
+        },
+      }),
+    );
+
+    const { context } = createHttpContext({
+      [SESSION_TOKEN_HEADER]: 'token_empty',
+    });
+
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('fails closed when protected route has no @RequirePermissions metadata', async () => {
+    mockMetadata({ required: undefined });
+    findUniqueMock.mockResolvedValue(
+      makeMember({
+        role: 'OWNER',
+        organizationRole: {
+          id: 'r_owner',
+          name: 'Owner',
+          slug: 'owner',
+          isSystem: true,
+          permissions: [PERMISSIONS.LEADS_READ],
+        },
+      }),
+    );
+
+    const { context } = createHttpContext({
+      [SESSION_TOKEN_HEADER]: 'token_owner',
+    });
+
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
 });

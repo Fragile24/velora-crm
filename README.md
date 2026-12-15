@@ -16,10 +16,19 @@ velora-crm/
 │   │       ├── tenancy/                # AsyncLocalStorage context, middleware, global guard
 │   │       ├── health/                 # Public health + RLS role verification
 │   │       ├── tenants/                # Workspace onboarding & active tenant info
-│   │       ├── companies/              # Tenant-scoped companies module
+│   │       ├── organization/           # Settings, members, invitations, RBAC roles, audit log
+│   │       ├── billing/                # Plans, entitlements, Stripe & MoMo billing
+│   │       ├── platform-admin/         # Platform operations & diagnostics
+│   │       ├── leads/                  # Tenant-scoped leads module
 │   │       ├── contacts/               # Tenant-scoped contacts module
+│   │       ├── accounts/               # Tenant-scoped accounts module
 │   │       ├── deals/                  # Tenant-scoped deals module
-│   │       └── activities/             # Tenant-scoped activities module
+│   │       ├── activities/             # Tenant-scoped tasks, meetings, and calls
+│   │       ├── campaigns/              # Tenant-scoped marketing campaigns module
+│   │       ├── notes/                  # Shared entity notes module
+│   │       ├── documents/              # Shared entity attachments module
+│   │       ├── history/                # Record change timeline module
+│   │       └── analytics/              # Dashboards, reports, and KPI engine
 │   └── web/                            # Next.js 16 + React 19 + Tailwind CSS + ui-sdk
 ├── docker/
 │   └── postgres/init/                  # Creates non-superuser `velora_app` role for RLS
@@ -30,7 +39,7 @@ velora-crm/
 
 ## Multi-Tenant Row-Level Isolation (PostgreSQL RLS)
 
-Every tenant-scoped table (`tenant_members`, `companies`, `contacts`, `deals`, `activities`) carries a `tenant_id` column, composite tenant indexes, tenant-scoped unique constraints, and fail-closed PostgreSQL Row-Level Security policies:
+Every tenant-scoped table (`tenant_members`, `leads`, `accounts`, `contacts`, `deals`, `activities`, `campaigns`, `notes`, `documents`, `record_history`, `analytics_dashboards`, `analytics_widgets`, `organization_invitations`, `organization_roles`, `organization_audit_logs`, `billing_subscriptions`, `billing_payments`) carries a `tenant_id` column, composite tenant indexes, and fail-closed PostgreSQL Row-Level Security policies:
 
 - **Runtime Role (`DATABASE_URL`):** connects as `velora_app` (`NOSUPERUSER NOBYPASSRLS`) so PostgreSQL physically enforces RLS on every query.
 - **Migration Role (`DIRECT_DATABASE_URL`):** connects as `postgres` (table owner) to apply Prisma migrations and RLS policies.

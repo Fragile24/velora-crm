@@ -6,13 +6,18 @@ import {
   HttpCode,
   Patch,
   Post,
+  Req,
+  Res,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { CurrentActor } from '../rbac/current-actor.decorator.js';
 import { SkipPermissions } from '../rbac/require-permissions.decorator.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import { AccountService } from './account.service.js';
+import { setSessionCookie } from './cookies.util.js';
 import type { ChangePasswordDto } from './dto/auth.dto.js';
 import type { UpdateAccountDto } from './dto/account.dto.js';
+import { describeDevice, getClientIp } from './session.util.js';
 
 @SkipPermissions()
 @Controller('account')
@@ -41,10 +46,24 @@ export class AccountController {
 
   @Post('password')
   @HttpCode(200)
-  changePassword(
+  @Header('Cache-Control', 'no-store')
+  async changePassword(
     @CurrentActor() actor: ActiveActor,
     @Body() body: ChangePasswordDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.accountService.changePassword(actor, body);
+    const rawUa = request.headers['user-agent'];
+    const userAgent =
+      (Array.isArray(rawUa) ? rawUa[0] : rawUa)?.slice(0, 500) ?? null;
+    const result = await this.accountService.changePassword(actor, body, {
+      ipAddress: getClientIp(request.headers, request.ip),
+      userAgent,
+      deviceLabel: describeDevice(userAgent),
+    });
+    if (result.rotatedToken) {
+      setSessionCookie(response, result.rotatedToken);
+    }
+    return { changed: result.changed };
   }
 }

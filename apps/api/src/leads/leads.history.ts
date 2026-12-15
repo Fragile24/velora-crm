@@ -107,5 +107,6 @@ export const LEAD_HISTORY_FIELDS: readonly HistoryField<LeadHistoryRecord>[] =
       key: 'avatarUrl',
       label: 'Avatar',
       get: (lead) => avatarLabel(lead.avatarUrl),
+      compare: (lead) => lead.avatarUrl,
     },
   ];

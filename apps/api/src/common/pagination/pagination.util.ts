@@ -27,10 +27,11 @@ export function parsePagination(
   const defaultPageSize = options.defaultPageSize ?? 25;
   const maxPageSize = options.maxPageSize ?? 100;
 
+  const maxPage = 10_000;
   const parsedPage = Number(rawPage);
   const page =
     Number.isFinite(parsedPage) && parsedPage >= 1
-      ? Math.floor(parsedPage)
+      ? Math.min(Math.floor(parsedPage), maxPage)
       : 1;
 
   const parsedSize = Number(rawPageSize);

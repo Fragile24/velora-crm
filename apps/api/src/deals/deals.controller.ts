@@ -39,7 +39,7 @@ export class DealsController {
   }
 
   @Patch('mass-update')
-  @RequirePermissions(PERMISSIONS.DEALS_BULK)
+  @RequirePermissions(PERMISSIONS.DEALS_UPDATE, PERMISSIONS.DEALS_BULK)
   @RequirePlanFeature('bulkActions')
   massUpdate(@Body() body: MassUpdateDealsDto) {
     return this.dealsService.massUpdate(body);
@@ -56,6 +56,7 @@ export class DealsController {
   @Post('export')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
   @RequirePermissions(PERMISSIONS.DEALS_EXPORT)
   @RequirePlanFeature('dataExport')
   async exportDeals(

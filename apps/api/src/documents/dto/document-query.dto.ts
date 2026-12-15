@@ -16,6 +16,7 @@ export interface DocumentFilterParams {
   search?: string;
   entityType?: DocumentEntityType;
   entityId?: string;
+  allowedEntityTypes?: DocumentEntityType[];
 }
 
 export interface DocumentListQuery

@@ -20,6 +20,25 @@ interface OAuthProfile {
   providerAccountId: string;
   email: string;
   name: string;
+  emailVerified: boolean;
+}
+
+const OAUTH_FETCH_TIMEOUT_MS = 10_000;
+const MICROSOFT_CONSUMER_TENANT_ID = '9188040d-6c67-4c5b-b112-36a304b66dad';
+
+function decodeJwtPayload(idToken: unknown): Record<string, unknown> | null {
+  if (typeof idToken !== 'string') return null;
+  const parts = idToken.split('.');
+  if (parts.length < 2) return null;
+  try {
+    const json = Buffer.from(parts[1], 'base64url').toString('utf8');
+    const parsed = JSON.parse(json) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 export class OAuthFlowError extends Error {
@@ -50,17 +69,22 @@ async function readJson(
   }
 }
 
-async function exchangeGoogleCode(code: string): Promise<OAuthProfile> {
+async function exchangeGoogleCode(
+  code: string,
+  codeVerifier?: string,
+): Promise<OAuthProfile> {
   const config = getGoogleConfig();
   const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
     body: new URLSearchParams({
       client_id: config.clientId,
       client_secret: config.clientSecret,
       code,
       grant_type: 'authorization_code',
       redirect_uri: config.redirectUri,
+      ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
     }).toString(),
   });
   const tokens = await readJson(tokenResponse, 'oauth_failed');
@@ -71,7 +95,10 @@ async function exchangeGoogleCode(code: string): Promise<OAuthProfile> {
 
   const profileResponse = await fetch(
     'https://openidconnect.googleapis.com/v1/userinfo',
-    { headers: { Authorization: `Bearer ${accessToken}` } },
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
+    },
   );
   const profile = await readJson(profileResponse, 'oauth_failed');
 
@@ -88,6 +115,7 @@ async function exchangeGoogleCode(code: string): Promise<OAuthProfile> {
   return {
     providerAccountId,
     email,
+    emailVerified: true,
     name:
       typeof profile.name === 'string' && profile.name.trim()
         ? profile.name.trim()
@@ -95,13 +123,17 @@ async function exchangeGoogleCode(code: string): Promise<OAuthProfile> {
   };
 }
 
-async function exchangeMicrosoftCode(code: string): Promise<OAuthProfile> {
+async function exchangeMicrosoftCode(
+  code: string,
+  codeVerifier?: string,
+): Promise<OAuthProfile> {
   const config = getMicrosoftConfig();
   const tokenResponse = await fetch(
     `https://login.microsoftonline.com/${encodeURIComponent(config.tenantId)}/oauth2/v2.0/token`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
       body: new URLSearchParams({
         client_id: config.clientId,
         client_secret: config.clientSecret,
@@ -109,6 +141,7 @@ async function exchangeMicrosoftCode(code: string): Promise<OAuthProfile> {
         grant_type: 'authorization_code',
         redirect_uri: config.redirectUri,
         scope: 'openid profile email User.Read',
+        ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
       }).toString(),
     },
   );
@@ -118,14 +151,35 @@ async function exchangeMicrosoftCode(code: string): Promise<OAuthProfile> {
 
   if (!accessToken) throw new OAuthFlowError('oauth_failed');
 
+  const idClaims = decodeJwtPayload(tokens.id_token);
+
   const profileResponse = await fetch(
     'https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName',
-    { headers: { Authorization: `Bearer ${accessToken}` } },
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
+    },
   );
   const profile = await readJson(profileResponse, 'oauth_failed');
 
   const providerAccountId = typeof profile.id === 'string' ? profile.id : '';
-  const email = normalizeEmail(profile.mail ?? profile.userPrincipalName);
+  const claimEmail = normalizeEmail(idClaims?.email);
+  const graphEmail = normalizeEmail(profile.mail ?? profile.userPrincipalName);
+  const email = claimEmail ?? graphEmail;
+
+  const isSingleConfiguredTenant =
+    config.tenantId !== 'common' &&
+    config.tenantId !== 'organizations' &&
+    config.tenantId !== 'consumers';
+  const emailVerified = Boolean(
+    isSingleConfiguredTenant ||
+      idClaims?.tid === MICROSOFT_CONSUMER_TENANT_ID ||
+      idClaims?.xms_edov === true ||
+      idClaims?.xms_edov === 1 ||
+      idClaims?.xms_edov === '1' ||
+      idClaims?.email_verified === true ||
+      idClaims?.email_verified === 'true',
+  );
 
   if (!providerAccountId) throw new OAuthFlowError('oauth_failed');
   if (!email) throw new OAuthFlowError('oauth_email_unverified');
@@ -133,6 +187,7 @@ async function exchangeMicrosoftCode(code: string): Promise<OAuthProfile> {
   return {
     providerAccountId,
     email,
+    emailVerified,
     name:
       typeof profile.displayName === 'string' && profile.displayName.trim()
         ? profile.displayName.trim()
@@ -154,13 +209,17 @@ export class OAuthService {
     };
   }
 
-  buildAuthorizationUrl(provider: OAuthProviderKey, state: string): string {
+  buildAuthorizationUrl(
+    provider: OAuthProviderKey,
+    state: string,
+    codeChallenge?: string,
+  ): string {
     if (!isEnabled(provider)) {
       throw new ServiceUnavailableException(
         'This sign-in provider is not configured',
       );
     }
-    return buildOAuthAuthorizationUrl(provider, state);
+    return buildOAuthAuthorizationUrl(provider, state, codeChallenge);
   }
 
   async completeSignIn(
@@ -175,8 +234,8 @@ export class OAuthService {
 
     const profile =
       provider === 'google'
-        ? await exchangeGoogleCode(code)
-        : await exchangeMicrosoftCode(code);
+        ? await exchangeGoogleCode(code, state.codeVerifier)
+        : await exchangeMicrosoftCode(code, state.codeVerifier);
     const providerEnum: OAuthProvider =
       provider === 'google' ? 'GOOGLE' : 'MICROSOFT';
 
@@ -184,6 +243,7 @@ export class OAuthService {
       provider: providerEnum,
       providerAccountId: profile.providerAccountId,
       email: profile.email,
+      emailVerified: profile.emailVerified,
     });
 
     if (!user) {

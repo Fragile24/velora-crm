@@ -444,7 +444,7 @@ export function resolveEffectivePermissions(
   if (baseRole === 'OWNER') {
     return [...ALL_PERMISSIONS];
   }
-  if (customPermissions && customPermissions.length > 0) {
+  if (Array.isArray(customPermissions)) {
     return normalizePermissions(customPermissions);
   }
   return [...DEFAULT_ROLE_PERMISSIONS[baseRole]];

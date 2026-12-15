@@ -7,13 +7,23 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { hashPassword, validatePassword } from '../auth/password.util.js';
+import { SessionService } from '../auth/session.service.js';
+import { readSessionToken } from '../auth/session.util.js';
 import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import type {
   InvitationStatus,
   MemberRole,
 } from '../generated/prisma/client.js';
+import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
+import { PlatformLaunchService } from '../platform-admin/platform-launch.service.js';
+import {
+  PERMISSIONS,
+  ROLE_RANK,
+  resolveEffectivePermissions,
+} from '../rbac/permissions.constants.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import type {
   AcceptInvitationDto,
@@ -58,23 +68,28 @@ export class OrganizationInvitationsService {
   constructor(
     private readonly repository: OrganizationRepository,
     @Optional() private readonly entitlements?: PlanEntitlementsService,
+    @Optional() private readonly sessionService?: SessionService,
+    @Optional() private readonly launchService?: PlatformLaunchService,
   ) {}
 
-  async listInvitations(query: {
-    status?: string;
-    search?: string;
-  }): Promise<OrganizationInvitationResponseDto[]> {
+  async listInvitations(
+    query: {
+      status?: string;
+      search?: string;
+    },
+    actor?: ActiveActor,
+  ): Promise<OrganizationInvitationResponseDto[]> {
     const requestedStatus =
       query.status && VALID_STATUSES.has(query.status as InvitationStatus)
         ? (query.status as InvitationStatus)
         : undefined;
 
     const invitations = await this.repository.listInvitations({
-      status: requestedStatus === 'EXPIRED' ? 'PENDING' : requestedStatus,
+      status: requestedStatus === 'EXPIRED' ? undefined : requestedStatus,
       search: query.search?.trim() || undefined,
     });
 
-    const mapped = invitations.map((inv) => this.toResponse(inv));
+    const mapped = invitations.map((inv) => this.toResponse(inv, actor));
     if (requestedStatus === 'EXPIRED') {
       return mapped.filter((inv) => inv.effectiveStatus === 'EXPIRED');
     }
@@ -85,12 +100,24 @@ export class OrganizationInvitationsService {
   }
 
   async createInvitation(
-    input: CreateInvitationDto,
+    rawInput: CreateInvitationDto,
     actor?: ActiveActor,
   ): Promise<OrganizationInvitationResponseDto> {
-    const email = input.email?.trim().toLowerCase();
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as CreateInvitationDto);
+    const email =
+      typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
     if (!email || !EMAIL_PATTERN.test(email)) {
       throw new BadRequestException('A valid email address is required');
+    }
+    if (
+      input.message !== undefined &&
+      input.message !== null &&
+      typeof input.message !== 'string'
+    ) {
+      throw new BadRequestException('Invitation message must be a string');
     }
 
     const existingMember = await this.repository.findMemberByEmail(email);
@@ -232,10 +259,24 @@ export class OrganizationInvitationsService {
       );
     }
 
-    const effectiveStatus = computeEffectiveStatus(
-      existing.status,
-      existing.expiresAt,
-    );
+      const existingInvite =
+        await this.repository.findActivePendingInvitationByEmail(existing.email);
+      if (existingInvite && existingInvite.id !== existing.id) {
+        throw new ConflictException(
+          `An active invitation has already been sent to "${existing.email}".`,
+        );
+      }
+
+      await this.resolveTargetRole(
+        existing.role,
+        existing.organizationRoleId,
+        actor,
+      );
+
+      const effectiveStatus = computeEffectiveStatus(
+        existing.status,
+        existing.expiresAt,
+      );
     const needsNewSeat = effectiveStatus !== 'PENDING';
     const expiresAt = new Date(
       Date.now() + DEFAULT_INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
@@ -269,7 +310,7 @@ export class OrganizationInvitationsService {
         ? await this.entitlements.runWithQuotaLock('members', persistResend)
         : await persistResend();
 
-    return this.toResponse(updated);
+      return this.toResponse(updated, actor);
   }
 
   async revokeInvitation(
@@ -286,7 +327,7 @@ export class OrganizationInvitationsService {
       );
     }
     if (existing.status === 'REVOKED') {
-      return this.toResponse(existing);
+      return this.toResponse(existing, actor);
     }
 
     const updated = await this.repository.updateInvitation(
@@ -302,15 +343,27 @@ export class OrganizationInvitationsService {
       },
     );
 
-    return this.toResponse(updated);
+    return this.toResponse(updated, actor);
   }
 
   async getPublicInvitation(
     token: string,
+    headers?: { cookie?: string | string[]; 'x-session-token'?: string | string[] },
   ): Promise<PublicInvitationPreviewDto> {
     const trimmed = token?.trim();
     if (!trimmed) {
       throw new BadRequestException('Invitation token is required');
+    }
+
+    const authUser = await this.resolveOptionalSessionUser(headers);
+    if (
+      this.launchService &&
+      (!authUser || !isPlatformAdmin(authUser.email)) &&
+      !(await this.launchService.isSiteReleased())
+    ) {
+      throw new ServiceUnavailableException(
+        'Velora CRM is launching soon. Check back shortly.',
+      );
     }
 
     const found = await this.repository.findPublicInvitationByToken(trimmed);
@@ -319,6 +372,9 @@ export class OrganizationInvitationsService {
     }
 
     const { invitation, existingUser } = found;
+    const signedInMatchesEmail = Boolean(
+      existingUser && authUser && authUser.id === existingUser.id,
+    );
     return {
       id: invitation.id,
       email: invitation.email,
@@ -345,18 +401,33 @@ export class OrganizationInvitationsService {
             email: invitation.invitedBy.email,
           }
         : null,
-      existingUserName: existingUser?.name ?? null,
+      existingUserName:
+        signedInMatchesEmail && existingUser ? existingUser.name : null,
       existingUserHasPassword: Boolean(existingUser?.passwordHash),
+      requiresSignIn: Boolean(existingUser),
+      signedInMatchesEmail,
     };
   }
 
   async acceptInvitation(
     token: string,
     input: AcceptInvitationDto,
+    headers?: { cookie?: string | string[]; 'x-session-token'?: string | string[] },
   ): Promise<AcceptInvitationResultDto> {
     const trimmed = token?.trim();
     if (!trimmed) {
       throw new BadRequestException('Invitation token is required');
+    }
+
+    const authUser = await this.resolveOptionalSessionUser(headers);
+    if (
+      this.launchService &&
+      (!authUser || !isPlatformAdmin(authUser.email)) &&
+      !(await this.launchService.isSiteReleased())
+    ) {
+      throw new ServiceUnavailableException(
+        'Velora CRM is launching soon. Check back shortly.',
+      );
     }
 
     let preferredLocale: string | null | undefined = undefined;
@@ -364,6 +435,9 @@ export class OrganizationInvitationsService {
       if (input.preferredLocale === null || input.preferredLocale === '') {
         preferredLocale = null;
       } else {
+        if (typeof input.preferredLocale !== 'string') {
+          throw new BadRequestException('Preferred language is invalid');
+        }
         const code = input.preferredLocale.trim().toLowerCase();
         if (!SUPPORTED_LOCALE_SET.has(code)) {
           throw new BadRequestException(`Unsupported language "${code}"`);
@@ -382,9 +456,10 @@ export class OrganizationInvitationsService {
     }
 
     const result = await this.repository.acceptInvitationByToken(trimmed, {
-      name: input.name,
+      name: typeof input.name === 'string' ? input.name : undefined,
       passwordHash,
       preferredLocale,
+      authenticatedUserId: authUser?.id ?? null,
     });
 
     if (!result) {
@@ -444,11 +519,11 @@ export class OrganizationInvitationsService {
       if (!orgRole.isSystem) {
         this.entitlements?.assertFeature('customRoles');
       }
-      if (orgRole.baseRole === 'OWNER' && actor && actor.baseRole !== 'OWNER') {
-        throw new ForbiddenException(
-          'Only an Owner can invite another Owner',
-        );
-      }
+      const targetPermissions = resolveEffectivePermissions(
+        orgRole.baseRole,
+        orgRole.permissions,
+      );
+      this.assertCanGrantRole(actor, orgRole.baseRole, targetPermissions);
       return {
         role: orgRole.baseRole,
         organizationRoleId: orgRole.id,
@@ -460,16 +535,55 @@ export class OrganizationInvitationsService {
     if (!VALID_ROLES.has(role)) {
       throw new BadRequestException(`Invalid role "${role}"`);
     }
-    if (role === 'OWNER' && actor && actor.baseRole !== 'OWNER') {
-      throw new ForbiddenException('Only an Owner can invite another Owner');
-    }
     const systemRole = await this.repository.findRoleBySlug(role.toLowerCase());
+    const targetPermissions = resolveEffectivePermissions(
+      role,
+      systemRole?.permissions,
+    );
+    this.assertCanGrantRole(actor, role, targetPermissions);
     return {
       role,
       organizationRoleId: systemRole?.id ?? null,
       roleName:
         systemRole?.name ?? role.charAt(0) + role.slice(1).toLowerCase(),
     };
+  }
+
+  private assertCanGrantRole(
+    actor: ActiveActor | undefined,
+    targetRole: MemberRole,
+    targetPermissions: readonly string[],
+  ): void {
+    if (!actor || actor.baseRole === 'OWNER') return;
+    if (targetRole === 'OWNER') {
+      throw new ForbiddenException('Only an Owner can invite another Owner');
+    }
+    if (ROLE_RANK[targetRole] > ROLE_RANK[actor.baseRole]) {
+      throw new ForbiddenException(
+        'You cannot invite a member with a higher role than your own',
+      );
+    }
+    const held = new Set<string>(actor.permissions);
+    if (targetPermissions.some((perm) => !held.has(perm))) {
+      throw new ForbiddenException(
+        'You cannot invite a member with permissions that your own role does not hold',
+      );
+    }
+  }
+
+  private async resolveOptionalSessionUser(headers?: {
+    cookie?: string | string[];
+    'x-session-token'?: string | string[];
+  }): Promise<{ id: string; email: string } | null> {
+    if (!headers || !this.sessionService) return null;
+    const rawToken = readSessionToken(headers);
+    if (!rawToken) return null;
+    try {
+      const resolved = await this.sessionService.resolveToken(rawToken);
+      return { id: resolved.user.id, email: resolved.user.email };
+    } catch {
+      return null;
+    }
   }
 
   private parseExpiryDays(value: number | undefined): number {
@@ -486,22 +600,37 @@ export class OrganizationInvitationsService {
     return value;
   }
 
-  private toResponse(invitation: {
-    id: string;
-    email: string;
-    role: MemberRole;
-    organizationRoleId: string | null;
-    token: string;
-    status: InvitationStatus;
-    message: string | null;
-    expiresAt: Date;
-    acceptedAt: Date | null;
-    revokedAt: Date | null;
-    createdAt: Date;
-    organizationRole: { id: string; name: string } | null;
-    invitedBy: { id: string; name: string; email: string } | null;
-    acceptedBy: { id: string; name: string; email: string } | null;
-  }): OrganizationInvitationResponseDto {
+  private toResponse(
+    invitation: {
+      id: string;
+      email: string;
+      role: MemberRole;
+      organizationRoleId: string | null;
+      token: string;
+      status: InvitationStatus;
+      message: string | null;
+      expiresAt: Date;
+      acceptedAt: Date | null;
+      revokedAt: Date | null;
+      createdAt: Date;
+      organizationRole: { id: string; name: string } | null;
+      invitedBy: { id: string; name: string; email: string } | null;
+      acceptedBy: { id: string; name: string; email: string } | null;
+    },
+    actor?: ActiveActor,
+  ): OrganizationInvitationResponseDto {
+    const effectiveStatus = computeEffectiveStatus(
+      invitation.status,
+      invitation.expiresAt,
+    );
+    const canExposeToken =
+      effectiveStatus === 'PENDING' &&
+      (!actor ||
+        actor.baseRole === 'OWNER' ||
+        (actor.permissions.includes(PERMISSIONS.INVITATIONS_CREATE) &&
+          ROLE_RANK[invitation.role] <= ROLE_RANK[actor.baseRole] &&
+          invitation.role !== 'OWNER'));
+
     return {
       id: invitation.id,
       email: invitation.email,
@@ -511,12 +640,9 @@ export class OrganizationInvitationsService {
       roleName:
         invitation.organizationRole?.name ??
         invitation.role.charAt(0) + invitation.role.slice(1).toLowerCase(),
-      token: invitation.token,
+      token: canExposeToken ? invitation.token : '',
       status: invitation.status,
-      effectiveStatus: computeEffectiveStatus(
-        invitation.status,
-        invitation.expiresAt,
-      ),
+      effectiveStatus,
       message: invitation.message,
       invitedBy: invitation.invitedBy,
       acceptedBy: invitation.acceptedBy,

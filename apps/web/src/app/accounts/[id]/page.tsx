@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { CrmShell } from "@/components/crm/crm-shell";
+import { LocalizedFallback } from "@/components/crm/localized-fallback";
 import { AccountDetailView } from "@/features/accounts/components/account-detail-view";
 
 async function AccountDetailContent({
@@ -20,9 +21,11 @@ export default function AccountDetailPage({
     <CrmShell>
       <Suspense
         fallback={
-          <div className="mx-auto w-full max-w-5xl px-4 py-8 text-sm text-slate-500 sm:px-6">
-            Loading account details…
-          </div>
+          <LocalizedFallback
+            en="Loading account details…"
+            vi="Đang tải chi tiết công ty…"
+            className="mx-auto w-full max-w-5xl px-4 py-8 text-sm text-slate-500 sm:px-6"
+          />
         }
       >
         <AccountDetailContent params={params} />

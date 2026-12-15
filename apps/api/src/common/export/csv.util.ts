@@ -4,7 +4,7 @@ export interface CsvColumn<T> {
   getValue: (row: T) => string | number | boolean | null | undefined;
 }
 
-const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+const FORMULA_PREFIX = /^(?:[\t\r\n]|\s*[=+\-@])/;
 
 function escapeCsvCell(
   raw: string | number | boolean | null | undefined,

@@ -68,11 +68,7 @@ export function LinkedLeadsSection({
       })
       .catch((err) => {
         if (!active || controller.signal.aborted) return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : tr("Failed to load linked leads", "Không thể tải các khách hàng tiềm năng đã liên kết"),
-        );
+        setError(err instanceof Error ? err.message : "__load_error__");
         setLoading(false);
       });
 
@@ -183,7 +179,12 @@ export function LinkedLeadsSection({
       ) : error ? (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-red-600">
-            {error}
+            {error === "__load_error__"
+              ? tr(
+                  "Failed to load linked leads",
+                  "Không thể tải các khách hàng tiềm năng đã liên kết",
+                )
+              : error}
           </p>
           <button
             type="button"

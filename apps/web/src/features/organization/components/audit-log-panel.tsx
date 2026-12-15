@@ -9,63 +9,33 @@ import {
   SelectValue,
 } from "@ui-sdk/react/select";
 import { CheckIcon, ChevronDownIcon, HistoryIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PlanUpgradeNotice } from "@/components/crm/plan-upgrade-notice";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { fetchOrganizationAuditLogs } from "../organization.api";
+import { getAuditActionLabel, getAuditActionOptions } from "../organization.i18n";
 import type { AuditLogEntry } from "../organization.types";
-
-const ACTION_FILTERS = [
-  { value: "ALL", label: "All events" },
-  { value: "ORG_SETTINGS_UPDATED", label: "Settings updated" },
-  { value: "INVITATION_CREATED", label: "Invitation sent" },
-  { value: "INVITATION_RESENT", label: "Invitation resent" },
-  { value: "INVITATION_REVOKED", label: "Invitation revoked" },
-  { value: "INVITATION_ACCEPTED", label: "Invitation accepted" },
-  { value: "MEMBER_ROLE_UPDATED", label: "Member role changed" },
-  { value: "MEMBER_STATUS_UPDATED", label: "Member status changed" },
-  { value: "MEMBER_PROFILE_UPDATED", label: "Member profile updated" },
-  { value: "MEMBER_REMOVED", label: "Member removed" },
-  { value: "OWNERSHIP_TRANSFERRED", label: "Ownership transferred" },
-  { value: "ROLE_CREATED", label: "Role created" },
-  { value: "ROLE_UPDATED", label: "Role updated" },
-  { value: "ROLE_DELETED", label: "Role deleted" },
-  { value: "BILLING_PAYMENT_TRANSFERRED", label: "Transfer reported" },
-  { value: "BILLING_PAYMENT_CONFIRMED", label: "Payment confirmed" },
-  { value: "BILLING_PAYMENT_REJECTED", label: "Payment rejected" },
-  { value: "BILLING_PLAN_CHANGED", label: "Plan changed" },
-  {
-    value: "BILLING_SUBSCRIPTION_CANCELED",
-    label: "Plan cancellation scheduled",
-  },
-  {
-    value: "BILLING_SUBSCRIPTION_RESUMED",
-    label: "Plan renewal resumed",
-  },
-];
-
-const ACTION_LABELS: Record<string, string> = Object.fromEntries(
-  ACTION_FILTERS.filter((f) => f.value !== "ALL").map((f) => [
-    f.value,
-    f.label,
-  ]),
-);
 
 export function AuditLogPanel() {
   const { tenantSlug, can, hasFeature } = useTenant();
-  const { t, formatDateTime } = useI18n();
+  const { t, tr, locale, formatDateTime } = useI18n();
   const canView = can("audit:read");
   const auditEnabled = hasFeature("auditLogs");
+
+  const actionFilters = useMemo(() => getAuditActionOptions(locale), [locale]);
 
   const [items, setItems] = useState<AuditLogEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [actionFilter, setActionFilter] = useState("ALL");
-  const [loading, setLoading] = useState(true);
+  const [rawLoading, setLoading] = useState(canView && auditEnabled);
+  const loading = canView && auditEnabled && rawLoading;
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!canView || !auditEnabled) return;
+    if (!canView || !auditEnabled) {
+      return;
+    }
     let active = true;
     fetchOrganizationAuditLogs(tenantSlug, {
       action: actionFilter,
@@ -79,9 +49,7 @@ export function AuditLogPanel() {
       })
       .catch((err) => {
         if (!active) return;
-        setError(
-          err instanceof Error ? err.message : "Failed to load audit logs",
-        );
+        setError(err instanceof Error ? err.message : "__load_audit_error__");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -94,8 +62,11 @@ export function AuditLogPanel() {
   if (!auditEnabled) {
     return (
       <PlanUpgradeNotice
-        title="Organization audit log"
-        description="Track role changes, member updates, invitations, and billing events across your workspace on the Scale plan."
+        title={tr("Organization audit log", "Nhật ký kiểm toán tổ chức")}
+        description={tr(
+          "Track role changes, member updates, invitations, and billing events across your workspace on the Scale plan.",
+          "Theo dõi thay đổi vai trò, cập nhật thành viên, lời mời và các sự kiện thanh toán trong không gian làm việc ở gói Scale.",
+        )}
         requiredPlanName="Scale"
       />
     );
@@ -118,27 +89,31 @@ export function AuditLogPanel() {
             {t("org.audit.title")}
           </h2>
           <p className="mt-0.5 text-sm text-slate-600">
-            {t("org.audit.subtitle")} ({total} total)
+            {t("org.audit.subtitle")}{" "}
+            {tr(`(${total} total)`, `(Tổng ${total})`)}
           </p>
         </div>
 
         <div className="w-56">
           <Select
-            items={ACTION_FILTERS}
+            items={actionFilters}
             value={actionFilter}
             onValueChange={(next) => {
               if (typeof next === "string" && next) setActionFilter(next);
             }}
           >
             <SelectTrigger
-              aria-label="Filter audit events by action"
+              aria-label={tr(
+                "Filter audit events by action",
+                "Lọc sự kiện kiểm toán theo hành động",
+              )}
               className="flex h-9 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
             >
               <SelectValue />
               <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
             </SelectTrigger>
             <SelectContent className="max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-              {ACTION_FILTERS.map((item) => (
+              {actionFilters.map((item) => (
                 <SelectItem
                   key={item.value}
                   value={item.value}
@@ -157,7 +132,9 @@ export function AuditLogPanel() {
 
       {error ? (
         <p role="alert" className="mt-4 text-sm text-red-600">
-          {error}
+          {error === "__load_audit_error__"
+            ? tr("Failed to load audit logs", "Không thể tải nhật ký kiểm toán")
+            : error}
         </p>
       ) : null}
 
@@ -165,11 +142,11 @@ export function AuditLogPanel() {
         <table className="w-full min-w-[700px] border-collapse text-left text-sm">
           <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
             <tr>
-              <th className="px-4 py-2.5">Timestamp</th>
-              <th className="px-4 py-2.5">Event</th>
-              <th className="px-4 py-2.5">Actor</th>
-              <th className="px-4 py-2.5">Target</th>
-              <th className="px-4 py-2.5">Details</th>
+              <th className="px-4 py-2.5">{tr("Timestamp", "Thời gian")}</th>
+              <th className="px-4 py-2.5">{tr("Event", "Sự kiện")}</th>
+              <th className="px-4 py-2.5">{tr("Actor", "Người thực hiện")}</th>
+              <th className="px-4 py-2.5">{tr("Target", "Đối tượng")}</th>
+              <th className="px-4 py-2.5">{tr("Details", "Chi tiết")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 bg-white">
@@ -199,7 +176,7 @@ export function AuditLogPanel() {
                   </td>
                   <td className="px-4 py-3">
                     <span className="inline-flex rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-800">
-                      {ACTION_LABELS[entry.action] ?? entry.action}
+                      {getAuditActionLabel(entry.action, locale)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-700">
@@ -213,7 +190,9 @@ export function AuditLogPanel() {
                         </div>
                       </div>
                     ) : (
-                      <span className="text-slate-400">System</span>
+                      <span className="text-slate-400">
+                        {tr("System", "Hệ thống")}
+                      </span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-700">

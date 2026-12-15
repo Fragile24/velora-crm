@@ -121,6 +121,7 @@ export class DocumentsRepository {
         where: { id, tenantId },
         select: {
           id: true,
+          entityType: true,
           name: true,
           mimeType: true,
           sizeBytes: true,
@@ -128,6 +129,16 @@ export class DocumentsRepository {
         },
       }),
     );
+  }
+
+  async findEntityTypeById(id: string): Promise<DocumentEntityType | null> {
+    const row = await this.tenantDb.withTenant((tx, tenantId) =>
+      tx.document.findFirst({
+        where: { id, tenantId },
+        select: { entityType: true },
+      }),
+    );
+    return row?.entityType ?? null;
   }
 
   remove(id: string) {
@@ -148,6 +159,8 @@ export class DocumentsRepository {
 
     if (filters.entityType) {
       where.entityType = filters.entityType;
+    } else if (filters.allowedEntityTypes) {
+      where.entityType = { in: filters.allowedEntityTypes };
     }
     if (filters.entityId) {
       where.entityId = filters.entityId;

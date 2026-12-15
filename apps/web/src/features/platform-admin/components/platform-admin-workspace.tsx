@@ -210,7 +210,7 @@ export function PlatformAdminWorkspace() {
 
       {summary ? (
         <section
-          aria-label="Platform summary"
+          aria-label={isVi ? "Tổng quan nền tảng" : "Platform summary"}
           className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
         >
           <div className="crm-surface-card rounded-xl border border-[var(--border-card)] bg-[var(--surface-card)] px-4 py-3.5">
@@ -298,9 +298,15 @@ export function PlatformAdminWorkspace() {
               className="h-9 rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-2.5 text-sm text-[var(--text-primary)]"
             >
               <option value="">{isVi ? "Mọi gói" : "All plans"}</option>
-              <option value="FREE">Starter (FREE)</option>
-              <option value="PRO">Growth (PRO)</option>
-              <option value="ENTERPRISE">Scale (ENTERPRISE)</option>
+              <option value="FREE">
+                {isVi ? "Starter (Miễn phí)" : "Starter (FREE)"}
+              </option>
+              <option value="PRO">
+                {isVi ? "Growth (Chuyên nghiệp)" : "Growth (PRO)"}
+              </option>
+              <option value="ENTERPRISE">
+                {isVi ? "Scale (Doanh nghiệp)" : "Scale (ENTERPRISE)"}
+              </option>
             </select>
 
             <select

@@ -72,7 +72,17 @@ const MassUpdateDialog = dynamic(
 );
 
 export function ContactsWorkspace() {
-  const { tenantSlug, members } = useTenant();
+  const { tenantSlug, members, can, hasFeature } = useTenant();
+  const canCreate = can("contacts:create");
+  const canUpdate = can("contacts:update");
+  const canDelete = can("contacts:delete");
+  const canBulk = can("contacts:bulk");
+  const canBulkUpdate = canBulk && canUpdate;
+  const canBulkEmail = canBulk;
+  const canBulkDelete = canBulk && canDelete;
+  const canExport = can("contacts:export") && hasFeature("dataExport");
+  const hasActionsMenu =
+    canBulkUpdate || canBulkEmail || canExport || canBulkDelete;
   const { t, tr } = useI18n();
   const [showFilters, setShowFilters] = useState(true);
   const [filters, setFilters] = useState<ContactFilters>(EMPTY_CONTACT_FILTERS);
@@ -133,6 +143,11 @@ export function ContactsWorkspace() {
     const run = () => {
       listContacts(queryState, tenantSlug, controller.signal)
         .then((response) => {
+          const targetPage = Math.max(1, response.meta.pageCount);
+          if (queryState.page > targetPage) {
+            setPage(targetPage);
+            return;
+          }
           setContacts(response.items);
           setTotal(response.meta.total);
           setFetchError(null);
@@ -289,93 +304,111 @@ export function ContactsWorkspace() {
             ) : null}
           </Button>
 
-          <Button
-            onClick={() => setExportOpen(true)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <DownloadIcon
-              className="h-4 w-4 text-slate-500"
-              aria-hidden="true"
-            />
-            <span>{tr("Export", "Xuất dữ liệu")}</span>
-          </Button>
+          {canExport ? (
+            <>
+              <Button
+                onClick={() => setExportOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <DownloadIcon
+                  className="h-4 w-4 text-slate-500"
+                  aria-hidden="true"
+                />
+                <span>{tr("Export", "Xuất dữ liệu")}</span>
+              </Button>
 
-          <Button
-            render={<Link href={printHref} />}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <PrinterIcon
-              className="h-4 w-4 text-slate-500"
-              aria-hidden="true"
-            />
-            <span>{tr("Print View", "Xem bản in")}</span>
-          </Button>
-
-          <Menu>
-            <MenuTrigger className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
-              <span>{tr("Actions", "Thao tác")}</span>
-              <ChevronDownIcon
-                className="h-4 w-4 text-slate-500"
-                aria-hidden="true"
-              />
-            </MenuTrigger>
-            <MenuContent
-              align="end"
-              sideOffset={4}
-              className="min-w-48 rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
-            >
-              <MenuItem
-                disabled={!hasSelection}
-                onSelect={() => setMassUpdateOpen(true)}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-disabled:opacity-45 data-highlighted:bg-slate-100"
-              >
-                <MenuItemIcon>
-                  <PencilLineIcon className="h-4 w-4" aria-hidden="true" />
-                </MenuItemIcon>
-                {tr("Mass Update", "Cập nhật hàng loạt")}
-              </MenuItem>
-              <MenuItem
-                disabled={!hasSelection}
-                onSelect={() => setMassEmailOpen(true)}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-disabled:opacity-45 data-highlighted:bg-slate-100"
-              >
-                <MenuItemIcon>
-                  <MailIcon className="h-4 w-4" aria-hidden="true" />
-                </MenuItemIcon>
-                {tr("Mass Email", "Gửi email hàng loạt")}
-              </MenuItem>
-              <MenuItem
-                onSelect={() => setExportOpen(true)}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
-              >
-                <MenuItemIcon>
-                  <DownloadIcon className="h-4 w-4" aria-hidden="true" />
-                </MenuItemIcon>
-                {tr("Export Contacts", "Xuất danh sách liên hệ")}
-              </MenuItem>
-              <MenuItem
+              <Button
                 render={<Link href={printHref} />}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
-                <MenuItemIcon>
-                  <PrinterIcon className="h-4 w-4" aria-hidden="true" />
-                </MenuItemIcon>
-                {tr("Print View", "Xem bản in")}
-              </MenuItem>
-              <MenuSeparator className="my-1 h-px bg-slate-100" />
-              <MenuItem
-                destructive
-                disabled={!hasSelection}
-                onSelect={() => setMassDeleteOpen(true)}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 data-disabled:opacity-45 data-highlighted:bg-red-50"
+                <PrinterIcon
+                  className="h-4 w-4 text-slate-500"
+                  aria-hidden="true"
+                />
+                <span>{tr("Print View", "Xem bản in")}</span>
+              </Button>
+            </>
+          ) : null}
+
+          {hasActionsMenu ? (
+            <Menu>
+              <MenuTrigger className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                <span>{tr("Actions", "Thao tác")}</span>
+                <ChevronDownIcon
+                  className="h-4 w-4 text-slate-500"
+                  aria-hidden="true"
+                />
+              </MenuTrigger>
+              <MenuContent
+                align="end"
+                sideOffset={4}
+                className="min-w-48 rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
               >
-                <MenuItemIcon>
-                  <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-                </MenuItemIcon>
-                {tr("Mass Delete", "Xóa hàng loạt")}
-              </MenuItem>
-            </MenuContent>
-          </Menu>
+                {canBulkUpdate ? (
+                  <MenuItem
+                    disabled={!hasSelection}
+                    onSelect={() => setMassUpdateOpen(true)}
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-disabled:opacity-45 data-highlighted:bg-slate-100"
+                  >
+                    <MenuItemIcon>
+                      <PencilLineIcon className="h-4 w-4" aria-hidden="true" />
+                    </MenuItemIcon>
+                    {tr("Mass Update", "Cập nhật hàng loạt")}
+                  </MenuItem>
+                ) : null}
+                {canBulkEmail ? (
+                  <MenuItem
+                    disabled={!hasSelection}
+                    onSelect={() => setMassEmailOpen(true)}
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-disabled:opacity-45 data-highlighted:bg-slate-100"
+                  >
+                    <MenuItemIcon>
+                      <MailIcon className="h-4 w-4" aria-hidden="true" />
+                    </MenuItemIcon>
+                    {tr("Mass Email", "Gửi email hàng loạt")}
+                  </MenuItem>
+                ) : null}
+                {canExport ? (
+                  <>
+                    <MenuItem
+                      onSelect={() => setExportOpen(true)}
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
+                    >
+                      <MenuItemIcon>
+                        <DownloadIcon className="h-4 w-4" aria-hidden="true" />
+                      </MenuItemIcon>
+                      {tr("Export Contacts", "Xuất danh sách liên hệ")}
+                    </MenuItem>
+                    <MenuItem
+                      render={<Link href={printHref} />}
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
+                    >
+                      <MenuItemIcon>
+                        <PrinterIcon className="h-4 w-4" aria-hidden="true" />
+                      </MenuItemIcon>
+                      {tr("Print View", "Xem bản in")}
+                    </MenuItem>
+                  </>
+                ) : null}
+                {canBulkDelete && (canBulkUpdate || canBulkEmail || canExport) ? (
+                  <MenuSeparator className="my-1 h-px bg-slate-100" />
+                ) : null}
+                {canBulkDelete ? (
+                  <MenuItem
+                    destructive
+                    disabled={!hasSelection}
+                    onSelect={() => setMassDeleteOpen(true)}
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 data-disabled:opacity-45 data-highlighted:bg-red-50"
+                  >
+                    <MenuItemIcon>
+                      <Trash2Icon className="h-4 w-4" aria-hidden="true" />
+                    </MenuItemIcon>
+                    {tr("Mass Delete", "Xóa hàng loạt")}
+                  </MenuItem>
+                ) : null}
+              </MenuContent>
+            </Menu>
+          ) : null}
 
           <Button
             onClick={() => {
@@ -388,13 +421,15 @@ export function ContactsWorkspace() {
             <RefreshCwIcon className="h-4 w-4" aria-hidden="true" />
           </Button>
 
-          <Button
-            render={<Link href="/contacts/new" />}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
-          >
-            <PlusIcon className="h-4 w-4" aria-hidden="true" />
-            <span>{tr("Create Contact", "Tạo liên hệ")}</span>
-          </Button>
+          {canCreate ? (
+            <Button
+              render={<Link href="/contacts/new" />}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
+            >
+              <PlusIcon className="h-4 w-4" aria-hidden="true" />
+              <span>{tr("Create Contact", "Tạo liên hệ")}</span>
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -428,60 +463,77 @@ export function ContactsWorkspace() {
             sortOrder={sortOrder}
             onSortChange={handleSortChange}
             onRequestDelete={setDeleteTarget}
+            canCreate={canCreate}
+            canUpdate={canUpdate}
+            canDelete={canDelete}
             loading={loading}
             onResetFilters={
               activeFilterCount > 0 ? handleResetFilters : undefined
             }
             topBar={
-              <BulkActionBar
-                selectedCount={selectedIds.length}
-                pageCount={contacts.length}
-                totalMatching={total}
-                selectAllMatching={selectAllMatching}
-                onSelectAllMatching={setSelectAllMatching}
-                onClearSelection={clearSelection}
-                entityLabel="contacts"
-              >
-                <BulkActionGroup label={t("bulk.group.primary")}>
-                  <BulkActionButton
-                    onClick={() => setMassUpdateOpen(true)}
-                    icon={<PencilLineIcon className="h-3.5 w-3.5" />}
-                  >
-                    {t("bulk.action.update")}
-                  </BulkActionButton>
-                  <BulkActionButton
-                    onClick={() => setMassEmailOpen(true)}
-                    icon={<MailIcon className="h-3.5 w-3.5" />}
-                  >
-                    {t("bulk.action.email")}
-                  </BulkActionButton>
-                </BulkActionGroup>
-                <BulkActionSeparator />
-                <BulkActionGroup label={t("bulk.group.output")}>
-                  <BulkActionButton
-                    onClick={() => setExportOpen(true)}
-                    icon={<DownloadIcon className="h-3.5 w-3.5" />}
-                  >
-                    {t("bulk.action.export")}
-                  </BulkActionButton>
-                  <BulkActionLink
-                    href={printHref}
-                    icon={<PrinterIcon className="h-3.5 w-3.5" />}
-                  >
-                    {t("bulk.action.print")}
-                  </BulkActionLink>
-                </BulkActionGroup>
-                <BulkActionSeparator />
-                <BulkActionGroup label={t("bulk.group.danger")}>
-                  <BulkActionButton
-                    variant="danger"
-                    onClick={() => setMassDeleteOpen(true)}
-                    icon={<Trash2Icon className="h-3.5 w-3.5" />}
-                  >
-                    {t("bulk.action.delete")}
-                  </BulkActionButton>
-                </BulkActionGroup>
-              </BulkActionBar>
+              hasActionsMenu ? (
+                <BulkActionBar
+                  selectedCount={selectedIds.length}
+                  pageCount={contacts.length}
+                  totalMatching={total}
+                  selectAllMatching={selectAllMatching}
+                  onSelectAllMatching={setSelectAllMatching}
+                  onClearSelection={clearSelection}
+                  entityLabel="contacts"
+                >
+                  {canBulkUpdate || canBulkEmail ? (
+                    <BulkActionGroup label={t("bulk.group.primary")}>
+                      {canBulkUpdate ? (
+                        <BulkActionButton
+                          onClick={() => setMassUpdateOpen(true)}
+                          icon={<PencilLineIcon className="h-3.5 w-3.5" />}
+                        >
+                          {t("bulk.action.update")}
+                        </BulkActionButton>
+                      ) : null}
+                      {canBulkEmail ? (
+                        <BulkActionButton
+                          onClick={() => setMassEmailOpen(true)}
+                          icon={<MailIcon className="h-3.5 w-3.5" />}
+                        >
+                          {t("bulk.action.email")}
+                        </BulkActionButton>
+                      ) : null}
+                    </BulkActionGroup>
+                  ) : null}
+                  {(canBulkUpdate || canBulkEmail) && (canExport || canBulkDelete) ? (
+                    <BulkActionSeparator />
+                  ) : null}
+                  {canExport ? (
+                    <BulkActionGroup label={t("bulk.group.output")}>
+                      <BulkActionButton
+                        onClick={() => setExportOpen(true)}
+                        icon={<DownloadIcon className="h-3.5 w-3.5" />}
+                      >
+                        {t("bulk.action.export")}
+                      </BulkActionButton>
+                      <BulkActionLink
+                        href={printHref}
+                        icon={<PrinterIcon className="h-3.5 w-3.5" />}
+                      >
+                        {t("bulk.action.print")}
+                      </BulkActionLink>
+                    </BulkActionGroup>
+                  ) : null}
+                  {canExport && canBulkDelete ? <BulkActionSeparator /> : null}
+                  {canBulkDelete ? (
+                    <BulkActionGroup label={t("bulk.group.danger")}>
+                      <BulkActionButton
+                        variant="danger"
+                        onClick={() => setMassDeleteOpen(true)}
+                        icon={<Trash2Icon className="h-3.5 w-3.5" />}
+                      >
+                        {t("bulk.action.delete")}
+                      </BulkActionButton>
+                    </BulkActionGroup>
+                  ) : null}
+                </BulkActionBar>
+              ) : undefined
             }
           />
 

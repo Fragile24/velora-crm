@@ -93,6 +93,9 @@ export class DealsService {
   }
 
   async massUpdate(dto: MassUpdateDealsDto): Promise<{ updatedCount: number }> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
 
     if (!DEAL_MASS_UPDATABLE_FIELDS.includes(dto.field)) {
@@ -139,15 +142,21 @@ export class DealsService {
   }
 
   massDelete(dto: MassDeleteDealsDto): Promise<{ deletedCount: number }> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
     return this.dealsRepository.massDelete(target);
   }
 
   async exportDeals(dto: ExportDealsDto) {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const format = dto.format === 'json' ? 'json' : 'csv';
-    const target: ResolvedBulkTarget = dto.ids?.length
+    const target: ResolvedBulkTarget = dto.ids !== undefined
       ? { ids: this.dedupeIds(dto.ids) }
-      : { filters: parseDealFilterParams(dto.filters) };
+      : { filters: parseDealFilterParams(dto.filters, true) };
 
     const sortBy: DealSortField = DEAL_SORT_FIELDS.includes(
       dto.sortBy as DealSortField,
@@ -170,7 +179,7 @@ export class DealsService {
 
   private resolveBulkTarget(dto: BulkDealTargetDto): ResolvedBulkTarget {
     if (dto.selectAllMatching) {
-      return { filters: parseDealFilterParams(dto.filters) };
+      return { filters: parseDealFilterParams(dto.filters, true) };
     }
     const ids = this.dedupeIds(dto.ids ?? []);
     if (ids.length === 0) {
@@ -181,8 +190,26 @@ export class DealsService {
     return { ids };
   }
 
-  private dedupeIds(ids: string[]): string[] {
-    return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  private dedupeIds(ids: unknown): string[] {
+    if (!Array.isArray(ids)) {
+      throw new BadRequestException('ids must be an array');
+    }
+    return [
+      ...new Set(
+        ids
+          .map((id) => {
+            if (typeof id !== 'string') {
+              throw new BadRequestException('ids must be strings');
+            }
+            return id.trim();
+          })
+          .filter(Boolean),
+      ),
+    ];
+  }
+
+  private isPlainObject(value: unknown): value is Record<string, unknown> {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value));
   }
 
   private normalizeOptionalString(value: unknown): string | null | undefined {
@@ -216,7 +243,11 @@ export class DealsService {
         'Deal value must be a non-negative number',
       );
     }
-    return Math.round(parsed);
+    const rounded = Math.round(parsed);
+    if (rounded > 2_147_483_647) {
+      throw new BadRequestException('Deal value is out of range');
+    }
+    return rounded;
   }
 
   private parseOptionalDate(value: unknown): Date | null | undefined {
@@ -236,6 +267,9 @@ export class DealsService {
     input: UpdateDealDto,
     requireCoreFields: boolean,
   ): UpdateDealDto {
+    if (!this.isPlainObject(input)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const title = this.normalizeOptionalString(input.title);
 
     if (requireCoreFields) {

@@ -179,9 +179,15 @@ export function TenantBillingTab({
               }}
               className="h-9 w-full rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-2.5 text-sm text-[var(--text-primary)]"
             >
-              <option value="FREE">Starter (FREE)</option>
-              <option value="PRO">Growth (PRO)</option>
-              <option value="ENTERPRISE">Scale (ENTERPRISE)</option>
+              <option value="FREE">
+                {isVi ? "Starter (Miễn phí)" : "Starter (FREE)"}
+              </option>
+              <option value="PRO">
+                {isVi ? "Growth (Chuyên nghiệp)" : "Growth (PRO)"}
+              </option>
+              <option value="ENTERPRISE">
+                {isVi ? "Scale (Doanh nghiệp)" : "Scale (ENTERPRISE)"}
+              </option>
             </select>
           </label>
 
@@ -210,9 +216,15 @@ export function TenantBillingTab({
               }
               className="h-9 w-full rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-2.5 text-sm text-[var(--text-primary)] disabled:opacity-50"
             >
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="PAST_DUE">PAST_DUE</option>
-              <option value="CANCELED">CANCELED</option>
+              <option value="ACTIVE">
+                {isVi ? "Đang hoạt động (ACTIVE)" : "Active (ACTIVE)"}
+              </option>
+              <option value="PAST_DUE">
+                {isVi ? "Quá hạn thanh toán (PAST_DUE)" : "Past due (PAST_DUE)"}
+              </option>
+              <option value="CANCELED">
+                {isVi ? "Đã hủy (CANCELED)" : "Canceled (CANCELED)"}
+              </option>
             </select>
           </label>
 

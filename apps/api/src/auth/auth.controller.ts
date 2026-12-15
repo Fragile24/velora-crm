@@ -34,11 +34,16 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const userAgent = this.readUserAgent(request);
-    const result = await this.authService.signUp(body ?? {}, {
-      ipAddress: getClientIp(request.headers, request.ip),
-      userAgent,
-      deviceLabel: describeDevice(userAgent),
-    });
+    const result = await this.authService.signUp(
+      body && typeof body === 'object' && !Array.isArray(body)
+        ? body
+        : ({} as SignUpDto),
+      {
+        ipAddress: getClientIp(request.headers, request.ip),
+        userAgent,
+        deviceLabel: describeDevice(userAgent),
+      },
+    );
 
     setSessionCookie(response, result.token);
     return result.response;
@@ -53,11 +58,16 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const userAgent = this.readUserAgent(request);
-    const result = await this.authService.signIn(body, {
-      ipAddress: getClientIp(request.headers, request.ip),
-      userAgent,
-      deviceLabel: describeDevice(userAgent),
-    });
+    const result = await this.authService.signIn(
+      body && typeof body === 'object' && !Array.isArray(body)
+        ? body
+        : ({} as SignInDto),
+      {
+        ipAddress: getClientIp(request.headers, request.ip),
+        userAgent,
+        deviceLabel: describeDevice(userAgent),
+      },
+    );
 
     setSessionCookie(response, result.token);
     return result.response;

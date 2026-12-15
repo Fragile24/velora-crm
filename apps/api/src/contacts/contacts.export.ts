@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { buildCsv, type CsvColumn } from '../common/export/csv.util.js';
 import type { ContactResponseDto } from './dto/contact-response.dto.js';
 import {
@@ -101,7 +102,11 @@ const CONTACT_EXPORT_COLUMN_MAP: Record<
 export function resolveExportColumns(
   requested?: ContactExportColumnKey[],
 ): CsvColumn<ContactResponseDto>[] {
-  const validKeys = (requested ?? []).filter(
+  if (requested !== undefined && !Array.isArray(requested)) {
+    throw new BadRequestException('columns must be an array');
+  }
+  const uniqueRequested = [...new Set(requested ?? [])];
+  const validKeys = uniqueRequested.filter(
     (key): key is ContactExportColumnKey =>
       CONTACT_EXPORT_COLUMN_KEYS.includes(key),
   );

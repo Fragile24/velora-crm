@@ -71,6 +71,7 @@ export function isOAuthProviderEnabled(provider: OAuthProviderKey): boolean {
 export function buildOAuthAuthorizationUrl(
   provider: OAuthProviderKey,
   state: string,
+  codeChallenge?: string,
 ): string {
   if (provider === 'google') {
     const config = getGoogleConfig();
@@ -82,6 +83,9 @@ export function buildOAuthAuthorizationUrl(
       state,
       prompt: 'select_account',
       access_type: 'online',
+      ...(codeChallenge
+        ? { code_challenge: codeChallenge, code_challenge_method: 'S256' }
+        : {}),
     });
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
   }
@@ -95,6 +99,9 @@ export function buildOAuthAuthorizationUrl(
     scope: 'openid profile email User.Read',
     state,
     prompt: 'select_account',
+    ...(codeChallenge
+      ? { code_challenge: codeChallenge, code_challenge_method: 'S256' }
+      : {}),
   });
   return `https://login.microsoftonline.com/${encodeURIComponent(config.tenantId)}/oauth2/v2.0/authorize?${params.toString()}`;
 }

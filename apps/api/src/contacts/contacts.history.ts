@@ -111,5 +111,6 @@ export const CONTACT_HISTORY_FIELDS: readonly HistoryField<ContactHistoryRecord>
       key: 'avatarUrl',
       label: 'Avatar',
       get: (contact) => avatarLabel(contact.avatarUrl),
+      compare: (contact) => contact.avatarUrl,
     },
   ];

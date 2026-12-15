@@ -4,6 +4,7 @@ import {
   type ExecutionContext,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -21,6 +22,8 @@ export const TENANT_SLUG_HEADER = 'x-tenant-slug';
 
 @Injectable()
 export class TenantGuard implements CanActivate {
+  private readonly logger = new Logger(TenantGuard.name);
+
   constructor(
     private readonly reflector: Reflector,
     private readonly prisma: PrismaService,
@@ -55,14 +58,6 @@ export class TenantGuard implements CanActivate {
         name: true,
         status: true,
         plan: true,
-        billingSubscription: {
-          select: {
-            plan: true,
-            status: true,
-            currentPeriodEnd: true,
-            stripeSubscriptionId: true,
-          },
-        },
       },
     });
 
@@ -75,24 +70,35 @@ export class TenantGuard implements CanActivate {
     }
 
     let effectivePlan = tenant.plan ?? 'FREE';
-    const sub = tenant.billingSubscription;
-    const nowMs = Date.now();
-    const isExpiredNonStripe =
-      Boolean(sub && !sub.stripeSubscriptionId && sub.currentPeriodEnd && sub.currentPeriodEnd.getTime() <= nowMs);
-    const isCanceledSub = Boolean(sub && sub.status === 'CANCELED');
-    const isExpiredPastDueStripe = Boolean(
-      sub &&
-        sub.stripeSubscriptionId &&
-        sub.status === 'PAST_DUE' &&
-        sub.currentPeriodEnd &&
-        sub.currentPeriodEnd.getTime() + STRIPE_PAST_DUE_GRACE_MS <= nowMs,
-    );
-    if (
-      effectivePlan !== 'FREE' &&
-      (isExpiredNonStripe || isCanceledSub || isExpiredPastDueStripe)
-    ) {
-      effectivePlan = 'FREE';
-      await this.expireStalePlan(tenant.id);
+    if (effectivePlan !== 'FREE') {
+      const sub = await this.loadBillingSubscription(tenant.id);
+      const nowMs = Date.now();
+      const isNonStripe = Boolean(
+        sub && (sub.provider !== 'STRIPE' || !sub.stripeSubscriptionId),
+      );
+      const isExpiredNonStripe = Boolean(
+        sub &&
+          isNonStripe &&
+          sub.currentPeriodEnd &&
+          sub.currentPeriodEnd.getTime() <= nowMs,
+      );
+      const isCanceledSub = Boolean(sub && sub.status === 'CANCELED');
+      const isExpiredPastDueStripe = Boolean(
+        sub &&
+          sub.provider === 'STRIPE' &&
+          sub.stripeSubscriptionId &&
+          sub.status === 'PAST_DUE' &&
+          sub.currentPeriodEnd &&
+          sub.currentPeriodEnd.getTime() + STRIPE_PAST_DUE_GRACE_MS <= nowMs,
+      );
+      if (isExpiredNonStripe || isCanceledSub || isExpiredPastDueStripe) {
+        await this.expireStalePlan(tenant.id);
+        const refreshed = await this.prisma.tenant.findUnique({
+          where: { id: tenant.id },
+          select: { plan: true },
+        });
+        effectivePlan = refreshed?.plan ?? 'FREE';
+      }
     }
 
     const activeTenant: ActiveTenant = {
@@ -107,32 +113,73 @@ export class TenantGuard implements CanActivate {
     return true;
   }
 
-  private async expireStalePlan(tenantId: string): Promise<void> {
-    if (typeof this.prisma.$transaction !== 'function') return;
-    await this.prisma
-      .$transaction(async (tx) => {
+  private async loadBillingSubscription(tenantId: string) {
+    if (typeof this.prisma.$transaction !== 'function') return null;
+    try {
+      return await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
-        await tx.billingSubscription.updateMany({
+        return tx.billingSubscription.findUnique({
+          where: { tenantId },
+          select: {
+            plan: true,
+            status: true,
+            provider: true,
+            currentPeriodEnd: true,
+            stripeSubscriptionId: true,
+          },
+        });
+      });
+    } catch (error) {
+      this.logger.error(
+        `Failed to inspect billing subscription for tenant ${tenantId}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+      return null;
+    }
+  }
+
+  private async expireStalePlan(tenantId: string): Promise<boolean> {
+    if (typeof this.prisma.$transaction !== 'function') return false;
+    const now = new Date();
+    const pastDueCutoff = new Date(now.getTime() - STRIPE_PAST_DUE_GRACE_MS);
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+        const updated = await tx.billingSubscription.updateMany({
           where: {
             tenantId,
             plan: { not: 'FREE' },
             OR: [
               { status: 'CANCELED' },
               {
-                stripeSubscriptionId: null,
-                currentPeriodEnd: { lte: new Date() },
+                provider: { not: 'STRIPE' },
+                currentPeriodEnd: { lte: now },
               },
               {
+                stripeSubscriptionId: null,
+                currentPeriodEnd: { lte: now },
+              },
+              {
+                provider: 'STRIPE',
                 stripeSubscriptionId: { not: null },
                 status: 'PAST_DUE',
-                currentPeriodEnd: {
-                  lte: new Date(Date.now() - STRIPE_PAST_DUE_GRACE_MS),
-                },
+                currentPeriodEnd: { lte: pastDueCutoff },
               },
             ],
           },
-          data: { plan: 'FREE', status: 'CANCELED', cancelAtPeriodEnd: false },
+          data: {
+            plan: 'FREE',
+            status: 'CANCELED',
+            cancelAtPeriodEnd: false,
+            stripeSubscriptionId: null,
+          },
         });
+
+        if (updated.count === 0) {
+          return false;
+        }
+
         await tx.tenant.update({
           where: { id: tenantId },
           data: { plan: 'FREE' },
@@ -148,8 +195,15 @@ export class TenantGuard implements CanActivate {
             metadata: { reason: 'period_ended' },
           },
         });
-      })
-      .catch(() => undefined);
+        return true;
+      });
+    } catch (error) {
+      this.logger.error(
+        `Failed to expire stale plan for tenant ${tenantId}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+      return false;
+    }
   }
 
   private readHeader(

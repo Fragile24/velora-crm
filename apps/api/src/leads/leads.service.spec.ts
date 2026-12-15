@@ -239,4 +239,51 @@ describe('LeadsService', () => {
       { company: 'Northstar Robotics', annualRevenue: 18500000 },
     ]);
   });
+
+  it('rejects unknown bulk filter keys or invalid enum values strictly', async () => {
+    await expect(
+      service.massUpdate({
+        selectAllMatching: true,
+        filters: { unknownKey: 'abc' },
+        field: 'leadStatus',
+        value: 'NEW',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.massUpdate({
+        selectAllMatching: true,
+        filters: { leadStatus: 'NOT_A_REAL_STATUS' },
+        field: 'leadStatus',
+        value: 'NEW',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('strips subject newlines and binds actor userId when sending mass email', async () => {
+    repo.findForMassEmailAndRecordLog.mockResolvedValue({
+      id: 'log_2',
+      subject: 'Hello World',
+      recipientCount: 1,
+      skippedOptOutCount: 0,
+      skippedNoEmailCount: 0,
+      createdAt: new Date('2026-12-08T10:00:00.000Z'),
+    });
+
+    await service.massEmail(
+      {
+        ids: ['lead_1'],
+        subject: 'Hello\r\nWorld',
+        body: 'Message body',
+      },
+      { userId: 'actor_42' } as never,
+    );
+
+    expect(repo.findForMassEmailAndRecordLog).toHaveBeenCalledWith(
+      { ids: ['lead_1'] },
+      'Hello World',
+      'Message body',
+      'actor_42',
+    );
+  });
 });

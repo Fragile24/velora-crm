@@ -1,8 +1,9 @@
-import { BadGatewayException } from '@nestjs/common';
+import { BadGatewayException, Logger } from '@nestjs/common';
 import type { BillingInterval } from '../../generated/prisma/client.js';
 import { getBillingWebUrls, getStripeConfig } from '../billing.config.js';
 
 const STRIPE_API = 'https://api.stripe.com/v1';
+const stripeLogger = new Logger('StripeProvider');
 
 interface StripeErrorPayload {
   error?: { message?: string };
@@ -30,8 +31,11 @@ async function stripeRequest<T>(
     | null;
 
   if (!response.ok || !payload) {
+    stripeLogger.warn(
+      `Stripe request ${path} failed (${response.status}): ${payload?.error?.message ?? 'unknown error'}`,
+    );
     throw new BadGatewayException(
-      payload?.error?.message ?? 'The card processor rejected this request.',
+      'The card payment provider could not complete this request. Please try again.',
     );
   }
 

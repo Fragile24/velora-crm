@@ -28,14 +28,22 @@ describe('TenantGuard', () => {
   let reflector: Reflector;
   let tenantContext: TenantContextService;
   let findFirstMock: ReturnType<typeof vi.fn>;
+  let tenantFindUniqueMock: ReturnType<typeof vi.fn>;
+  let transactionMock: ReturnType<typeof vi.fn>;
   let guard: TenantGuard;
 
   beforeEach(() => {
     reflector = new Reflector();
     tenantContext = new TenantContextService();
     findFirstMock = vi.fn();
+    tenantFindUniqueMock = vi.fn();
+    transactionMock = vi.fn();
     const prisma = {
-      tenant: { findFirst: findFirstMock },
+      tenant: {
+        findFirst: findFirstMock,
+        findUnique: tenantFindUniqueMock,
+      },
+      $transaction: transactionMock,
     } as unknown as PrismaService;
     guard = new TenantGuard(reflector, prisma, tenantContext);
   });
@@ -118,20 +126,81 @@ describe('TenantGuard', () => {
       name: 'Velora Inc',
       status: 'ACTIVE',
       plan: 'PRO',
-      billingSubscription: {
-        plan: 'PRO',
-        currentPeriodEnd: new Date(Date.now() - 60_000),
-        stripeSubscriptionId: null,
-      },
     });
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      billingSubscription: {
+        findUnique: vi.fn().mockResolvedValue({
+          plan: 'PRO',
+          status: 'ACTIVE',
+          provider: 'MOMO',
+          currentPeriodEnd: new Date(Date.now() - 60_000),
+          stripeSubscriptionId: null,
+        }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      tenant: { update: vi.fn().mockResolvedValue({ id: 't_expired', plan: 'FREE' }) },
+      organizationAuditLog: { create: vi.fn().mockResolvedValue({}) },
+    };
+    transactionMock.mockImplementation(
+      (callback: (client: typeof tx) => unknown) => callback(tx),
+    );
+    tenantFindUniqueMock.mockResolvedValue({ plan: 'FREE' });
+
     const { context, request } = createHttpContext({
       'x-tenant-slug': 'velora',
     });
 
     await tenantContext.runWithScope(async () => {
       await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(tx.billingSubscription.updateMany).toHaveBeenCalledOnce();
+      expect(tx.tenant.update).toHaveBeenCalledWith({
+        where: { id: 't_expired' },
+        data: { plan: 'FREE' },
+      });
       expect(request.tenant?.plan).toBe('FREE');
       expect(tenantContext.getOrThrow().plan).toBe('FREE');
+    });
+  });
+
+  it('aborts expiry downgrade when a concurrent renewal wins the atomic claim', async () => {
+    vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
+    findFirstMock.mockResolvedValue({
+      id: 't_renewed',
+      slug: 'velora',
+      name: 'Velora Inc',
+      status: 'ACTIVE',
+      plan: 'PRO',
+    });
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      billingSubscription: {
+        findUnique: vi.fn().mockResolvedValue({
+          plan: 'PRO',
+          status: 'ACTIVE',
+          provider: 'MOMO',
+          currentPeriodEnd: new Date(Date.now() - 60_000),
+          stripeSubscriptionId: null,
+        }),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      tenant: { update: vi.fn() },
+      organizationAuditLog: { create: vi.fn() },
+    };
+    transactionMock.mockImplementation(
+      (callback: (client: typeof tx) => unknown) => callback(tx),
+    );
+    tenantFindUniqueMock.mockResolvedValue({ plan: 'PRO' });
+
+    const { context, request } = createHttpContext({
+      'x-tenant-slug': 'velora',
+    });
+
+    await tenantContext.runWithScope(async () => {
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(tx.tenant.update).not.toHaveBeenCalled();
+      expect(tx.organizationAuditLog.create).not.toHaveBeenCalled();
+      expect(request.tenant?.plan).toBe('PRO');
     });
   });
 });

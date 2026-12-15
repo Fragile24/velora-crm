@@ -20,7 +20,7 @@ export const LEGAL_CONFIG: LegalEntityConfig = {
   brandName: "Velora CRM",
   entityName: readPublicEnv(
     "NEXT_PUBLIC_LEGAL_ENTITY_NAME",
-    "[Company / Business Name — update before launch]",
+    "[Company / Business Name]",
   ),
   taxCode: readPublicEnv(
     "NEXT_PUBLIC_LEGAL_TAX_CODE",

@@ -80,7 +80,7 @@ export class AccountsRepository {
       });
     } catch (error) {
       rethrowPrismaError(error, {
-        conflict: 'A account with that domain already exists in this workspace',
+        conflict: 'An account with that domain already exists in this workspace',
       });
     }
   }
@@ -116,7 +116,7 @@ export class AccountsRepository {
       });
     } catch (error) {
       rethrowPrismaError(error, {
-        conflict: 'A account with that domain already exists in this workspace',
+        conflict: 'An account with that domain already exists in this workspace',
         notFound: 'Account not found',
       });
     }
@@ -130,6 +130,12 @@ export class AccountsRepository {
       if (result.count === 0) {
         throw new NotFoundException('Account not found');
       }
+      await tx.note.deleteMany({
+        where: { tenantId, entityType: 'ACCOUNT', entityId: id },
+      });
+      await tx.document.deleteMany({
+        where: { tenantId, entityType: 'ACCOUNT', entityId: id },
+      });
       await this.history.recordDeletes(tx, tenantId, 'ACCOUNT', [id]);
       return { id, deleted: true };
     });
@@ -149,28 +155,33 @@ export class AccountsRepository {
         where,
         include: RELATIONS_INCLUDE,
       });
-      const result = await tx.account.updateMany({ where, data });
-
-      if (before.length > 0) {
-        const after = await tx.account.findMany({
-          where: { tenantId, id: { in: before.map((account) => account.id) } },
-          include: RELATIONS_INCLUDE,
-        });
-        const afterById = new Map(after.map((account) => [account.id, account]));
-        await this.history.recordUpdates(
-          tx,
-          tenantId,
-          'ACCOUNT',
-          before.flatMap((account) => {
-            const updated = afterById.get(account.id);
-            return updated
-              ? [{ entityId: account.id, before: account, after: updated }]
-              : [];
-          }),
-          ACCOUNT_HISTORY_FIELDS,
-          { isBulk: true },
-        );
+      if (before.length === 0) {
+        return { updatedCount: 0 };
       }
+      const targetIds = before.map((account) => account.id);
+      const result = await tx.account.updateMany({
+        where: { tenantId, id: { in: targetIds } },
+        data,
+      });
+
+      const after = await tx.account.findMany({
+        where: { tenantId, id: { in: targetIds } },
+        include: RELATIONS_INCLUDE,
+      });
+      const afterById = new Map(after.map((account) => [account.id, account]));
+      await this.history.recordUpdates(
+        tx,
+        tenantId,
+        'ACCOUNT',
+        before.flatMap((account) => {
+          const updated = afterById.get(account.id);
+          return updated
+            ? [{ entityId: account.id, before: account, after: updated }]
+            : [];
+        }),
+        ACCOUNT_HISTORY_FIELDS,
+        { isBulk: true },
+      );
 
       return { updatedCount: result.count };
     });
@@ -183,14 +194,22 @@ export class AccountsRepository {
         where,
         select: { id: true },
       });
-      const result = await tx.account.deleteMany({ where });
-      await this.history.recordDeletes(
-        tx,
-        tenantId,
-        'ACCOUNT',
-        deleted.map((account) => account.id),
-        { isBulk: true },
-      );
+      if (deleted.length === 0) {
+        return { deletedCount: 0 };
+      }
+      const deletedIds = deleted.map((account) => account.id);
+      const result = await tx.account.deleteMany({
+        where: { tenantId, id: { in: deletedIds } },
+      });
+      await tx.note.deleteMany({
+        where: { tenantId, entityType: 'ACCOUNT', entityId: { in: deletedIds } },
+      });
+      await tx.document.deleteMany({
+        where: { tenantId, entityType: 'ACCOUNT', entityId: { in: deletedIds } },
+      });
+      await this.history.recordDeletes(tx, tenantId, 'ACCOUNT', deletedIds, {
+        isBulk: true,
+      });
       return { deletedCount: result.count };
     });
   }
@@ -207,6 +226,7 @@ export class AccountsRepository {
         where,
         include: RELATIONS_INCLUDE,
         orderBy,
+        take: 10_000,
       });
     });
   }
@@ -217,7 +237,7 @@ export class AccountsRepository {
     ownerId: string,
   ): Promise<void> {
     const member = await tx.tenantMember.findFirst({
-      where: { tenantId, userId: ownerId },
+      where: { tenantId, userId: ownerId, status: 'ACTIVE' },
       select: { id: true },
     });
     if (!member) {

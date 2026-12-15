@@ -13,7 +13,12 @@ import type {
   TenantPlan,
 } from '../generated/prisma/client.js';
 import { STRIPE_PAST_DUE_GRACE_MS } from './billing.config.js';
-import { addInterval, getPlanLabel, type PaidPlan } from './billing.constants.js';
+import {
+  PLAN_ORDER,
+  addInterval,
+  getPlanLabel,
+  type PaidPlan,
+} from './billing.constants.js';
 
 export interface CreatePaymentInput {
   reference: string;
@@ -186,11 +191,57 @@ export class BillingRepository {
     paymentId: string,
     status: BillingPaymentStatus,
     metadata?: Prisma.InputJsonValue,
-  ) {
-    return this.updatePaymentDetails(tenantId, paymentId, {
-      status,
-      ...(metadata === undefined ? {} : { metadata }),
-    });
+    expectedStatuses?: BillingPaymentStatus[],
+  ): Promise<BillingPayment> {
+    return this.tenantDb.withExplicitTenant(
+      tenantId,
+      async (tx, activeTenantId) => {
+        const existing = await tx.billingPayment.findFirst({
+          where: { id: paymentId, tenantId: activeTenantId },
+        });
+        if (!existing) {
+          throw new NotFoundException('Payment not found');
+        }
+
+        const mergedMetadata =
+          metadata !== undefined &&
+          metadata !== null &&
+          typeof metadata === 'object' &&
+          !Array.isArray(metadata) &&
+          existing.metadata &&
+          typeof existing.metadata === 'object' &&
+          !Array.isArray(existing.metadata)
+            ? ({
+                ...(existing.metadata as Record<string, unknown>),
+                ...(metadata as Record<string, unknown>),
+              } as Prisma.InputJsonValue)
+            : metadata;
+
+        const result = await tx.billingPayment.updateMany({
+          where: {
+            id: paymentId,
+            tenantId: activeTenantId,
+            ...(expectedStatuses && expectedStatuses.length > 0
+              ? { status: { in: expectedStatuses } }
+              : {}),
+          },
+          data: {
+            status,
+            ...(mergedMetadata === undefined
+              ? {}
+              : { metadata: mergedMetadata }),
+          },
+        });
+        if (result.count === 0) {
+          throw new ConflictException(
+            'Payment status has already changed and could not be updated.',
+          );
+        }
+        return tx.billingPayment.findFirstOrThrow({
+          where: { id: paymentId, tenantId: activeTenantId },
+        });
+      },
+    );
   }
 
   async activatePayment(
@@ -213,6 +264,19 @@ export class BillingRepository {
         }
 
         const now = new Date();
+        if (
+          existing &&
+          existing.plan !== 'FREE' &&
+          existing.status !== 'CANCELED' &&
+          existing.currentPeriodEnd &&
+          existing.currentPeriodEnd.getTime() > now.getTime() &&
+          PLAN_ORDER.indexOf(input.plan) < PLAN_ORDER.indexOf(existing.plan)
+        ) {
+          throw new ConflictException(
+            'Cannot activate a lower tier while a higher paid plan is still active.',
+          );
+        }
+
         // Only stack onto the existing billing period when renewing the SAME plan,
         // so paying for 1 month of Scale cannot inherit 12 months of Growth time.
         const existingEnd =
@@ -265,6 +329,13 @@ export class BillingRepository {
           );
         }
 
+        const nextStripeSubId =
+          input.provider === 'STRIPE'
+            ? (input.stripe?.subscriptionId ??
+              existing?.stripeSubscriptionId ??
+              null)
+            : null;
+
         const subscription = await tx.billingSubscription.upsert({
           where: { tenantId },
           create: {
@@ -277,7 +348,7 @@ export class BillingRepository {
             currentPeriodEnd: periodEnd,
             cancelAtPeriodEnd: input.stripe?.cancelAtPeriodEnd ?? false,
             stripeCustomerId: input.stripe?.customerId ?? null,
-            stripeSubscriptionId: input.stripe?.subscriptionId ?? null,
+            stripeSubscriptionId: nextStripeSubId,
           },
           update: {
             plan: input.plan,
@@ -287,11 +358,9 @@ export class BillingRepository {
             currentPeriodStart: periodStart,
             currentPeriodEnd: periodEnd,
             cancelAtPeriodEnd: input.stripe?.cancelAtPeriodEnd ?? false,
+            stripeSubscriptionId: nextStripeSubId,
             ...(input.stripe?.customerId
               ? { stripeCustomerId: input.stripe.customerId }
-              : {}),
-            ...(input.stripe?.subscriptionId
-              ? { stripeSubscriptionId: input.stripe.subscriptionId }
               : {}),
           },
         });
@@ -340,7 +409,30 @@ export class BillingRepository {
         const existing = await tx.billingSubscription.findUnique({
           where: { tenantId },
         });
+
+        if (
+          existing &&
+          input.downgrade &&
+          existing.status === 'ACTIVE' &&
+          (existing.provider !== 'STRIPE' ||
+            (existing.stripeSubscriptionId &&
+              input.stripeSubscriptionId &&
+              existing.stripeSubscriptionId !== input.stripeSubscriptionId))
+        ) {
+          return existing;
+        }
+
         const nextPlan: TenantPlan = input.downgrade ? 'FREE' : input.plan;
+        const nextPeriodStart =
+          input.currentPeriodStart ?? existing?.currentPeriodStart ?? null;
+        const nextPeriodEnd =
+          input.currentPeriodEnd ?? existing?.currentPeriodEnd ?? null;
+        const nextStripeSubId = input.downgrade
+          ? null
+          : (input.stripeSubscriptionId ??
+            existing?.stripeSubscriptionId ??
+            null);
+
         const subscription = await tx.billingSubscription.upsert({
           where: { tenantId },
           create: {
@@ -349,25 +441,23 @@ export class BillingRepository {
             status: input.status,
             provider: 'STRIPE',
             interval: input.interval,
-            currentPeriodStart: input.currentPeriodStart,
-            currentPeriodEnd: input.currentPeriodEnd,
+            currentPeriodStart: nextPeriodStart,
+            currentPeriodEnd: nextPeriodEnd,
             cancelAtPeriodEnd: input.cancelAtPeriodEnd,
             stripeCustomerId: input.stripeCustomerId,
-            stripeSubscriptionId: input.stripeSubscriptionId,
+            stripeSubscriptionId: nextStripeSubId,
           },
           update: {
             plan: nextPlan,
             status: input.status,
             provider: 'STRIPE',
             interval: input.interval,
-            currentPeriodStart: input.currentPeriodStart,
-            currentPeriodEnd: input.currentPeriodEnd,
+            currentPeriodStart: nextPeriodStart,
+            currentPeriodEnd: nextPeriodEnd,
             cancelAtPeriodEnd: input.cancelAtPeriodEnd,
+            stripeSubscriptionId: nextStripeSubId,
             ...(input.stripeCustomerId
               ? { stripeCustomerId: input.stripeCustomerId }
-              : {}),
-            ...(input.stripeSubscriptionId
-              ? { stripeSubscriptionId: input.stripeSubscriptionId }
               : {}),
           },
         });
@@ -432,12 +522,17 @@ export class BillingRepository {
   ): Promise<BillingSubscription | null> {
     if (!subscription || subscription.plan === 'FREE') return subscription;
 
-    const nowMs = Date.now();
+    const now = new Date();
+    const nowMs = now.getTime();
+    const pastDueCutoff = new Date(nowMs - STRIPE_PAST_DUE_GRACE_MS);
     const end = subscription.currentPeriodEnd;
     const isCanceled = subscription.status === 'CANCELED';
+    const isNonStripe =
+      subscription.provider !== 'STRIPE' || !subscription.stripeSubscriptionId;
     const isNonStripeExpired =
-      !subscription.stripeSubscriptionId && Boolean(end && end.getTime() <= nowMs);
+      isNonStripe && Boolean(end && end.getTime() <= nowMs);
     const isStripePastDueExpired =
+      subscription.provider === 'STRIPE' &&
       Boolean(subscription.stripeSubscriptionId) &&
       subscription.status === 'PAST_DUE' &&
       Boolean(end && end.getTime() + STRIPE_PAST_DUE_GRACE_MS <= nowMs);
@@ -447,10 +542,43 @@ export class BillingRepository {
     }
 
     return this.tenantDb.withExplicitTenant(tenantId, async (tx, activeId) => {
-      const updated = await tx.billingSubscription.update({
-        where: { tenantId: activeId },
-        data: { plan: 'FREE', status: 'CANCELED', cancelAtPeriodEnd: false },
+      const claim = await tx.billingSubscription.updateMany({
+        where: {
+          tenantId: activeId,
+          plan: { not: 'FREE' },
+          OR: [
+            { status: 'CANCELED' },
+            {
+              provider: { not: 'STRIPE' },
+              currentPeriodEnd: { lte: now },
+            },
+            {
+              stripeSubscriptionId: null,
+              currentPeriodEnd: { lte: now },
+            },
+            {
+              provider: 'STRIPE',
+              stripeSubscriptionId: { not: null },
+              status: 'PAST_DUE',
+              currentPeriodEnd: { lte: pastDueCutoff },
+            },
+          ],
+        },
+        data: {
+          plan: 'FREE',
+          status: 'CANCELED',
+          cancelAtPeriodEnd: false,
+          stripeSubscriptionId: null,
+        },
       });
+
+      const current = await tx.billingSubscription.findUnique({
+        where: { tenantId: activeId },
+      });
+      if (claim.count === 0) {
+        return current;
+      }
+
       await tx.tenant.update({
         where: { id: activeId },
         data: { plan: 'FREE' },
@@ -472,7 +600,7 @@ export class BillingRepository {
           },
         },
       });
-      return updated;
+      return current;
     });
   }
 
@@ -499,6 +627,18 @@ export class BillingRepository {
         });
       },
     );
+  }
+
+  async runWithEventLock<T>(
+    provider: BillingProvider,
+    eventId: string,
+    op: () => Promise<T>,
+  ): Promise<T> {
+    const lockKey = `billing_event:${provider}:${eventId}`;
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      return op();
+    });
   }
 
   async beginEvent(input: EventInput): Promise<{

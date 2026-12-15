@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { SortOrder } from '../common/pagination/pagination.util.js';
 import { rethrowPrismaError } from '../database/prisma-errors.js';
 import {
@@ -8,7 +8,11 @@ import {
 import type { Prisma } from '../generated/prisma/client.js';
 import { RecordHistoryService } from '../history/record-history.service.js';
 import { ACTIVITY_HISTORY_FIELDS } from './activities.history.js';
-import type { ActivityModuleType, ActivitySortField } from './activities.constants.js';
+import {
+  ACTIVITY_MODULE_CONFIG,
+  type ActivityModuleType,
+  type ActivitySortField,
+} from './activities.constants.js';
 import type {
   CreateActivityDto,
   UpdateActivityDto,
@@ -96,6 +100,7 @@ export class ActivitiesRepository {
     id: string,
     data: UpdateActivityDto,
   ) {
+    const label = ACTIVITY_MODULE_CONFIG[moduleType].singular;
     try {
       return await this.tenantDb.withTenant(async (tx, tenantId) => {
         const existing = await tx.activity.findFirst({
@@ -103,16 +108,23 @@ export class ActivitiesRepository {
           include: RELATIONS_INCLUDE,
         });
         if (!existing) {
-          throw new NotFoundException(
-            `${moduleType.toLowerCase()} not found`,
-          );
+          throw new NotFoundException(`${label} not found`);
         }
 
         await this.validateRelations(tx, tenantId, data);
 
+        const mapped = this.mapWriteData(data);
+        const effectiveStart =
+          mapped.startAt !== undefined ? mapped.startAt : existing.startAt;
+        const effectiveEnd =
+          mapped.endAt !== undefined ? mapped.endAt : existing.endAt;
+        if (effectiveStart && effectiveEnd && effectiveEnd <= effectiveStart) {
+          throw new BadRequestException('End must be after Start');
+        }
+
         const updated = await tx.activity.update({
           where: { id },
-          data: this.mapWriteData(data),
+          data: mapped,
           include: RELATIONS_INCLUDE,
         });
         await this.history.recordUpdates(
@@ -125,18 +137,25 @@ export class ActivitiesRepository {
         return updated;
       });
     } catch (error) {
-      rethrowPrismaError(error, { notFound: 'Record not found' });
+      rethrowPrismaError(error, { notFound: `${label} not found` });
     }
   }
 
   remove(moduleType: ActivityModuleType, id: string) {
+    const label = ACTIVITY_MODULE_CONFIG[moduleType].singular;
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       const result = await tx.activity.deleteMany({
         where: { id, tenantId, type: moduleType },
       });
       if (result.count === 0) {
-        throw new NotFoundException('Record not found');
+        throw new NotFoundException(`${label} not found`);
       }
+      await tx.note.deleteMany({
+        where: { tenantId, entityType: 'ACTIVITY', entityId: id },
+      });
+      await tx.document.deleteMany({
+        where: { tenantId, entityType: 'ACTIVITY', entityId: id },
+      });
       await this.history.recordDeletes(tx, tenantId, 'ACTIVITY', [id]);
       return { id, deleted: true };
     });
@@ -157,34 +176,39 @@ export class ActivitiesRepository {
         where,
         include: RELATIONS_INCLUDE,
       });
-      const result = await tx.activity.updateMany({ where, data });
-
-      if (before.length > 0) {
-        const after = await tx.activity.findMany({
-          where: {
-            tenantId,
-            type: moduleType,
-            id: { in: before.map((activity) => activity.id) },
-          },
-          include: RELATIONS_INCLUDE,
-        });
-        const afterById = new Map(
-          after.map((activity) => [activity.id, activity]),
-        );
-        await this.history.recordUpdates(
-          tx,
-          tenantId,
-          'ACTIVITY',
-          before.flatMap((activity) => {
-            const updated = afterById.get(activity.id);
-            return updated
-              ? [{ entityId: activity.id, before: activity, after: updated }]
-              : [];
-          }),
-          ACTIVITY_HISTORY_FIELDS,
-          { isBulk: true },
-        );
+      if (before.length === 0) {
+        return { updatedCount: 0 };
       }
+      const targetIds = before.map((activity) => activity.id);
+      const result = await tx.activity.updateMany({
+        where: { tenantId, type: moduleType, id: { in: targetIds } },
+        data,
+      });
+
+      const after = await tx.activity.findMany({
+        where: {
+          tenantId,
+          type: moduleType,
+          id: { in: targetIds },
+        },
+        include: RELATIONS_INCLUDE,
+      });
+      const afterById = new Map(
+        after.map((activity) => [activity.id, activity]),
+      );
+      await this.history.recordUpdates(
+        tx,
+        tenantId,
+        'ACTIVITY',
+        before.flatMap((activity) => {
+          const updated = afterById.get(activity.id);
+          return updated
+            ? [{ entityId: activity.id, before: activity, after: updated }]
+            : [];
+        }),
+        ACTIVITY_HISTORY_FIELDS,
+        { isBulk: true },
+      );
 
       return { updatedCount: result.count };
     });
@@ -197,14 +221,30 @@ export class ActivitiesRepository {
         where,
         select: { id: true },
       });
-      const result = await tx.activity.deleteMany({ where });
-      await this.history.recordDeletes(
-        tx,
-        tenantId,
-        'ACTIVITY',
-        deleted.map((activity) => activity.id),
-        { isBulk: true },
-      );
+      if (deleted.length === 0) {
+        return { deletedCount: 0 };
+      }
+      const deletedIds = deleted.map((activity) => activity.id);
+      const result = await tx.activity.deleteMany({
+        where: { tenantId, type: moduleType, id: { in: deletedIds } },
+      });
+      await tx.note.deleteMany({
+        where: {
+          tenantId,
+          entityType: 'ACTIVITY',
+          entityId: { in: deletedIds },
+        },
+      });
+      await tx.document.deleteMany({
+        where: {
+          tenantId,
+          entityType: 'ACTIVITY',
+          entityId: { in: deletedIds },
+        },
+      });
+      await this.history.recordDeletes(tx, tenantId, 'ACTIVITY', deletedIds, {
+        isBulk: true,
+      });
       return { deletedCount: result.count };
     });
   }
@@ -222,6 +262,7 @@ export class ActivitiesRepository {
         where,
         include: RELATIONS_INCLUDE,
         orderBy,
+        take: 10_000,
       });
     });
   }
@@ -269,7 +310,7 @@ export class ActivitiesRepository {
     ownerId: string,
   ): Promise<void> {
     const member = await tx.tenantMember.findFirst({
-      where: { tenantId, userId: ownerId },
+      where: { tenantId, userId: ownerId, status: 'ACTIVE' },
       select: { id: true },
     });
     if (!member) {

@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   GoneException,
 } from '@nestjs/common';
+import type { SessionService } from '../auth/session.service.js';
 import type { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import { OrganizationInvitationsService } from './organization-invitations.service.js';
@@ -44,6 +45,7 @@ describe('OrganizationInvitationsService', () => {
     findRoleById: ReturnType<typeof vi.fn>;
     createInvitation: ReturnType<typeof vi.fn>;
     findInvitationById: ReturnType<typeof vi.fn>;
+    findPublicInvitationByToken: ReturnType<typeof vi.fn>;
     updateInvitation: ReturnType<typeof vi.fn>;
     acceptInvitationByToken: ReturnType<typeof vi.fn>;
   };
@@ -72,6 +74,7 @@ describe('OrganizationInvitationsService', () => {
         acceptedBy: null,
       })),
       findInvitationById: vi.fn(),
+      findPublicInvitationByToken: vi.fn(),
       updateInvitation: vi.fn(),
       acceptInvitationByToken: vi.fn(),
     };
@@ -215,5 +218,87 @@ describe('OrganizationInvitationsService', () => {
 
     await gatedService.resendInvitation('inv_pending', OWNER_ACTOR);
     expect(assertMemberCapacity).not.toHaveBeenCalled();
+  });
+
+  it('reports requiresSignIn and hides existingUserName unless signed in as the invited user', async () => {
+    const resolveToken = vi.fn().mockResolvedValue({
+      user: { id: 'u_other', email: 'other@velora.io' },
+    });
+    const sessionService = { resolveToken } as unknown as SessionService;
+    const publicService = new OrganizationInvitationsService(
+      repo as unknown as OrganizationRepository,
+      undefined,
+      sessionService,
+    );
+
+    repo.findPublicInvitationByToken.mockResolvedValue({
+      invitation: {
+        id: 'inv_existing',
+        email: 'existing@velora.io',
+        role: 'MEMBER',
+        status: 'PENDING',
+        message: null,
+        expiresAt: new Date(Date.now() + 86_400_000),
+        tenant: {
+          id: 't_1',
+          name: 'Velora HQ',
+          slug: 'velora',
+          defaultLocale: 'en',
+        },
+        organizationRole: null,
+        invitedBy: null,
+      },
+      existingUser: {
+        id: 'u_existing',
+        name: 'Existing User',
+        passwordHash: 'scrypt$salt$hash',
+      },
+    });
+
+    const mismatched = await publicService.getPublicInvitation('tok_1', {
+      'x-session-token': 'sess_other',
+    });
+    expect(mismatched.requiresSignIn).toBe(true);
+    expect(mismatched.signedInMatchesEmail).toBe(false);
+    expect(mismatched.existingUserName).toBeNull();
+
+    resolveToken.mockResolvedValueOnce({
+      user: { id: 'u_existing', email: 'existing@velora.io' },
+    });
+    const matched = await publicService.getPublicInvitation('tok_1', {
+      'x-session-token': 'sess_match',
+    });
+    expect(matched.requiresSignIn).toBe(true);
+    expect(matched.signedInMatchesEmail).toBe(true);
+    expect(matched.existingUserName).toBe('Existing User');
+  });
+
+  it('forwards authenticatedUserId and propagates rejection when accepting for wrong account or existing member', async () => {
+    const sessionService = {
+      resolveToken: vi.fn().mockResolvedValue({
+        user: { id: 'u_other', email: 'other@velora.io' },
+      }),
+    } as unknown as SessionService;
+    const publicService = new OrganizationInvitationsService(
+      repo as unknown as OrganizationRepository,
+      undefined,
+      sessionService,
+    );
+
+    repo.acceptInvitationByToken.mockRejectedValueOnce(
+      new ForbiddenException('Sign in with the invited email to accept.'),
+    );
+
+    await expect(
+      publicService.acceptInvitation(
+        'tok_1',
+        {},
+        { 'x-session-token': 'sess_other' },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    expect(repo.acceptInvitationByToken).toHaveBeenCalledWith(
+      'tok_1',
+      expect.objectContaining({ authenticatedUserId: 'u_other' }),
+    );
   });
 });

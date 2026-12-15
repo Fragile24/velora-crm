@@ -45,6 +45,8 @@ export const CURRENCY_OPTIONS: { value: string; label: string }[] = [
   { value: "INR", label: "INR — Indian Rupee" },
   { value: "BRL", label: "BRL — Brazilian Real" },
   { value: "SEK", label: "SEK — Swedish Krona" },
+  { value: "SGD", label: "SGD — Singapore Dollar" },
+  { value: "VND", label: "VND — Vietnamese Dong" },
 ];
 
 const CURRENCY_LABELS_VI: Record<string, string> = {
@@ -58,6 +60,8 @@ const CURRENCY_LABELS_VI: Record<string, string> = {
   INR: "INR — Rupee Ấn Độ",
   BRL: "BRL — Real Brazil",
   SEK: "SEK — Krona Thụy Điển",
+  SGD: "SGD — Đô la Singapore",
+  VND: "VND — Đồng Việt Nam",
 };
 
 export function getCurrencyOptions(

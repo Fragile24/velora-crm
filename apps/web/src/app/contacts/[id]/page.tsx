@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { CrmShell } from "@/components/crm/crm-shell";
+import { LocalizedFallback } from "@/components/crm/localized-fallback";
 import { ContactDetailView } from "@/features/contacts/components/contact-detail-view";
 
 async function ContactDetailContent({
@@ -20,9 +21,11 @@ export default function ContactDetailPage({
     <CrmShell>
       <Suspense
         fallback={
-          <div className="mx-auto w-full max-w-5xl px-4 py-8 text-sm text-slate-500 sm:px-6">
-            Loading contact details…
-          </div>
+          <LocalizedFallback
+            en="Loading contact details…"
+            vi="Đang tải chi tiết liên hệ…"
+            className="mx-auto w-full max-w-5xl px-4 py-8 text-sm text-slate-500 sm:px-6"
+          />
         }
       >
         <ContactDetailContent params={params} />

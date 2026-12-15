@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { CrmShell } from "@/components/crm/crm-shell";
+import { LocalizedFallback } from "@/components/crm/localized-fallback";
 import { ActivityDetailView } from "@/features/activities/components/activity-detail-view";
 
 async function Content({ params }: { params: Promise<{ id: string }> }) {
@@ -12,9 +13,11 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
     <CrmShell>
       <Suspense
         fallback={
-          <div className="mx-auto w-full max-w-5xl px-4 py-8 text-sm text-slate-500 sm:px-6">
-            Loading details…
-          </div>
+          <LocalizedFallback
+            en="Loading details…"
+            vi="Đang tải chi tiết…"
+            className="mx-auto w-full max-w-5xl px-4 py-8 text-sm text-slate-500 sm:px-6"
+          />
         }
       >
         <Content params={params} />

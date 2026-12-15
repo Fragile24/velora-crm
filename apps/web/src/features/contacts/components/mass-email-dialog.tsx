@@ -104,7 +104,9 @@ export function MassEmailDialog({
 
   const handleSend = async () => {
     setError(null);
-    if (!subject.trim() || !body.trim()) {
+    const cleanSubject = subject.replace(/[\r\n]+/g, " ").trim();
+    const cleanBody = body.trim();
+    if (!cleanSubject || !cleanBody) {
       setError(
         tr(
           "Subject and message body are required.",
@@ -113,10 +115,28 @@ export function MassEmailDialog({
       );
       return;
     }
+    if (cleanSubject.length > 300) {
+      setError(
+        tr(
+          "Subject must be 300 characters or less.",
+          "Tiêu đề email tối đa 300 ký tự.",
+        ),
+      );
+      return;
+    }
+    if (cleanBody.length > 20_000) {
+      setError(
+        tr(
+          "Message body must be 20,000 characters or less.",
+          "Nội dung email tối đa 20.000 ký tự.",
+        ),
+      );
+      return;
+    }
 
     try {
       const result = await sendMassEmail(
-        { ...target, subject: subject.trim(), body: body.trim() },
+        { ...target, subject: cleanSubject, body: cleanBody },
         tenantSlug,
       );
       const skippedTotal =

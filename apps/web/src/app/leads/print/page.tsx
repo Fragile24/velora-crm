@@ -1,13 +1,15 @@
 import { Suspense } from "react";
+import { LocalizedFallback } from "@/components/crm/localized-fallback";
 import { LeadsPrintView } from "@/features/leads/components/leads-print-view";
 
 export default function LeadsPrintPage() {
   return (
     <Suspense
       fallback={
-        <div className="p-8 text-sm text-slate-500">
-          Preparing leads print view…
-        </div>
+        <LocalizedFallback
+          en="Preparing leads print view…"
+          vi="Đang chuẩn bị bản in khách hàng tiềm năng…"
+        />
       }
     >
       <LeadsPrintView />

@@ -213,6 +213,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       );
     }
 
+    if (response.headersSent) {
+      return;
+    }
+
     if (typeof response.status === 'function') {
       response.status(status).json(body);
     }

@@ -22,7 +22,6 @@ export type MassDeleteContactsDto = BulkContactTargetDto;
 export interface MassEmailContactsDto extends BulkContactTargetDto {
   subject: string;
   body: string;
-  sentById?: string;
 }
 
 export interface ExportContactsDto extends BulkContactTargetDto {

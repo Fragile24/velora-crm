@@ -41,6 +41,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   createContext,
+  Fragment,
   Suspense,
   useContext,
   useEffect,
@@ -627,7 +628,7 @@ function CrmShellInner({ children }: { children: ReactNode }) {
               </button>
             </div>
           ) : null}
-          {children}
+          <Fragment key={tenantSlug}>{children}</Fragment>
         </main>
       </div>
 

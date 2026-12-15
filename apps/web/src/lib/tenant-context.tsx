@@ -124,7 +124,11 @@ const STORAGE_KEY = "velora:active-tenant-slug";
 
 function readStoredSlug(): string {
   if (typeof window === "undefined") return DEFAULT_TENANT_SLUG;
-  return window.localStorage.getItem(STORAGE_KEY) || DEFAULT_TENANT_SLUG;
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) || DEFAULT_TENANT_SLUG;
+  } catch {
+    return DEFAULT_TENANT_SLUG;
+  }
 }
 
 export function TenantProvider({ children }: { children: ReactNode }) {
@@ -151,9 +155,19 @@ export function TenantProvider({ children }: { children: ReactNode }) {
 
   const setTenantSlug = useCallback((slug: string) => {
     setWorkspaceError(null);
+    if (loadedWorkspaceSlugRef.current && loadedWorkspaceSlugRef.current !== slug) {
+      loadedWorkspaceSlugRef.current = null;
+      setCurrentActor(null);
+      setMembers([]);
+      setEntitlements(null);
+    }
     setTenantSlugState(slug);
     if (typeof window !== "undefined") {
-      window.localStorage.setItem(STORAGE_KEY, slug);
+      try {
+        window.localStorage.setItem(STORAGE_KEY, slug);
+      } catch {
+        // Ignore storage errors in restricted contexts
+      }
     }
   }, []);
 

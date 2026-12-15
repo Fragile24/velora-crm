@@ -156,6 +156,9 @@ describe('PlatformAdminService & PlatformAdminUsersService', () => {
         upsert: vi.fn().mockResolvedValue({ id: 'tm_1' }),
         delete: vi.fn().mockResolvedValue({}),
       },
+      organizationInvitation: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
       organizationAuditLog: {
         create: vi.fn(async (args: unknown) => {
           auditCreates.push(args);

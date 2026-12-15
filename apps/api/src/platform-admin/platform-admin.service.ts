@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type { AuthUserDto } from '../auth/dto/auth.dto.js';
 import {
+  PLAN_ORDER,
   addInterval,
   isBillingInterval,
   isPaidPlan,
@@ -109,54 +110,60 @@ export class PlatformAdminService {
       }),
     ]);
 
-    const enriched = await Promise.all(
-      filteredTenants.map(async (tenant) => {
-        const stats = await this.tenantDb.withExplicitTenant(
-          tenant.id,
-          async (tx, tenantId) => {
-            const [memberCount, activeMemberCount, pendingPaymentCount, sub] =
-              await Promise.all([
-                tx.tenantMember.count({ where: { tenantId } }),
-                tx.tenantMember.count({
-                  where: { tenantId, status: 'ACTIVE' },
-                }),
-                tx.billingPayment.count({
-                  where: {
-                    tenantId,
-                    provider: 'BANK',
-                    status: { in: ['PENDING', 'AWAITING_REVIEW'] },
-                  },
-                }),
-                tx.billingSubscription.findUnique({
-                  where: { tenantId },
-                  select: { status: true, currentPeriodEnd: true },
-                }),
-              ]);
-            return {
-              memberCount,
-              activeMemberCount,
-              pendingPaymentCount,
-              subscriptionStatus: sub?.status ?? null,
-              subscriptionPeriodEnd: sub?.currentPeriodEnd ?? null,
-            };
-          },
-        );
+    const enriched: PlatformTenantListItemDto[] = [];
+    const batchSize = 5;
+    for (let i = 0; i < filteredTenants.length; i += batchSize) {
+      const batch = filteredTenants.slice(i, i + batchSize);
+      const batchResults = await Promise.all(
+        batch.map(async (tenant) => {
+          const stats = await this.tenantDb.withExplicitTenant(
+            tenant.id,
+            async (tx, tenantId) => {
+              const [memberCount, activeMemberCount, pendingPaymentCount, sub] =
+                await Promise.all([
+                  tx.tenantMember.count({ where: { tenantId } }),
+                  tx.tenantMember.count({
+                    where: { tenantId, status: 'ACTIVE' },
+                  }),
+                  tx.billingPayment.count({
+                    where: {
+                      tenantId,
+                      provider: 'BANK',
+                      status: { in: ['PENDING', 'AWAITING_REVIEW'] },
+                    },
+                  }),
+                  tx.billingSubscription.findUnique({
+                    where: { tenantId },
+                    select: { status: true, currentPeriodEnd: true },
+                  }),
+                ]);
+              return {
+                memberCount,
+                activeMemberCount,
+                pendingPaymentCount,
+                subscriptionStatus: sub?.status ?? null,
+                subscriptionPeriodEnd: sub?.currentPeriodEnd ?? null,
+              };
+            },
+          );
 
-        return {
-          id: tenant.id,
-          name: tenant.name,
-          slug: tenant.slug,
-          plan: tenant.plan,
-          status: tenant.status,
-          defaultLocale: tenant.defaultLocale,
-          timezone: tenant.timezone,
-          defaultCurrency: tenant.defaultCurrency,
-          createdAt: tenant.createdAt,
-          updatedAt: tenant.updatedAt,
-          ...stats,
-        };
-      }),
-    );
+          return {
+            id: tenant.id,
+            name: tenant.name,
+            slug: tenant.slug,
+            plan: tenant.plan,
+            status: tenant.status,
+            defaultLocale: tenant.defaultLocale,
+            timezone: tenant.timezone,
+            defaultCurrency: tenant.defaultCurrency,
+            createdAt: tenant.createdAt,
+            updatedAt: tenant.updatedAt,
+            ...stats,
+          };
+        }),
+      );
+      enriched.push(...batchResults);
+    }
 
     const pendingBankPayments = enriched.reduce(
       (sum, item) => sum + item.pendingPaymentCount,
@@ -393,9 +400,13 @@ export class PlatformAdminService {
 
   async updateTenant(
     tenantId: string,
-    input: UpdatePlatformTenantDto,
+    rawInput: UpdatePlatformTenantDto,
     admin: AuthUserDto,
   ): Promise<PlatformTenantDetailDto> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as UpdatePlatformTenantDto);
     const existing = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
     });
@@ -405,6 +416,9 @@ export class PlatformAdminService {
 
     const data: Prisma.TenantUpdateInput = {};
     if (input.name !== undefined) {
+      if (typeof input.name !== 'string') {
+        throw new BadRequestException('Workspace name must be a string');
+      }
       const name = input.name.trim();
       if (!name || name.length > 120) {
         throw new BadRequestException(
@@ -414,6 +428,9 @@ export class PlatformAdminService {
       data.name = name;
     }
     if (input.slug !== undefined) {
+      if (typeof input.slug !== 'string') {
+        throw new BadRequestException('Tenant slug must be a string');
+      }
       const slug = input.slug.trim().toLowerCase();
       if (!slug || !SLUG_PATTERN.test(slug)) {
         throw new BadRequestException(
@@ -429,6 +446,9 @@ export class PlatformAdminService {
       data.status = input.status;
     }
     if (input.defaultLocale !== undefined) {
+      if (typeof input.defaultLocale !== 'string') {
+        throw new BadRequestException('Default language must be a string');
+      }
       const locale = input.defaultLocale.trim().toLowerCase();
       if (!SUPPORTED_LOCALE_SET.has(locale)) {
         throw new BadRequestException(`Unsupported language locale "${locale}"`);
@@ -436,6 +456,9 @@ export class PlatformAdminService {
       data.defaultLocale = locale;
     }
     if (input.timezone !== undefined) {
+      if (typeof input.timezone !== 'string') {
+        throw new BadRequestException('Timezone must be a string');
+      }
       const tz = input.timezone.trim();
       if (!isValidTimezone(tz)) {
         throw new BadRequestException(`Invalid IANA timezone "${tz}"`);
@@ -443,11 +466,19 @@ export class PlatformAdminService {
       data.timezone = tz;
     }
     if (input.defaultCurrency !== undefined) {
+      if (typeof input.defaultCurrency !== 'string') {
+        throw new BadRequestException('Currency must be a string');
+      }
       const currency = input.defaultCurrency.trim().toUpperCase();
       if (!SUPPORTED_CURRENCY_SET.has(currency)) {
         throw new BadRequestException(`Unsupported currency "${currency}"`);
       }
       data.defaultCurrency = currency;
+    }
+
+    const changes = Object.keys(data);
+    if (changes.length === 0) {
+      return this.getTenantDetail(tenantId);
     }
 
     try {
@@ -463,8 +494,11 @@ export class PlatformAdminService {
             targetLabel: (data.name as string | undefined) ?? existing.name,
             metadata: {
               platformAdminEmail: admin.email,
-              reason: input.reason?.trim() || null,
-              changes: Object.keys(data),
+              reason:
+                typeof input.reason === 'string'
+                  ? input.reason.trim() || null
+                  : null,
+              changes,
               previousStatus: existing.status,
               nextStatus: (data.status as string | undefined) ?? existing.status,
             },
@@ -482,9 +516,13 @@ export class PlatformAdminService {
 
   async overrideTenantPlan(
     tenantId: string,
-    input: OverrideTenantPlanDto,
+    rawInput: OverrideTenantPlanDto,
     admin: AuthUserDto,
   ): Promise<PlatformTenantDetailDto> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as OverrideTenantPlanDto);
     const existing = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
     });
@@ -503,6 +541,16 @@ export class PlatformAdminService {
       input.status ?? (plan === 'FREE' ? 'CANCELED' : 'ACTIVE');
     if (!VALID_SUB_STATUSES.has(status)) {
       throw new BadRequestException('Invalid subscription status');
+    }
+    if (plan === 'FREE' && status !== 'CANCELED') {
+      throw new BadRequestException(
+        'FREE plan overrides must use CANCELED subscription status',
+      );
+    }
+    if (plan !== 'FREE' && status === 'CANCELED') {
+      throw new BadRequestException(
+        'Paid plan overrides cannot use CANCELED status',
+      );
     }
 
     const interval: BillingInterval | null =
@@ -543,14 +591,17 @@ export class PlatformAdminService {
           currentPeriodStart: plan === 'FREE' ? null : now,
           currentPeriodEnd,
           cancelAtPeriodEnd: Boolean(input.cancelAtPeriodEnd),
+          stripeSubscriptionId: null,
         },
         update: {
           plan,
           status,
+          provider: plan === 'FREE' ? null : 'BANK',
           interval,
           currentPeriodStart: plan === 'FREE' ? null : now,
           currentPeriodEnd,
           cancelAtPeriodEnd: Boolean(input.cancelAtPeriodEnd),
+          stripeSubscriptionId: null,
         },
       });
 
@@ -564,7 +615,10 @@ export class PlatformAdminService {
           targetLabel: `${plan} (${status})`,
           metadata: {
             platformAdminEmail: admin.email,
-            reason: input.reason?.trim() || null,
+            reason:
+              typeof input.reason === 'string'
+                ? input.reason.trim() || null
+                : null,
             previousPlan: existing.plan,
             nextPlan: plan,
             status,
@@ -581,9 +635,13 @@ export class PlatformAdminService {
   async resolveTenantPayment(
     tenantId: string,
     paymentId: string,
-    input: ResolveTenantPaymentDto,
+    rawInput: ResolveTenantPaymentDto,
     admin: AuthUserDto,
   ): Promise<PlatformTenantDetailDto> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as ResolveTenantPaymentDto);
     const nextStatus = input.status;
     if (
       !nextStatus ||
@@ -601,9 +659,9 @@ export class PlatformAdminService {
       if (!payment) {
         throw new NotFoundException('Billing payment not found');
       }
-      if (payment.status === 'PAID') {
+      if (payment.status !== 'PENDING' && payment.status !== 'AWAITING_REVIEW') {
         throw new ConflictException(
-          'This payment is already marked as PAID. Use Plan Override to adjust the workspace plan.',
+          'This payment has already been finalized. Use Plan Override to adjust the workspace plan.',
         );
       }
 
@@ -618,6 +676,19 @@ export class PlatformAdminService {
         const existingSub = await tx.billingSubscription.findUnique({
           where: { tenantId },
         });
+        if (
+          existingSub &&
+          existingSub.plan !== 'FREE' &&
+          existingSub.status !== 'CANCELED' &&
+          existingSub.currentPeriodEnd &&
+          existingSub.currentPeriodEnd.getTime() > now.getTime() &&
+          PLAN_ORDER.indexOf(payment.plan) < PLAN_ORDER.indexOf(existingSub.plan)
+        ) {
+          throw new ConflictException(
+            'Cannot apply a lower-tier payment while a higher paid plan is active.',
+          );
+        }
+
         const stackFrom =
           existingSub &&
           existingSub.plan === payment.plan &&
@@ -628,10 +699,22 @@ export class PlatformAdminService {
             : now;
         const periodEnd = addInterval(stackFrom, payment.interval);
 
-        await tx.billingPayment.update({
-          where: { id: payment.id },
+        const claim = await tx.billingPayment.updateMany({
+          where: {
+            id: payment.id,
+            tenantId,
+            status: { in: ['PENDING', 'AWAITING_REVIEW'] },
+          },
           data: { status: 'PAID', paidAt: now, periodEnd },
         });
+        if (claim.count === 0) {
+          throw new ConflictException('Payment status changed concurrently.');
+        }
+
+        const nextStripeSubId =
+          payment.provider === 'STRIPE'
+            ? (existingSub?.stripeSubscriptionId ?? null)
+            : null;
 
         await tx.billingSubscription.upsert({
           where: { tenantId },
@@ -644,6 +727,7 @@ export class PlatformAdminService {
             currentPeriodStart: stackFrom,
             currentPeriodEnd: periodEnd,
             cancelAtPeriodEnd: false,
+            stripeSubscriptionId: nextStripeSubId,
           },
           update: {
             plan: payment.plan,
@@ -653,6 +737,7 @@ export class PlatformAdminService {
             currentPeriodStart: stackFrom,
             currentPeriodEnd: periodEnd,
             cancelAtPeriodEnd: false,
+            stripeSubscriptionId: nextStripeSubId,
           },
         });
 
@@ -661,10 +746,17 @@ export class PlatformAdminService {
           data: { plan: payment.plan },
         });
       } else {
-        await tx.billingPayment.update({
-          where: { id: payment.id },
+        const claim = await tx.billingPayment.updateMany({
+          where: {
+            id: payment.id,
+            tenantId,
+            status: { in: ['PENDING', 'AWAITING_REVIEW'] },
+          },
           data: { status: nextStatus },
         });
+        if (claim.count === 0) {
+          throw new ConflictException('Payment status changed concurrently.');
+        }
       }
 
       await tx.organizationAuditLog.create({
@@ -677,7 +769,10 @@ export class PlatformAdminService {
           targetLabel: `${payment.reference} → ${nextStatus}`,
           metadata: {
             platformAdminEmail: admin.email,
-            reason: input.reason?.trim() || null,
+            reason:
+              typeof input.reason === 'string'
+                ? input.reason.trim() || null
+                : null,
             previousStatus: payment.status,
             nextStatus,
             plan: payment.plan,

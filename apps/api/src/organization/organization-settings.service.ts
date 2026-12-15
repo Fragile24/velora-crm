@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { normalizeOptionalHttpUrl } from '../common/validation/url.util.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import type { AuditLogListResponseDto } from './dto/audit-log.dto.js';
@@ -60,13 +61,20 @@ export class OrganizationSettingsService {
 
   async updateSettings(
     tenantId: string,
-    input: UpdateOrganizationSettingsDto,
+    rawInput: UpdateOrganizationSettingsDto,
     actor?: ActiveActor,
   ): Promise<OrganizationSettingsResponseDto> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as UpdateOrganizationSettingsDto);
     const data: Prisma.TenantUpdateInput = {};
     const changedFields: string[] = [];
 
     if (input.name !== undefined) {
+      if (typeof input.name !== 'string') {
+        throw new BadRequestException('Organization name must be a string');
+      }
       const name = input.name.trim();
       if (!name || name.length > 120) {
         throw new BadRequestException(
@@ -78,6 +86,9 @@ export class OrganizationSettingsService {
     }
 
     if (input.defaultLocale !== undefined) {
+      if (typeof input.defaultLocale !== 'string') {
+        throw new BadRequestException('Default language must be a string');
+      }
       const locale = input.defaultLocale.trim().toLowerCase();
       if (!SUPPORTED_LOCALE_SET.has(locale)) {
         throw new BadRequestException(`Unsupported language "${locale}"`);
@@ -87,6 +98,9 @@ export class OrganizationSettingsService {
     }
 
     if (input.timezone !== undefined) {
+      if (typeof input.timezone !== 'string') {
+        throw new BadRequestException('Timezone must be a string');
+      }
       const timezone = input.timezone.trim();
       if (!timezone || !isValidTimezone(timezone)) {
         throw new BadRequestException(`Invalid IANA timezone "${timezone}"`);
@@ -96,6 +110,9 @@ export class OrganizationSettingsService {
     }
 
     if (input.defaultCurrency !== undefined) {
+      if (typeof input.defaultCurrency !== 'string') {
+        throw new BadRequestException('Currency must be a string');
+      }
       const currency = input.defaultCurrency.trim().toUpperCase();
       if (!SUPPORTED_CURRENCY_SET.has(currency)) {
         throw new BadRequestException(`Unsupported currency "${currency}"`);
@@ -153,22 +170,31 @@ export class OrganizationSettingsService {
     }
 
     if (input.website !== undefined) {
-      data.website = input.website?.trim() || null;
+      data.website = normalizeOptionalHttpUrl(input.website, 'Website');
       changedFields.push('website');
     }
 
     if (input.phone !== undefined) {
-      data.phone = input.phone?.trim() || null;
+      if (input.phone !== null && typeof input.phone !== 'string') {
+        throw new BadRequestException('Phone must be a string');
+      }
+      data.phone = input.phone?.trim().slice(0, 40) || null;
       changedFields.push('phone');
     }
 
     if (input.industry !== undefined) {
-      data.industry = input.industry?.trim() || null;
+      if (input.industry !== null && typeof input.industry !== 'string') {
+        throw new BadRequestException('Industry must be a string');
+      }
+      data.industry = input.industry?.trim().slice(0, 100) || null;
       changedFields.push('industry');
     }
 
     if (input.description !== undefined) {
-      data.description = input.description?.trim() || null;
+      if (input.description !== null && typeof input.description !== 'string') {
+        throw new BadRequestException('Description must be a string');
+      }
+      data.description = input.description?.trim().slice(0, 2000) || null;
       changedFields.push('description');
     }
 
@@ -190,10 +216,21 @@ export class OrganizationSettingsService {
 
   async updateMyPreferences(
     actor: ActiveActor,
-    input: UpdateUserPreferencesDto,
+    rawInput: UpdateUserPreferencesDto,
   ): Promise<{ userId: string; preferredLocale: string | null }> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as UpdateUserPreferencesDto);
     let normalizedLocale: string | null = null;
-    if (input.preferredLocale !== null && input.preferredLocale !== '') {
+    if (
+      input.preferredLocale !== undefined &&
+      input.preferredLocale !== null &&
+      input.preferredLocale !== ''
+    ) {
+      if (typeof input.preferredLocale !== 'string') {
+        throw new BadRequestException('Preferred language is invalid');
+      }
       const code = input.preferredLocale.trim().toLowerCase();
       if (!SUPPORTED_LOCALE_SET.has(code)) {
         throw new BadRequestException(`Unsupported language "${code}"`);

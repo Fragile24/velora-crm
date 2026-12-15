@@ -29,7 +29,8 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
   const canDelete = can("notes:delete");
 
   const [notes, setNotes] = useState<NoteRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [rawLoading, setLoading] = useState(canRead);
+  const loading = canRead && rawLoading;
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -41,7 +42,9 @@ export function NotesSection({ entityType, entityId }: NotesSectionProps) {
   const [deleteTarget, setDeleteTarget] = useState<NoteRecord | null>(null);
 
   useEffect(() => {
-    if (!canRead) return;
+    if (!canRead) {
+      return;
+    }
 
     let active = true;
     const controller = new AbortController();

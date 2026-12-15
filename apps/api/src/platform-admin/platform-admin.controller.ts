@@ -185,17 +185,36 @@ export class PlatformAdminController {
   resetUserPassword(
     @Param('userId') userId: string,
     @Body() body: ResetPlatformUserPasswordDto,
+    @Req() request: PlatformAdminRequest,
   ) {
-    return this.usersService.resetUserPassword(userId, body);
+    return this.usersService.resetUserPassword(
+      userId,
+      body,
+      request.platformAdmin,
+      request.platformAdminSessionId,
+    );
   }
 
   @Post('users/:userId/revoke-sessions')
-  revokeUserSessions(@Param('userId') userId: string) {
-    return this.usersService.revokeUserSessions(userId);
+  revokeUserSessions(
+    @Param('userId') userId: string,
+    @Req() request: PlatformAdminRequest,
+  ) {
+    return this.usersService.revokeUserSessions(
+      userId,
+      request.platformAdmin,
+      request.platformAdminSessionId,
+    );
   }
 
   @Post('users/:userId/complete-onboarding')
-  completeUserOnboarding(@Param('userId') userId: string) {
-    return this.usersService.completeUserOnboarding(userId);
+  completeUserOnboarding(
+    @Param('userId') userId: string,
+    @Req() request: PlatformAdminRequest,
+  ) {
+    return this.usersService.completeUserOnboarding(
+      userId,
+      request.platformAdmin,
+    );
   }
 }

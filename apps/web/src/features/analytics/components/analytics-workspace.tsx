@@ -109,6 +109,8 @@ export function AnalyticsWorkspace() {
   const customDashboardsEnabled = hasFeature("customDashboards");
   const dataExportEnabled = hasFeature("dataExport");
   const canEditDashboards = canManage && customDashboardsEnabled;
+  const isOwnerOrAdmin =
+    currentActor?.baseRole === "OWNER" || currentActor?.baseRole === "ADMIN";
 
   const initialDashboards = useMemo(
     () =>
@@ -149,11 +151,18 @@ export function AnalyticsWorkspace() {
     useState<AnalyticsDashboardDetail | null>(() =>
       selectedId
         ? (peekApiCache<AnalyticsDashboardDetail>(
-            `/api/analytics/dashboards/${selectedId}?dateRange=ALL_TIME`,
+            `/api/analytics/dashboards/${selectedId}`,
             tenantSlug,
           ) ?? null)
         : null,
     );
+  const canEditCurrentDashboard = Boolean(
+    canEditDashboards &&
+      activeDashboard &&
+      (isOwnerOrAdmin ||
+        (!activeDashboard.isSystem &&
+          activeDashboard.createdById === currentActor?.userId)),
+  );
   const [filters, setFilters] = useState<AnalyticsFilterState>({
     dateRange: "ALL_TIME",
     ownerId: "__all__",
@@ -585,7 +594,7 @@ export function AnalyticsWorkspace() {
                 </div>
 
                 <div className="no-print flex flex-wrap items-center gap-2">
-                  {canEditDashboards ? (
+                  {canEditCurrentDashboard ? (
                     <Button
                       type="button"
                       onClick={() => {
@@ -636,7 +645,7 @@ export function AnalyticsWorkspace() {
                       sideOffset={4}
                       className="min-w-48 rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
                     >
-                      {canEditDashboards ? (
+                      {canEditCurrentDashboard ? (
                         <MenuItem
                           onSelect={() => {
                             setEditingDashboard(activeDashboard);
@@ -685,7 +694,7 @@ export function AnalyticsWorkspace() {
                         <PrinterIcon className="h-4 w-4" aria-hidden="true" />
                         {tr("Print Dashboard", "In bảng điều khiển")}
                       </MenuItem>
-                      {canEditDashboards && !activeDashboard.isSystem ? (
+                      {canEditCurrentDashboard && !activeDashboard.isSystem ? (
                         <>
                           <MenuSeparator className="my-1 h-px bg-slate-200" />
                           <MenuItem
@@ -830,7 +839,7 @@ export function AnalyticsWorkspace() {
                     "Thêm KPI, biểu đồ, thước đo mục tiêu, phễu, so sánh, phân tích nhóm hoặc bốn góc phần tư từ dữ liệu CRM của bạn.",
                   )}
                 </p>
-                {canManage ? (
+                {canEditCurrentDashboard ? (
                   <Button
                     type="button"
                     onClick={() => {
@@ -856,7 +865,7 @@ export function AnalyticsWorkspace() {
                   <WidgetCard
                     key={widget.id}
                     widget={widget}
-                    canManage={canManage}
+                    canManage={canEditCurrentDashboard}
                     canMoveLeft={idx > 0}
                     canMoveRight={idx < activeDashboard.widgets.length - 1}
                     onEdit={(target) => {

@@ -1,4 +1,5 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { PublicTenant } from '../tenancy/public-tenant.decorator.js';
 import { HealthService } from './health.service.js';
 
@@ -8,7 +9,11 @@ export class HealthController {
   constructor(private readonly healthService: HealthService) {}
 
   @Get()
-  getHealth() {
-    return this.healthService.getHealth();
+  async getHealth(@Res({ passthrough: true }) res?: Response) {
+    const result = await this.healthService.getHealth();
+    if (result.database !== 'connected') {
+      res?.status(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+    return result;
   }
 }

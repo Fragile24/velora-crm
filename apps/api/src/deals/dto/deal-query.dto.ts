@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import {
   parsePagination,
   parseSortOrder,
@@ -30,28 +31,67 @@ export interface DealListQuery extends DealFilterParams {
   sortOrder: SortOrder;
 }
 
+const ALLOWED_DEAL_FILTER_KEYS = new Set([
+  'search',
+  'stage',
+  'ownerId',
+  'accountId',
+  'minValue',
+  'maxValue',
+  'expectedCloseFrom',
+  'expectedCloseTo',
+]);
+
+const MAX_DEAL_VALUE = 21_474_836.47;
+
 function splitCsvValues(value?: string | string[]): string[] {
   if (!value) return [];
   const list = Array.isArray(value) ? value : [value];
   return list
+    .filter((entry): entry is string => typeof entry === 'string')
     .flatMap((entry) => entry.split(','))
     .map((entry) => entry.trim())
     .filter(Boolean);
 }
 
-function parseOptionalNumber(value?: string | number): number | undefined {
+function parseOptionalNumber(
+  value: unknown,
+  fieldName: string,
+  strict: boolean,
+): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : undefined;
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > MAX_DEAL_VALUE) {
+    if (strict) {
+      throw new BadRequestException(
+        `${fieldName} filter must be between 0 and ${MAX_DEAL_VALUE}`,
+      );
+    }
+    return undefined;
+  }
+  return parsed;
 }
 
 function parseOptionalDate(
-  value?: string,
-  endOfDay = false,
+  value: unknown,
+  endOfDay: boolean,
+  fieldName: string,
+  strict: boolean,
 ): Date | undefined {
-  if (typeof value !== 'string' || !value.trim()) return undefined;
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string' || !value.trim()) {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a valid date`);
+    }
+    return undefined;
+  }
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return undefined;
+  if (Number.isNaN(date.getTime())) {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a valid date`);
+    }
+    return undefined;
+  }
   if (endOfDay) {
     date.setUTCHours(23, 59, 59, 999);
   }
@@ -60,12 +100,35 @@ function parseOptionalDate(
 
 export function parseDealFilterParams(
   raw: Record<string, string | string[] | boolean | number | undefined> = {},
+  strict = false,
 ): DealFilterParams {
-  const stageValues = splitCsvValues(
-    raw.stage as string | string[] | undefined,
-  ).filter((item): item is DealStage =>
-    DEAL_STAGES.includes(item as DealStage),
-  );
+  if (strict && (!raw || typeof raw !== 'object' || Array.isArray(raw))) {
+    throw new BadRequestException('filters must be an object');
+  }
+  if (strict) {
+    for (const key of Object.keys(raw)) {
+      if (!ALLOWED_DEAL_FILTER_KEYS.has(key)) {
+        throw new BadRequestException(`Unknown filter key: ${key}`);
+      }
+    }
+    if (
+      raw.stage !== undefined &&
+      typeof raw.stage !== 'string' &&
+      !Array.isArray(raw.stage)
+    ) {
+      throw new BadRequestException('Invalid stage filter');
+    }
+  }
+
+  const tokens = splitCsvValues(raw.stage as string | string[] | undefined);
+  const stageValues: DealStage[] = [];
+  for (const token of tokens) {
+    if (DEAL_STAGES.includes(token as DealStage)) {
+      stageValues.push(token as DealStage);
+    } else if (strict) {
+      throw new BadRequestException(`Invalid stage filter value: ${token}`);
+    }
+  }
 
   const trimString = (value: unknown) =>
     typeof value === 'string' && value.trim() ? value.trim() : undefined;
@@ -75,22 +138,19 @@ export function parseDealFilterParams(
     stage: stageValues.length > 0 ? stageValues : undefined,
     ownerId: trimString(raw.ownerId),
     accountId: trimString(raw.accountId),
-    minValue: parseOptionalNumber(
-      raw.minValue as string | number | undefined,
-    ),
-    maxValue: parseOptionalNumber(
-      raw.maxValue as string | number | undefined,
-    ),
+    minValue: parseOptionalNumber(raw.minValue, 'minValue', strict),
+    maxValue: parseOptionalNumber(raw.maxValue, 'maxValue', strict),
     expectedCloseFrom: parseOptionalDate(
-      typeof raw.expectedCloseFrom === 'string'
-        ? raw.expectedCloseFrom
-        : undefined,
+      raw.expectedCloseFrom,
+      false,
+      'expectedCloseFrom',
+      strict,
     ),
     expectedCloseTo: parseOptionalDate(
-      typeof raw.expectedCloseTo === 'string'
-        ? raw.expectedCloseTo
-        : undefined,
+      raw.expectedCloseTo,
       true,
+      'expectedCloseTo',
+      strict,
     ),
   };
 }

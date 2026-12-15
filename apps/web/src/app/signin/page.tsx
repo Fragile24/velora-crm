@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { LocalizedFallback } from "@/components/crm/localized-fallback";
 import { SignInView } from "@/features/auth/components/sign-in-view";
 
 type SignInSearchParams = {
@@ -32,9 +33,11 @@ export default function SignInPage({
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-dvh items-center justify-center bg-[var(--surface-canvas)] text-sm text-slate-500">
-          Preparing sign in…
-        </div>
+        <LocalizedFallback
+          en="Preparing sign in…"
+          vi="Đang chuẩn bị trang đăng nhập…"
+          className="flex min-h-dvh items-center justify-center bg-[var(--surface-canvas)] text-sm text-slate-500"
+        />
       }
     >
       <SignInContent searchParams={searchParams} />

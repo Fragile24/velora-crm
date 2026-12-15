@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import {
   parsePagination,
   parseSortOrder,
@@ -29,30 +30,72 @@ export interface ContactListQuery extends ContactFilterParams {
   sortOrder: SortOrder;
 }
 
+const ALLOWED_CONTACT_FILTER_KEYS = new Set([
+  'search',
+  'status',
+  'ownerId',
+  'department',
+  'country',
+  'city',
+  'emailOptOut',
+]);
+
 function splitCsvValues(value?: string | string[]): string[] {
   if (!value) return [];
   const list = Array.isArray(value) ? value : [value];
   return list
+    .filter((entry): entry is string => typeof entry === 'string')
     .flatMap((entry) => entry.split(','))
     .map((entry) => entry.trim())
     .filter(Boolean);
 }
 
-function parseOptionalBoolean(value?: string | boolean): boolean | undefined {
+function parseOptionalBoolean(
+  value: unknown,
+  fieldName: string,
+  strict: boolean,
+): boolean | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
   if (typeof value === 'boolean') return value;
   if (value === 'true') return true;
   if (value === 'false') return false;
+  if (strict) {
+    throw new BadRequestException(`${fieldName} filter must be a boolean`);
+  }
   return undefined;
 }
 
 export function parseContactFilterParams(
   raw: Record<string, string | string[] | boolean | number | undefined> = {},
+  strict = false,
 ): ContactFilterParams {
-  const statusValues = splitCsvValues(
-    raw.status as string | string[] | undefined,
-  ).filter((item): item is ContactStatus =>
-    CONTACT_STATUSES.includes(item as ContactStatus),
-  );
+  if (strict && (!raw || typeof raw !== 'object' || Array.isArray(raw))) {
+    throw new BadRequestException('filters must be an object');
+  }
+  if (strict) {
+    for (const key of Object.keys(raw)) {
+      if (!ALLOWED_CONTACT_FILTER_KEYS.has(key)) {
+        throw new BadRequestException(`Unknown filter key: ${key}`);
+      }
+    }
+    if (
+      raw.status !== undefined &&
+      typeof raw.status !== 'string' &&
+      !Array.isArray(raw.status)
+    ) {
+      throw new BadRequestException('Invalid status filter');
+    }
+  }
+
+  const tokens = splitCsvValues(raw.status as string | string[] | undefined);
+  const statusValues: ContactStatus[] = [];
+  for (const token of tokens) {
+    if (CONTACT_STATUSES.includes(token as ContactStatus)) {
+      statusValues.push(token as ContactStatus);
+    } else if (strict) {
+      throw new BadRequestException(`Invalid status filter value: ${token}`);
+    }
+  }
 
   const trimString = (value: unknown) =>
     typeof value === 'string' && value.trim() ? value.trim() : undefined;
@@ -64,9 +107,7 @@ export function parseContactFilterParams(
     department: trimString(raw.department),
     country: trimString(raw.country),
     city: trimString(raw.city),
-    emailOptOut: parseOptionalBoolean(
-      raw.emailOptOut as string | boolean | undefined,
-    ),
+    emailOptOut: parseOptionalBoolean(raw.emailOptOut, 'emailOptOut', strict),
   };
 }
 

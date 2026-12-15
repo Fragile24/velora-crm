@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import type { PrismaService } from '../database/prisma.service.js';
 import { AuthRepository } from './auth.repository.js';
 
@@ -33,6 +34,7 @@ describe('AuthRepository OAuth identities', () => {
       provider: 'GOOGLE',
       providerAccountId: 'google-sub-1',
       email: 'elena@northstar.io',
+      emailVerified: true,
     });
 
     expect(resolved).toEqual(user);
@@ -49,6 +51,39 @@ describe('AuthRepository OAuth identities', () => {
         }),
       }),
     );
+  });
+
+  it('refuses auto-linking when the OAuth provider email is unverified', async () => {
+    const tx = {
+      userOAuthAccount: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        upsert: vi.fn(),
+      },
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'user_1',
+          email: 'elena@northstar.io',
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn((callback: (client: typeof tx) => unknown) =>
+        callback(tx),
+      ),
+    };
+    const repository = new AuthRepository(
+      prisma as unknown as PrismaService,
+    );
+
+    await expect(
+      repository.resolveOAuthUser({
+        provider: 'GOOGLE',
+        providerAccountId: 'google-sub-2',
+        email: 'elena@northstar.io',
+        emailVerified: false,
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(tx.userOAuthAccount.upsert).not.toHaveBeenCalled();
   });
 
   it('returns null when no Velora account uses the provider email', async () => {
@@ -75,6 +110,7 @@ describe('AuthRepository OAuth identities', () => {
         provider: 'MICROSOFT',
         providerAccountId: 'ms-1',
         email: 'nobody@example.com',
+        emailVerified: true,
       }),
     ).resolves.toBeNull();
     expect(tx.userOAuthAccount.upsert).not.toHaveBeenCalled();

@@ -14,6 +14,10 @@ export interface PrismaErrorMessages {
   foreignKey?: string;
 }
 
+export function isPrismaUniqueConstraintError(error: unknown): boolean {
+  return (error as PrismaKnownError | undefined)?.code === 'P2002';
+}
+
 export function rethrowPrismaError(
   error: unknown,
   messages: PrismaErrorMessages = {},

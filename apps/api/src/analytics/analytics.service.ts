@@ -6,11 +6,17 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { hasPlanFeature } from '../billing/billing.constants.js';
 import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { buildCsv } from '../common/export/csv.util.js';
-import type { ActiveActor } from '../tenancy/tenant-context.service.js';
+import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import {
+  TenantContextService,
+  type ActiveActor,
+} from '../tenancy/tenant-context.service.js';
+import {
+  DASHBOARD_VISIBILITIES,
   DATE_RANGE_OPTIONS,
   MODULE_CATALOG,
   VALID_COL_SPANS,
@@ -24,6 +30,8 @@ import {
   type DashboardWithWidgets,
 } from './analytics.repository.js';
 import {
+  parseAnalyticsFilters,
+  validateAllowedRoleIds,
   validateCreateDashboard,
   validateWidgetPayload,
   type AnalyticsDashboardDetailDto,
@@ -53,19 +61,37 @@ export class AnalyticsService {
     private readonly repository: AnalyticsRepository,
     private readonly queryEngine: AnalyticsQueryEngineService,
     @Optional() private readonly entitlements?: PlanEntitlementsService,
+    @Optional() private readonly tenantContext?: TenantContextService,
   ) {}
 
   getCatalog() {
+    const modules = this.hasCampaignsFeature()
+      ? MODULE_CATALOG
+      : Object.fromEntries(
+          Object.entries(MODULE_CATALOG).filter(([key]) => key !== 'CAMPAIGNS'),
+        );
     return {
       dateRanges: DATE_RANGE_OPTIONS,
-      modules: MODULE_CATALOG,
+      modules,
       widgetTypes: WIDGET_STYLE_CATALOG,
       colSpans: VALID_COL_SPANS,
     };
   }
 
-  getHomeAnalytics(): Promise<HomeAnalyticsDto> {
-    return this.queryEngine.computeHomeAnalytics();
+  getHomeAnalytics(actor?: ActiveActor): Promise<HomeAnalyticsDto> {
+    const permissions = actor?.permissions;
+    const access = Array.isArray(permissions)
+      ? {
+          canReadDeals: permissions.includes(PERMISSIONS.DEALS_READ),
+          canReadLeads: permissions.includes(PERMISSIONS.LEADS_READ),
+          canReadActivities: permissions.includes(PERMISSIONS.ACTIVITIES_READ),
+        }
+      : {
+          canReadDeals: true,
+          canReadLeads: true,
+          canReadActivities: true,
+        };
+    return this.queryEngine.computeHomeAnalytics(access);
   }
 
   async listDashboards(
@@ -73,8 +99,13 @@ export class AnalyticsService {
   ): Promise<AnalyticsDashboardSummaryDto[]> {
     await this.repository.ensureSystemDashboards();
     const all = await this.repository.listDashboards();
+    const allowCampaigns = this.hasCampaignsFeature();
     return all
-      .filter((dashboard) => this.canViewDashboard(dashboard, actor))
+      .filter(
+        (dashboard) =>
+          (allowCampaigns || dashboard.slug !== 'marketing-metrics') &&
+          this.canViewDashboard(dashboard, actor),
+      )
       .map((dashboard) => this.toSummaryDto(dashboard, actor.userId));
   }
 
@@ -85,7 +116,12 @@ export class AnalyticsService {
   ): Promise<AnalyticsDashboardDetailDto> {
     await this.repository.ensureSystemDashboards();
     const dashboard = await this.repository.findDashboardById(id);
-    if (!dashboard || !this.canViewDashboard(dashboard, actor)) {
+    if (
+      !dashboard ||
+      (dashboard.slug === 'marketing-metrics' &&
+        !this.hasCampaignsFeature()) ||
+      !this.canViewDashboard(dashboard, actor)
+    ) {
       throw new NotFoundException('Analytics dashboard not found');
     }
     return this.buildDetailDto(dashboard, filters, actor.userId);
@@ -98,6 +134,12 @@ export class AnalyticsService {
     const validated = validateCreateDashboard(raw);
     if (validated.visibility === 'CUSTOM') {
       this.entitlements?.assertFeature('dashboardRoleVisibility');
+    }
+    if (
+      validated.allowedRoleIds.length > 0 &&
+      typeof this.repository.validateRoleIdsInTenant === 'function'
+    ) {
+      await this.repository.validateRoleIdsInTenant(validated.allowedRoleIds);
     }
     const slug = `${slugify(validated.name)}-${randomBytes(3).toString('hex')}`;
     const persist = async () => {
@@ -120,10 +162,14 @@ export class AnalyticsService {
     raw: UpdateDashboardDto,
     actor: ActiveActor,
   ): Promise<AnalyticsDashboardDetailDto> {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const existing = await this.repository.findDashboardById(id);
     if (!existing || !this.canViewDashboard(existing, actor)) {
       throw new NotFoundException('Analytics dashboard not found');
     }
+    this.assertCanManageDashboard(existing, actor);
     if (existing.isSystem && (raw.visibility || raw.allowedRoleIds)) {
       throw new ForbiddenException(
         'Visibility of system-defined dashboards cannot be changed',
@@ -132,7 +178,7 @@ export class AnalyticsService {
 
     const update: Prisma.AnalyticsDashboardUpdateInput = {};
     if (raw.name !== undefined) {
-      const name = raw.name.trim();
+      const name = typeof raw.name === 'string' ? raw.name.trim() : '';
       if (!name || name.length > 100) {
         throw new BadRequestException(
           'Dashboard name must be between 1 and 100 characters',
@@ -141,20 +187,32 @@ export class AnalyticsService {
       update.name = name;
     }
     if (raw.description !== undefined) {
-      update.description = raw.description?.trim()
-        ? raw.description.trim().slice(0, 500)
-        : null;
+      update.description =
+        typeof raw.description === 'string' && raw.description.trim()
+          ? raw.description.trim().slice(0, 500)
+          : null;
     }
     if (raw.visibility !== undefined && !existing.isSystem) {
+      if (!DASHBOARD_VISIBILITIES.includes(raw.visibility)) {
+        throw new BadRequestException(
+          `Invalid visibility "${String(raw.visibility)}"`,
+        );
+      }
       if (raw.visibility === 'CUSTOM') {
         this.entitlements?.assertFeature('dashboardRoleVisibility');
       }
       update.visibility = raw.visibility;
     }
     if (raw.allowedRoleIds !== undefined && !existing.isSystem) {
-      const cleanedRoles = raw.allowedRoleIds.filter(Boolean);
+      const cleanedRoles = validateAllowedRoleIds(raw.allowedRoleIds);
       if (cleanedRoles.length > 0 || existing.visibility === 'CUSTOM') {
         this.entitlements?.assertFeature('dashboardRoleVisibility');
+      }
+      if (
+        cleanedRoles.length > 0 &&
+        typeof this.repository.validateRoleIdsInTenant === 'function'
+      ) {
+        await this.repository.validateRoleIdsInTenant(cleanedRoles);
       }
       update.allowedRoleIds = cleanedRoles;
     }
@@ -176,6 +234,7 @@ export class AnalyticsService {
         'System-defined dashboards cannot be deleted; clone to customize or remove widgets instead',
       );
     }
+    this.assertCanManageDashboard(existing, actor);
     await this.repository.deleteDashboard(id);
   }
 
@@ -184,20 +243,19 @@ export class AnalyticsService {
     actor: ActiveActor,
   ): Promise<AnalyticsDashboardSummaryDto> {
     const existing = await this.repository.findDashboardById(id);
-    if (!existing || !this.canViewDashboard(existing, actor)) {
+    if (
+      !existing ||
+      (existing.slug === 'marketing-metrics' &&
+        !this.hasCampaignsFeature()) ||
+      !this.canViewDashboard(existing, actor)
+    ) {
       throw new NotFoundException('Analytics dashboard not found');
     }
 
-    const starredSet = new Set(existing.starredByUserIds);
-    if (starredSet.has(actor.userId)) {
-      starredSet.delete(actor.userId);
-    } else {
-      starredSet.add(actor.userId);
+    const updated = await this.repository.toggleStar(id, actor.userId);
+    if (!updated) {
+      throw new NotFoundException('Analytics dashboard not found');
     }
-
-    const updated = await this.repository.updateDashboard(id, {
-      starredByUserIds: Array.from(starredSet),
-    });
 
     return {
       id: updated.id,
@@ -222,10 +280,16 @@ export class AnalyticsService {
     customName?: string,
   ): Promise<AnalyticsDashboardDetailDto> {
     const source = await this.repository.findDashboardById(id);
-    if (!source || !this.canViewDashboard(source, actor)) {
+    if (
+      !source ||
+      (source.slug === 'marketing-metrics' && !this.hasCampaignsFeature()) ||
+      !this.canViewDashboard(source, actor)
+    ) {
       throw new NotFoundException('Analytics dashboard not found');
     }
-    const name = customName?.trim() || `${source.name} (Copy)`;
+    const name =
+      (typeof customName === 'string' ? customName.trim() : '') ||
+      `${source.name} (Copy)`;
     const slug = `${slugify(name)}-${randomBytes(3).toString('hex')}`;
     const persist = async () => {
       await this.entitlements?.assertCustomDashboardCapacity();
@@ -252,7 +316,11 @@ export class AnalyticsService {
     if (!existing || !this.canViewDashboard(existing, actor)) {
       throw new NotFoundException('Analytics dashboard not found');
     }
+    this.assertCanManageDashboard(existing, actor);
     const validated = validateWidgetPayload(raw);
+    if (validated.module === 'CAMPAIGNS') {
+      this.entitlements?.assertFeature('campaigns');
+    }
     await this.repository.addWidget(dashboardId, {
       ...validated,
       config: validated.config as Prisma.InputJsonValue,
@@ -271,10 +339,14 @@ export class AnalyticsService {
     filters: AnalyticsFilterInput,
     actor: ActiveActor,
   ): Promise<AnalyticsDashboardDetailDto> {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const existing = await this.repository.findDashboardById(dashboardId);
     if (!existing || !this.canViewDashboard(existing, actor)) {
       throw new NotFoundException('Analytics dashboard not found');
     }
+    this.assertCanManageDashboard(existing, actor);
     const current = existing.widgets.find((item) => item.id === widgetId);
     if (!current) {
       throw new NotFoundException('Dashboard component not found');
@@ -289,6 +361,9 @@ export class AnalyticsService {
       config: raw.config ?? (current.config as WidgetConfig),
       colSpan: raw.colSpan ?? current.colSpan,
     });
+    if (merged.module === 'CAMPAIGNS') {
+      this.entitlements?.assertFeature('campaigns');
+    }
 
     const updated = await this.repository.updateWidget(dashboardId, widgetId, {
       title: merged.title,
@@ -319,6 +394,7 @@ export class AnalyticsService {
     if (!existing || !this.canViewDashboard(existing, actor)) {
       throw new NotFoundException('Analytics dashboard not found');
     }
+    this.assertCanManageDashboard(existing, actor);
     const deleted = await this.repository.deleteWidget(dashboardId, widgetId);
     if (deleted === 0) {
       throw new NotFoundException('Dashboard component not found');
@@ -331,13 +407,14 @@ export class AnalyticsService {
     filters: AnalyticsFilterInput,
     actor: ActiveActor,
   ): Promise<AnalyticsDashboardDetailDto> {
-    if (!Array.isArray(body.widgetIds) || body.widgetIds.length === 0) {
+    if (!body || !Array.isArray(body.widgetIds) || body.widgetIds.length === 0) {
       throw new BadRequestException('widgetIds must be a non-empty array');
     }
     const existing = await this.repository.findDashboardById(dashboardId);
     if (!existing || !this.canViewDashboard(existing, actor)) {
       throw new NotFoundException('Analytics dashboard not found');
     }
+    this.assertCanManageDashboard(existing, actor);
     await this.repository.reorderWidgets(dashboardId, body.widgetIds);
     const refreshed = await this.repository.findDashboardById(dashboardId);
     if (!refreshed) {
@@ -351,12 +428,13 @@ export class AnalyticsService {
     dto: ExportDashboardDto,
     actor: ActiveActor,
   ): Promise<{ filename: string; contentType: string; content: string }> {
-    const filters: AnalyticsFilterInput = {
-      dateRange: dto.dateRange ?? 'ALL_TIME',
-      ...(dto.ownerId ? { ownerId: dto.ownerId } : {}),
-    };
+    const payload = dto && typeof dto === 'object' ? dto : {};
+    const filters = parseAnalyticsFilters({
+      dateRange: typeof payload.dateRange === 'string' ? payload.dateRange : undefined,
+      ownerId: typeof payload.ownerId === 'string' ? payload.ownerId : undefined,
+    });
     const detail = await this.getDashboardDetail(dashboardId, filters, actor);
-    const format = dto.format === 'json' ? 'json' : 'csv';
+    const format = payload.format === 'json' ? 'json' : 'csv';
 
     if (format === 'json') {
       return {
@@ -378,15 +456,28 @@ export class AnalyticsService {
     for (const widget of detail.widgets) {
       const data = widget.data;
       if (data.kind === 'KPI') {
-        flatRows.push({
-          widget: widget.title,
-          type: widget.type,
-          module: widget.module,
-          segment: 'Total',
-          metricValue: data.value,
-          secondaryValue:
-            data.deltaPercent !== null ? `${data.deltaPercent}%` : '',
-        });
+        if (data.rankings && data.rankings.length > 0) {
+          for (const entry of data.rankings) {
+            flatRows.push({
+              widget: widget.title,
+              type: widget.type,
+              module: widget.module,
+              segment: entry.label,
+              metricValue: entry.value,
+              secondaryValue: entry.count,
+            });
+          }
+        } else {
+          flatRows.push({
+            widget: widget.title,
+            type: widget.type,
+            module: widget.module,
+            segment: 'Total',
+            metricValue: data.value,
+            secondaryValue:
+              data.deltaPercent !== null ? `${data.deltaPercent}%` : '',
+          });
+        }
       } else if (data.kind === 'CHART') {
         for (const point of data.series) {
           flatRows.push({
@@ -476,6 +567,26 @@ export class AnalyticsService {
     };
   }
 
+  private assertCanManageDashboard(
+    dashboard: Pick<DashboardWithWidgets, 'createdById' | 'isSystem'>,
+    actor: ActiveActor,
+  ): void {
+    if (actor.baseRole === 'OWNER' || actor.baseRole === 'ADMIN') {
+      return;
+    }
+    if (!dashboard.isSystem && dashboard.createdById === actor.userId) {
+      return;
+    }
+    throw new ForbiddenException(
+      'You do not have permission to modify this dashboard',
+    );
+  }
+
+  private hasCampaignsFeature(): boolean {
+    const plan = this.tenantContext?.get()?.plan;
+    return plan ? hasPlanFeature(plan, 'campaigns') : true;
+  }
+
   private canViewDashboard(
     dashboard: Pick<
       DashboardWithWidgets,
@@ -528,8 +639,11 @@ export class AnalyticsService {
     filters: AnalyticsFilterInput,
     userId: string,
   ): Promise<AnalyticsDashboardDetailDto> {
+    const visibleWidgets = this.hasCampaignsFeature()
+      ? dashboard.widgets
+      : dashboard.widgets.filter((widget) => widget.module !== 'CAMPAIGNS');
     const computedMap = await this.queryEngine.computeWidgets(
-      dashboard.widgets,
+      visibleWidgets,
       filters,
     );
 
@@ -543,12 +657,12 @@ export class AnalyticsService {
       visibility: dashboard.visibility,
       allowedRoleIds: dashboard.allowedRoleIds,
       starred: dashboard.starredByUserIds.includes(userId),
-      widgetCount: dashboard.widgets.length,
+      widgetCount: visibleWidgets.length,
       createdById: dashboard.createdById,
       createdAt: dashboard.createdAt.toISOString(),
       updatedAt: dashboard.updatedAt.toISOString(),
       filters,
-      widgets: dashboard.widgets.map((widget) => ({
+      widgets: visibleWidgets.map((widget) => ({
         id: widget.id,
         dashboardId: widget.dashboardId,
         title: widget.title,

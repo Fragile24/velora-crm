@@ -260,6 +260,9 @@ export function validateCreateDashboard(
 ): Required<Pick<CreateDashboardDto, 'name' | 'visibility' | 'allowedRoleIds'>> & {
   description: string | null;
 } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new BadRequestException('Request body must be an object');
+  }
   const name = typeof raw.name === 'string' ? raw.name.trim() : '';
   if (!name || name.length > 100) {
     throw new BadRequestException(
@@ -283,6 +286,22 @@ export function validateCreateDashboard(
   return { name, description, visibility, allowedRoleIds };
 }
 
+export function validateAllowedRoleIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) {
+    throw new BadRequestException('allowedRoleIds must be an array');
+  }
+  return Array.from(
+    new Set(
+      raw.map((id) => {
+        if (typeof id !== 'string' || !id.trim()) {
+          throw new BadRequestException('allowedRoleIds must contain valid role IDs');
+        }
+        return id.trim();
+      }),
+    ),
+  );
+}
+
 export function validateWidgetPayload(
   raw: CreateWidgetDto,
 ): {
@@ -294,6 +313,9 @@ export function validateWidgetPayload(
   config: WidgetConfig;
   colSpan: number;
 } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new BadRequestException('Request body must be an object');
+  }
   const title = typeof raw.title === 'string' ? raw.title.trim() : '';
   if (!title || title.length > 120) {
     throw new BadRequestException(

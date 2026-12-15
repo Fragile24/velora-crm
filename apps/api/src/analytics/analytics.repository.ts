@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type {
   AnalyticsDashboard,
   AnalyticsWidget,
   Prisma,
 } from '../generated/prisma/client.js';
+import { isPrismaUniqueConstraintError } from '../database/prisma-errors.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
 import { SYSTEM_DASHBOARD_BLUEPRINTS } from './analytics.constants.js';
 
@@ -30,32 +31,38 @@ export class AnalyticsRepository {
       for (const blueprint of SYSTEM_DASHBOARD_BLUEPRINTS) {
         if (existingSlugs.has(blueprint.slug)) continue;
 
-        const created = await tx.analyticsDashboard.create({
-          data: {
-            tenantId,
-            slug: blueprint.slug,
-            name: blueprint.name,
-            description: blueprint.description,
-            isSystem: true,
-            isDefault: blueprint.isDefault,
-            visibility: 'ALL_USERS',
-          },
-        });
+        try {
+          const created = await tx.analyticsDashboard.create({
+            data: {
+              tenantId,
+              slug: blueprint.slug,
+              name: blueprint.name,
+              description: blueprint.description,
+              isSystem: true,
+              isDefault: blueprint.isDefault,
+              visibility: 'ALL_USERS',
+            },
+          });
 
-        await tx.analyticsWidget.createMany({
-          data: blueprint.widgets.map((widget, position) => ({
-            tenantId,
-            dashboardId: created.id,
-            title: widget.title,
-            subtitle: widget.subtitle,
-            type: widget.type,
-            style: widget.style,
-            module: widget.module,
-            config: widget.config as Prisma.InputJsonValue,
-            colSpan: widget.colSpan,
-            position,
-          })),
-        });
+          await tx.analyticsWidget.createMany({
+            data: blueprint.widgets.map((widget, position) => ({
+              tenantId,
+              dashboardId: created.id,
+              title: widget.title,
+              subtitle: widget.subtitle,
+              type: widget.type,
+              style: widget.style,
+              module: widget.module,
+              config: widget.config as Prisma.InputJsonValue,
+              colSpan: widget.colSpan,
+              position,
+            })),
+          });
+        } catch (error) {
+          if (!isPrismaUniqueConstraintError(error)) {
+            throw error;
+          }
+        }
       }
     });
   }
@@ -105,6 +112,46 @@ export class AnalyticsRepository {
         include: { widgets: true },
       }),
     );
+  }
+
+  async validateRoleIdsInTenant(roleIds: string[]): Promise<void> {
+    if (roleIds.length === 0) return;
+    await this.tenantDb.withTenant(async (tx, tenantId) => {
+      const found = await tx.organizationRole.findMany({
+        where: { tenantId, id: { in: roleIds } },
+        select: { id: true },
+      });
+      if (found.length !== roleIds.length) {
+        throw new BadRequestException(
+          'One or more allowedRoleIds do not belong to this workspace',
+        );
+      }
+    });
+  }
+
+  toggleStar(id: string, userId: string): Promise<DashboardWithWidgets | null> {
+    return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const existing = await tx.analyticsDashboard.findFirst({
+        where: { id, tenantId },
+        select: { id: true, starredByUserIds: true },
+      });
+      if (!existing) return null;
+
+      const starredSet = new Set(existing.starredByUserIds);
+      if (starredSet.has(userId)) {
+        starredSet.delete(userId);
+      } else {
+        starredSet.add(userId);
+      }
+
+      return tx.analyticsDashboard.update({
+        where: { id },
+        data: { starredByUserIds: Array.from(starredSet) },
+        include: {
+          widgets: { orderBy: [{ position: 'asc' }, { createdAt: 'asc' }] },
+        },
+      });
+    });
   }
 
   updateDashboard(
@@ -201,6 +248,11 @@ export class AnalyticsRepository {
       const count = await tx.analyticsWidget.count({
         where: { tenantId, dashboardId },
       });
+      if (count >= 30) {
+        throw new BadRequestException(
+          'Dashboards can have at most 30 components',
+        );
+      }
       return tx.analyticsWidget.create({
         data: {
           tenantId,
@@ -247,8 +299,24 @@ export class AnalyticsRepository {
 
   reorderWidgets(dashboardId: string, widgetIds: string[]): Promise<void> {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
+      const uniqueIds = Array.from(new Set(widgetIds));
+      if (uniqueIds.length !== widgetIds.length) {
+        throw new BadRequestException('widgetIds must not contain duplicates');
+      }
+      const existing = await tx.analyticsWidget.findMany({
+        where: { dashboardId, tenantId },
+        select: { id: true },
+      });
+      const existingSet = new Set(existing.map((row) => row.id));
+      for (const widgetId of uniqueIds) {
+        if (!existingSet.has(widgetId)) {
+          throw new BadRequestException(
+            'All widgetIds must belong to this dashboard',
+          );
+        }
+      }
       await Promise.all(
-        widgetIds.map((widgetId, index) =>
+        uniqueIds.map((widgetId, index) =>
           tx.analyticsWidget.updateMany({
             where: { id: widgetId, dashboardId, tenantId },
             data: { position: index },

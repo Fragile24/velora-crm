@@ -92,7 +92,9 @@ const AGGREGATION_OPTIONS: {
 const COL_SPAN_OPTIONS = [
   { value: "3", labelEn: "Quarter (3 / 12)", labelVi: "Một phần tư (3 / 12)" },
   { value: "4", labelEn: "One-third (4 / 12)", labelVi: "Một phần ba (4 / 12)" },
+  { value: "5", labelEn: "Five columns (5 / 12)", labelVi: "Năm cột (5 / 12)" },
   { value: "6", labelEn: "Half (6 / 12)", labelVi: "Một nửa (6 / 12)" },
+  { value: "7", labelEn: "Seven columns (7 / 12)", labelVi: "Bảy cột (7 / 12)" },
   { value: "8", labelEn: "Two-thirds (8 / 12)", labelVi: "Hai phần ba (8 / 12)" },
   { value: "12", labelEn: "Full width (12 / 12)", labelVi: "Toàn chiều rộng (12 / 12)" },
 ];
@@ -269,13 +271,15 @@ export function ComponentBuilderDialog({
   const moduleMeta = catalog?.modules[module];
   const moduleOptions = useMemo(
     () =>
-      MODULE_ORDER.map((m) => ({
-        value: m,
-        label:
-          locale === "vi"
-            ? MODULE_LABELS_VI[m]
-            : (catalog?.modules[m]?.label ?? m),
-      })),
+      MODULE_ORDER.filter((m) => !catalog || Boolean(catalog.modules[m])).map(
+        (m) => ({
+          value: m,
+          label:
+            locale === "vi"
+              ? MODULE_LABELS_VI[m]
+              : (catalog?.modules[m]?.label ?? m),
+        }),
+      ),
     [catalog, locale],
   );
   const measureOptions = useMemo(

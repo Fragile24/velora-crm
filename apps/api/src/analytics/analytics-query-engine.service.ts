@@ -17,7 +17,7 @@ import {
   DEAL_FUNNEL_ORDER,
   evaluateWidgetData,
   toMonthKey,
-  toNumber,
+  toNullableNumber,
   type NormalizedRecord,
 } from './analytics-evaluators.js';
 import type {
@@ -63,13 +63,17 @@ function resolveDateWindow(range: AnalyticsDateRange): {
     return { currentStart: start, previousStart: prevStart, previousEnd: start };
   }
 
-  const thirtyDaysAgo = new Date(now.getTime() - 30 * dayMs);
-  const sixtyDaysAgo = new Date(now.getTime() - 60 * dayMs);
   return {
     currentStart: null,
-    previousStart: sixtyDaysAgo,
-    previousEnd: thirtyDaysAgo,
+    previousStart: null,
+    previousEnd: null,
   };
+}
+
+export interface HomeAnalyticsAccess {
+  canReadDeals: boolean;
+  canReadLeads: boolean;
+  canReadActivities: boolean;
 }
 
 @Injectable()
@@ -83,6 +87,8 @@ export class AnalyticsQueryEngineService {
     const uniqueModules = Array.from(
       new Set<AnalyticsModule>(widgets.map((widget) => widget.module)),
     );
+    const window = resolveDateWindow(filters.dateRange);
+    const minCreatedAt = window.previousStart ?? window.currentStart;
 
     const datasetByModule = await this.tenantDb.withTenant(
       async (tx, tenantId) => {
@@ -93,6 +99,7 @@ export class AnalyticsQueryEngineService {
               tenantId,
               mod,
               filters.ownerId,
+              minCreatedAt,
             );
             return [mod, rows] as const;
           }),
@@ -100,8 +107,6 @@ export class AnalyticsQueryEngineService {
         return new Map<AnalyticsModule, NormalizedRecord[]>(entries);
       },
     );
-
-    const window = resolveDateWindow(filters.dateRange);
     const results = new Map<string, ComputedWidgetData>();
 
     for (const widget of widgets) {
@@ -130,44 +135,56 @@ export class AnalyticsQueryEngineService {
     return results;
   }
 
-  async computeHomeAnalytics(): Promise<HomeAnalyticsDto> {
+  async computeHomeAnalytics(
+    access: HomeAnalyticsAccess = {
+      canReadDeals: true,
+      canReadLeads: true,
+      canReadActivities: true,
+    },
+  ): Promise<HomeAnalyticsDto> {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       const [deals, leads, activities] = await Promise.all([
-        tx.deal.findMany({
-          where: { tenantId },
-          select: {
-            id: true,
-            title: true,
-            stage: true,
-            valueCents: true,
-            expectedCloseAt: true,
-            account: { select: { name: true } },
-            owner: { select: { name: true } },
-          },
-          orderBy: { valueCents: 'desc' },
-        }),
-        tx.lead.findMany({
-          where: { tenantId },
-          select: {
-            id: true,
-            rating: true,
-            leadSource: true,
-          },
-        }),
-        tx.activity.findMany({
-          where: { tenantId },
-          select: {
-            id: true,
-            type: true,
-            subject: true,
-            priority: true,
-            status: true,
-            dueAt: true,
-            startAt: true,
-            owner: { select: { name: true } },
-          },
-          orderBy: [{ dueAt: 'asc' }, { startAt: 'asc' }, { createdAt: 'desc' }],
-        }),
+        access.canReadDeals
+          ? tx.deal.findMany({
+              where: { tenantId },
+              select: {
+                id: true,
+                title: true,
+                stage: true,
+                valueCents: true,
+                expectedCloseAt: true,
+                account: { select: { name: true } },
+                owner: { select: { name: true } },
+              },
+              orderBy: { valueCents: 'desc' },
+            })
+          : Promise.resolve([]),
+        access.canReadLeads
+          ? tx.lead.findMany({
+              where: { tenantId },
+              select: {
+                id: true,
+                rating: true,
+                leadSource: true,
+              },
+            })
+          : Promise.resolve([]),
+        access.canReadActivities
+          ? tx.activity.findMany({
+              where: { tenantId },
+              select: {
+                id: true,
+                type: true,
+                subject: true,
+                priority: true,
+                status: true,
+                dueAt: true,
+                startAt: true,
+                owner: { select: { name: true } },
+              },
+              orderBy: [{ dueAt: 'asc' }, { startAt: 'asc' }, { createdAt: 'desc' }],
+            })
+          : Promise.resolve([]),
       ]);
 
       const openStages = new Set(['LEAD', 'QUALIFIED', 'PROPOSAL', 'NEGOTIATION']);
@@ -290,13 +307,17 @@ export class AnalyticsQueryEngineService {
     tenantId: string,
     module: AnalyticsModule,
     ownerId?: string,
+    minCreatedAt?: Date | null,
   ): Promise<NormalizedRecord[]> {
-    const ownerFilter = ownerId ? { ownerId } : {};
+    const scopeFilter = {
+      ...(ownerId ? { ownerId } : {}),
+      ...(minCreatedAt ? { createdAt: { gte: minCreatedAt } } : {}),
+    };
 
     switch (module) {
       case 'LEADS': {
         const rows = await tx.lead.findMany({
-          where: { tenantId, ...ownerFilter },
+          where: { tenantId, ...scopeFilter },
           select: {
             id: true,
             ownerId: true,
@@ -322,8 +343,8 @@ export class AnalyticsQueryEngineService {
             leadSource: row.leadSource ?? 'OTHER',
             rating: row.rating ?? 'UNRATED',
             industry: row.industry ?? 'Unspecified',
-            annualRevenue: toNumber(row.annualRevenue),
-            noOfEmployees: toNumber(row.noOfEmployees),
+            annualRevenue: toNullableNumber(row.annualRevenue),
+            noOfEmployees: toNullableNumber(row.noOfEmployees),
             owner: row.owner?.name ?? 'Unassigned',
             createdMonth: toMonthKey(row.createdAt),
           },
@@ -331,7 +352,7 @@ export class AnalyticsQueryEngineService {
       }
       case 'DEALS': {
         const rows = await tx.deal.findMany({
-          where: { tenantId, ...ownerFilter },
+          where: { tenantId, ...scopeFilter },
           select: {
             id: true,
             ownerId: true,
@@ -365,7 +386,7 @@ export class AnalyticsQueryEngineService {
       }
       case 'CONTACTS': {
         const rows = await tx.contact.findMany({
-          where: { tenantId, ...ownerFilter },
+          where: { tenantId, ...scopeFilter },
           select: {
             id: true,
             ownerId: true,
@@ -392,7 +413,7 @@ export class AnalyticsQueryEngineService {
       }
       case 'ACCOUNTS': {
         const rows = await tx.account.findMany({
-          where: { tenantId, ...ownerFilter },
+          where: { tenantId, ...scopeFilter },
           select: {
             id: true,
             ownerId: true,
@@ -414,8 +435,8 @@ export class AnalyticsQueryEngineService {
             id: 1,
             type: row.type,
             industry: row.industry ?? 'Unspecified',
-            annualRevenue: toNumber(row.annualRevenue),
-            noOfEmployees: toNumber(row.noOfEmployees),
+            annualRevenue: toNullableNumber(row.annualRevenue),
+            noOfEmployees: toNullableNumber(row.noOfEmployees),
             owner: row.owner?.name ?? 'Unassigned',
             createdMonth: toMonthKey(row.createdAt),
           },
@@ -423,7 +444,7 @@ export class AnalyticsQueryEngineService {
       }
       case 'ACTIVITIES': {
         const rows = await tx.activity.findMany({
-          where: { tenantId, ...ownerFilter },
+          where: { tenantId, ...scopeFilter },
           select: {
             id: true,
             ownerId: true,
@@ -450,16 +471,16 @@ export class AnalyticsQueryEngineService {
               type: row.type,
               status: row.status,
               priority: row.priority,
-              durationMinutes: toNumber(row.durationMinutes),
+              durationMinutes: toNullableNumber(row.durationMinutes),
               owner: row.owner?.name ?? 'Unassigned',
-              createdMonth: toMonthKey(anchor),
+              createdMonth: toMonthKey(row.createdAt),
             },
           };
         });
       }
       case 'CAMPAIGNS': {
         const rows = await tx.campaign.findMany({
-          where: { tenantId, ...ownerFilter },
+          where: { tenantId, ...scopeFilter },
           select: {
             id: true,
             ownerId: true,
@@ -484,10 +505,10 @@ export class AnalyticsQueryEngineService {
               id: 1,
               type: row.type,
               status: row.status,
-              budget: toNumber(row.budget),
-              expectedRevenue: toNumber(row.expectedRevenue),
+              budget: toNullableNumber(row.budget),
+              expectedRevenue: toNullableNumber(row.expectedRevenue),
               owner: row.owner?.name ?? 'Unassigned',
-              createdMonth: toMonthKey(anchor),
+              createdMonth: toMonthKey(row.createdAt),
             },
           };
         });

@@ -104,11 +104,16 @@ export class AuthService {
 
     if (
       this.launchService &&
-      !isPlatformAdmin(email) &&
       !(await this.launchService.isSiteReleased())
     ) {
       throw new ServiceUnavailableException(
         'Velora CRM is launching soon. Check back shortly.',
+      );
+    }
+
+    if (process.env.NODE_ENV === 'production' && isPlatformAdmin(email)) {
+      throw new ForbiddenException(
+        'Platform administrator accounts must be provisioned by an operator',
       );
     }
 
@@ -164,12 +169,21 @@ export class AuthService {
     }
 
     const found = await this.repository.findUserForSignIn(email);
-    if (
-      !found ||
-      !found.user.passwordHash ||
-      !verifyPassword(password, found.user.passwordHash)
-    ) {
+    if (!verifyPassword(password, found?.user.passwordHash)) {
       throw new UnauthorizedException('Invalid email or password');
+    }
+    if (!found) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    if (
+      this.launchService &&
+      !isPlatformAdmin(found.user.email) &&
+      !(await this.launchService.isSiteReleased())
+    ) {
+      throw new ServiceUnavailableException(
+        'Velora CRM is launching soon. Check back shortly.',
+      );
     }
 
     return this.createSignInResult(
@@ -177,6 +191,7 @@ export class AuthService {
       found.memberships,
       input.tenantSlug,
       meta,
+      false,
     );
   }
 
@@ -197,11 +212,22 @@ export class AuthService {
       throw new ForbiddenException('Account not found');
     }
 
+    if (
+      this.launchService &&
+      !isPlatformAdmin(user.email) &&
+      !(await this.launchService.isSiteReleased())
+    ) {
+      throw new ServiceUnavailableException(
+        'Velora CRM is launching soon. Check back shortly.',
+      );
+    }
+
     return this.createSignInResult(
       user,
       memberships,
       requestedTenantSlug,
       meta,
+      true,
     );
   }
 
@@ -217,6 +243,7 @@ export class AuthService {
     memberships: MembershipRow[],
     requestedTenantSlug: string | undefined,
     meta: AuthRequestMeta,
+    fallbackToDefaultWorkspace = false,
   ): Promise<{
     token: string;
     response: SignInResponseDto;
@@ -234,9 +261,11 @@ export class AuthService {
       typeof requestedTenantSlug === 'string'
         ? requestedTenantSlug.trim().toLowerCase()
         : '';
-    const selected = requestedSlug
+    const matched = requestedSlug
       ? workspaces.find((workspace) => workspace.slug === requestedSlug)
       : workspaces[0];
+    const selected =
+      matched ?? (fallbackToDefaultWorkspace ? workspaces[0] : undefined);
 
     if (!selected) {
       throw new ForbiddenException('You do not have access to that workspace');
@@ -259,6 +288,15 @@ export class AuthService {
 
   async getSession(rawToken: string): Promise<AuthSessionResponseDto> {
     const { session, user } = await this.sessionService.resolveToken(rawToken);
+    if (
+      this.launchService &&
+      !user.isPlatformAdmin &&
+      !(await this.launchService.isSiteReleased())
+    ) {
+      throw new ServiceUnavailableException(
+        'Velora CRM is launching soon. Check back shortly.',
+      );
+    }
     const memberships = await this.repository.findMembershipsForUser(user.id);
 
     return {

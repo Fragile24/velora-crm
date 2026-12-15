@@ -64,11 +64,7 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
       })
       .catch((err) => {
         if (!active || controller.signal.aborted) return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : tr("Failed to load linked campaigns", "Không thể tải các chiến dịch đã liên kết"),
-        );
+        setError(err instanceof Error ? err.message : "__load_error__");
         setLoading(false);
       });
 
@@ -83,7 +79,7 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
     setOptionsLoading(true);
     setOptionsError(null);
     try {
-      setOptions(await listCampaignLinkOptions(tenantSlug));
+      setOptions(await listCampaignLinkOptions(tenantSlug, undefined, locale));
     } catch (err) {
       setOptionsError(
         err instanceof Error
@@ -163,7 +159,12 @@ export function LeadCampaignsSection({ leadId }: { leadId: string }) {
       ) : error ? (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-red-600">
-            {error}
+            {error === "__load_error__"
+              ? tr(
+                  "Failed to load linked campaigns",
+                  "Không thể tải các chiến dịch đã liên kết",
+                )
+              : error}
           </p>
           <button
             type="button"

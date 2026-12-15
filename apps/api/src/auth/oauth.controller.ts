@@ -1,13 +1,15 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   Controller,
   ForbiddenException,
   Get,
   Header,
+  Logger,
   Param,
   Query,
   Req,
   Res,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { PublicTenant } from '../tenancy/public-tenant.decorator.js';
@@ -35,9 +37,18 @@ function readUserAgent(request: Request): string | null {
   return (Array.isArray(header) ? header[0] : header)?.slice(0, 500) ?? null;
 }
 
+function safeEqualStrings(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
 @PublicTenant()
 @Controller('auth/oauth')
 export class OAuthController {
+  private readonly logger = new Logger(OAuthController.name);
+
   constructor(private readonly oauthService: OAuthService) {}
 
   @Get('providers')
@@ -66,6 +77,11 @@ export class OAuthController {
     }
 
     const state = randomBytes(24).toString('hex');
+    const codeVerifier = randomBytes(32).toString('base64url');
+    const codeChallenge = createHash('sha256')
+      .update(codeVerifier)
+      .digest('base64url');
+
     const payload: OAuthStatePayload = {
       state,
       provider,
@@ -74,10 +90,13 @@ export class OAuthController {
           ? tenantSlug.trim().toLowerCase().slice(0, 100)
           : null,
       redirectPath: sanitizeRedirectPath(redirect),
+      codeVerifier,
     };
 
     setOAuthStateCookie(response, payload);
-    response.redirect(this.oauthService.buildAuthorizationUrl(provider, state));
+    response.redirect(
+      this.oauthService.buildAuthorizationUrl(provider, state, codeChallenge),
+    );
   }
 
   @Get(':provider/callback')
@@ -108,7 +127,7 @@ export class OAuthController {
       !stored ||
       stored.provider !== provider ||
       !state ||
-      stored.state !== state
+      !safeEqualStrings(stored.state, state)
     ) {
       this.redirectError(response, 'oauth_state_invalid');
       return;
@@ -142,6 +161,14 @@ export class OAuthController {
         this.redirectError(response, 'oauth_no_workspace');
         return;
       }
+      if (error instanceof ServiceUnavailableException) {
+        this.redirectError(response, 'oauth_unavailable');
+        return;
+      }
+      this.logger.error(
+        `Unexpected ${provider} OAuth callback failure`,
+        error instanceof Error ? error.stack : undefined,
+      );
       this.redirectError(response, 'oauth_failed');
     }
   }

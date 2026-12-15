@@ -23,20 +23,21 @@ export function formatMetricValue(
   if (unit === "currency") {
     if (compact) {
       const abs = Math.abs(value);
+      const prefix = value < 0 ? "-$" : "$";
       if (abs >= 1_000_000_000) {
-        return `$${(value / 1_000_000_000).toFixed(1).replace(/\.0$/, "")}B`;
+        return `${prefix}${(abs / 1_000_000_000).toFixed(1).replace(/\.0$/, "")}B`;
       }
       if (abs >= 1_000_000) {
-        return `$${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+        return `${prefix}${(abs / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
       }
       if (abs >= 1_000) {
-        return `$${(value / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+        return `${prefix}${(abs / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
       }
     }
     return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency: "USD",
-      maximumFractionDigits: value >= 100 ? 0 : 2,
+      maximumFractionDigits: Math.abs(value) >= 100 ? 0 : 2,
     }).format(value);
   }
 
@@ -58,8 +59,12 @@ export function colSpanToGridClass(colSpan: number): string {
       return "md:col-span-6 xl:col-span-3";
     case 4:
       return "md:col-span-6 xl:col-span-4";
+    case 5:
+      return "md:col-span-12 xl:col-span-5";
     case 6:
       return "md:col-span-12 xl:col-span-6";
+    case 7:
+      return "md:col-span-12 xl:col-span-7";
     case 8:
       return "md:col-span-12 xl:col-span-8";
     case 12:

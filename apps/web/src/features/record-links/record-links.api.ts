@@ -9,6 +9,7 @@ import type {
 import { getStageLabel } from "@/features/deals/deals.constants";
 import type { DealStage } from "@/features/deals/deals.types";
 import { apiFetch } from "@/lib/api-client";
+import type { LocaleCode } from "@/lib/i18n/locales";
 import type {
   LinkedCampaign,
   LinkedDeal,
@@ -155,6 +156,7 @@ export function unlinkLeadFromDeal(
 export function listCampaignLinkOptions(
   tenantSlug: string,
   signal?: AbortSignal,
+  locale: LocaleCode = "en",
 ): Promise<RecordLinkOption[]> {
   return apiFetch<{
     items: {
@@ -170,7 +172,7 @@ export function listCampaignLinkOptions(
     response.items.map((campaign) => ({
       id: campaign.id,
       label: campaign.name,
-      description: `${getCampaignTypeLabel(campaign.type)} · ${getCampaignStatusLabel(campaign.status)}`,
+      description: `${getCampaignTypeLabel(campaign.type, locale)} · ${getCampaignStatusLabel(campaign.status, locale)}`,
     })),
   );
 }
@@ -178,6 +180,7 @@ export function listCampaignLinkOptions(
 export function listDealLinkOptions(
   tenantSlug: string,
   signal?: AbortSignal,
+  locale: LocaleCode = "en",
 ): Promise<RecordLinkOption[]> {
   return apiFetch<{
     items: {
@@ -193,7 +196,7 @@ export function listDealLinkOptions(
     response.items.map((deal) => ({
       id: deal.id,
       label: deal.title,
-      description: [getStageLabel(deal.stage), deal.accountName]
+      description: [getStageLabel(deal.stage, locale), deal.accountName]
         .filter(Boolean)
         .join(" · "),
     })),

@@ -2,6 +2,8 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from './auth.constants.js';
 
 const KEY_LENGTH = 64;
+const DUMMY_SALT = '00112233445566778899aabbccddeeff';
+const DUMMY_HASH = scryptSync('velora-dummy-password-guard', DUMMY_SALT, KEY_LENGTH);
 
 export function hashPassword(password: string): string {
   const salt = randomBytes(16).toString('hex');
@@ -13,10 +15,27 @@ export function verifyPassword(
   password: string,
   storedHash: string | null | undefined,
 ): boolean {
-  if (!storedHash) return false;
+  if (
+    typeof password !== 'string' ||
+    password.length === 0 ||
+    password.length > MAX_PASSWORD_LENGTH
+  ) {
+    return false;
+  }
+
+  if (!storedHash) {
+    // Perform an equivalent scrypt derivation so missing-user lookups do not leak via timing.
+    const dummy = scryptSync(password, DUMMY_SALT, KEY_LENGTH);
+    timingSafeEqual(DUMMY_HASH, dummy);
+    return false;
+  }
 
   const [scheme, salt, hash] = storedHash.split('$');
-  if (scheme !== 'scrypt' || !salt || !hash) return false;
+  if (scheme !== 'scrypt' || !salt || !hash) {
+    const dummy = scryptSync(password, DUMMY_SALT, KEY_LENGTH);
+    timingSafeEqual(DUMMY_HASH, dummy);
+    return false;
+  }
 
   const expected = Buffer.from(hash, 'hex');
   const derived = scryptSync(password, salt, KEY_LENGTH);

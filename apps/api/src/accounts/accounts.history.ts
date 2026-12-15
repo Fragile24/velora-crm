@@ -77,5 +77,6 @@ export const ACCOUNT_HISTORY_FIELDS: readonly HistoryField<AccountHistoryRecord>
       key: 'avatarUrl',
       label: 'Avatar',
       get: (account) => avatarLabel(account.avatarUrl),
+      compare: (account) => account.avatarUrl,
     },
   ];

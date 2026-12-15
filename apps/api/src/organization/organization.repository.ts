@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { STRIPE_PAST_DUE_GRACE_MS } from '../billing/billing.config.js';
 import {
@@ -191,6 +192,19 @@ export class OrganizationRepository {
     );
   }
 
+  countPendingInvitationsForRole(roleId: string) {
+    return this.tenantDb.withTenant((tx, tenantId) =>
+      tx.organizationInvitation.count({
+        where: {
+          tenantId,
+          organizationRoleId: roleId,
+          status: 'PENDING',
+          expiresAt: { gt: new Date() },
+        },
+      }),
+    );
+  }
+
   async createRole(
     input: {
       name: string;
@@ -333,44 +347,31 @@ export class OrganizationRepository {
   ) {
     try {
       return await this.tenantDb.withTenant(async (tx, tenantId) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quota:members:' || ${tenantId}))`;
         const existingUser = await tx.user.findUnique({
           where: { email: input.email },
           select: { id: true },
         });
 
-        let userId: string;
-        let accountCreated = false;
-
         if (existingUser) {
-          const existingMembership = await tx.tenantMember.findUnique({
-            where: {
-              tenantId_userId: { tenantId, userId: existingUser.id },
-            },
-            select: { id: true },
-          });
-          if (existingMembership) {
-            throw new ConflictException(
-              'This email is already a member of this workspace',
-            );
-          }
-          userId = existingUser.id;
-        } else {
-          const user = await tx.user.create({
-            data: {
-              name: input.name,
-              email: input.email,
-              passwordHash: input.passwordHash,
-            },
-            select: { id: true },
-          });
-          userId = user.id;
-          accountCreated = true;
+          throw new ConflictException(
+            'An account with this email already exists. Send an organization invitation instead.',
+          );
         }
+
+        const user = await tx.user.create({
+          data: {
+            name: input.name,
+            email: input.email,
+            passwordHash: input.passwordHash,
+          },
+          select: { id: true },
+        });
 
         const member = await tx.tenantMember.create({
           data: {
             tenantId,
-            userId,
+            userId: user.id,
             role: input.role,
             organizationRoleId: input.organizationRoleId,
             jobTitle: input.jobTitle,
@@ -379,17 +380,26 @@ export class OrganizationRepository {
           include: MEMBER_INCLUDE,
         });
 
+        await tx.organizationInvitation.updateMany({
+          where: {
+            tenantId,
+            email: { equals: input.email, mode: 'insensitive' },
+            status: 'PENDING',
+          },
+          data: { status: 'REVOKED', revokedAt: new Date() },
+        });
+
         await this.writeAuditLog(tx, tenantId, {
           ...audit,
           targetId: member.id,
           targetLabel: member.user.email,
           metadata: {
             role: input.roleLabel,
-            accountCreated,
+            accountCreated: true,
           },
         });
 
-        return { member, accountCreated };
+        return { member, accountCreated: true };
       });
     } catch (error) {
       rethrowPrismaError(error, {
@@ -412,6 +422,27 @@ export class OrganizationRepository {
     audit: AuditLogInput,
   ) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('org_owners:' || ${tenantId}))`;
+      const existing = await tx.tenantMember.findFirst({
+        where: { id: memberId, tenantId },
+        select: { role: true, status: true },
+      });
+      if (
+        existing &&
+        existing.role === 'OWNER' &&
+        existing.status === 'ACTIVE' &&
+        ((data.role && data.role !== 'OWNER') || data.status === 'SUSPENDED')
+      ) {
+        const otherOwners = await tx.tenantMember.count({
+          where: { tenantId, role: 'OWNER', status: 'ACTIVE', id: { not: memberId } },
+        });
+        if (otherOwners === 0) {
+          throw new BadRequestException(
+            'Organization must retain at least one active Owner.',
+          );
+        }
+      }
+
       const updated = await tx.tenantMember.update({
         where: { id: memberId },
         data,
@@ -428,6 +459,26 @@ export class OrganizationRepository {
 
   removeMember(memberId: string, audit: AuditLogInput) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('org_owners:' || ${tenantId}))`;
+      const existing = await tx.tenantMember.findFirst({
+        where: { id: memberId, tenantId },
+        select: { role: true, status: true },
+      });
+      if (
+        existing &&
+        existing.role === 'OWNER' &&
+        existing.status === 'ACTIVE'
+      ) {
+        const otherOwners = await tx.tenantMember.count({
+          where: { tenantId, role: 'OWNER', status: 'ACTIVE', id: { not: memberId } },
+        });
+        if (otherOwners === 0) {
+          throw new BadRequestException(
+            'Cannot remove the last active Owner. Transfer ownership first.',
+          );
+        }
+      }
+
       const removed = await tx.tenantMember.delete({
         where: { id: memberId },
         include: { user: { select: { email: true, name: true } } },
@@ -449,6 +500,17 @@ export class OrganizationRepository {
     audit: AuditLogInput,
   ) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('org_owners:' || ${tenantId}))`;
+      const target = await tx.tenantMember.findFirst({
+        where: { id: targetMemberId, tenantId },
+        select: { status: true },
+      });
+      if (!target || target.status !== 'ACTIVE') {
+        throw new BadRequestException(
+          'Ownership can only be transferred to an active member',
+        );
+      }
+
       await tx.tenantMember.update({
         where: { id: currentOwnerMemberId },
         data: { role: 'ADMIN', organizationRoleId: adminRoleId },
@@ -518,6 +580,7 @@ export class OrganizationRepository {
     audit: AuditLogInput,
   ) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quota:members:' || ${tenantId}))`;
       const created = await tx.organizationInvitation.create({
         data: {
           tenantId,
@@ -589,7 +652,7 @@ export class OrganizationRepository {
         }),
         tx.user.findUnique({
           where: { email: rawInvite.email },
-          select: { name: true, passwordHash: true },
+          select: { id: true, name: true, passwordHash: true },
         }),
       ]);
 
@@ -603,6 +666,7 @@ export class OrganizationRepository {
       name?: string;
       passwordHash?: string;
       preferredLocale?: string | null;
+      authenticatedUserId?: string | null;
     },
   ) {
     return this.prisma.$transaction(async (tx) => {
@@ -630,6 +694,7 @@ export class OrganizationRepository {
                 select: {
                   plan: true,
                   status: true,
+                  provider: true,
                   currentPeriodEnd: true,
                   stripeSubscriptionId: true,
                 },
@@ -659,9 +724,34 @@ export class OrganizationRepository {
       const normalizedName = input.name?.trim();
       const existingUser = await tx.user.findUnique({
         where: { email: invitation.email },
-        select: { id: true, passwordHash: true },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          passwordHash: true,
+        },
       });
-      if (!existingUser?.passwordHash && !input.passwordHash) {
+      if (existingUser) {
+        if (input.authenticatedUserId !== existingUser.id) {
+          throw new UnauthorizedException(
+            'Sign in with the invited account before accepting this invitation',
+          );
+        }
+        const existingMembership = await tx.tenantMember.findUnique({
+          where: {
+            tenantId_userId: {
+              tenantId: invitation.tenantId,
+              userId: existingUser.id,
+            },
+          },
+          select: { id: true },
+        });
+        if (existingMembership) {
+          throw new ConflictException(
+            'This account is already a member of this organization',
+          );
+        }
+      } else if (!input.passwordHash) {
         throw new BadRequestException(
           'Create a password to finish joining this workspace',
         );
@@ -676,10 +766,11 @@ export class OrganizationRepository {
         effectivePlan !== 'FREE' &&
         sub &&
         (sub.status === 'CANCELED' ||
-          (!sub.stripeSubscriptionId &&
+          ((sub.provider !== 'STRIPE' || !sub.stripeSubscriptionId) &&
             sub.currentPeriodEnd &&
             sub.currentPeriodEnd.getTime() <= nowMs) ||
-          (sub.stripeSubscriptionId &&
+          (sub.provider === 'STRIPE' &&
+            sub.stripeSubscriptionId &&
             sub.status === 'PAST_DUE' &&
             sub.currentPeriodEnd &&
             sub.currentPeriodEnd.getTime() + STRIPE_PAST_DUE_GRACE_MS <= nowMs))
@@ -689,54 +780,33 @@ export class OrganizationRepository {
 
       const maxMembers = getPlanDefinition(effectivePlan).limits.maxMembers;
       if (maxMembers !== null) {
-        const existingActiveMembership = existingUser
-          ? await tx.tenantMember.findFirst({
-              where: {
-                tenantId: invitation.tenantId,
-                userId: existingUser.id,
-                status: 'ACTIVE',
-              },
-              select: { id: true },
-            })
-          : null;
-
-        if (!existingActiveMembership) {
-          const activeMembers = await tx.tenantMember.count({
-            where: { tenantId: invitation.tenantId, status: 'ACTIVE' },
+        const activeMembers = await tx.tenantMember.count({
+          where: { tenantId: invitation.tenantId, status: 'ACTIVE' },
+        });
+        if (activeMembers + 1 > maxMembers) {
+          throw new ForbiddenException({
+            statusCode: 403,
+            code: 'PLAN_LIMIT_REACHED',
+            limitKey: 'maxMembers',
+            current: activeMembers,
+            limit: maxMembers,
+            currentPlan: effectivePlan,
+            requiredPlan: getNextUpgradePlan(effectivePlan),
+            message: `This workspace has reached its ${getPlanLabel(effectivePlan)} plan limit of ${maxMembers} team members. Ask an administrator to upgrade before accepting.`,
           });
-          if (activeMembers + 1 > maxMembers) {
-            throw new ForbiddenException({
-              statusCode: 403,
-              code: 'PLAN_LIMIT_REACHED',
-              limitKey: 'maxMembers',
-              current: activeMembers,
-              limit: maxMembers,
-              currentPlan: effectivePlan,
-              requiredPlan: getNextUpgradePlan(effectivePlan),
-              message: `This workspace has reached its ${getPlanLabel(effectivePlan)} plan limit of ${maxMembers} team members. Ask an administrator to upgrade before accepting.`,
-            });
-          }
         }
       }
 
-      const user = await tx.user.upsert({
-        where: { email: invitation.email },
-        update: {
-          ...(normalizedName ? { name: normalizedName } : {}),
-          ...(!existingUser?.passwordHash && input.passwordHash
-            ? { passwordHash: input.passwordHash }
-            : {}),
-          ...(input.preferredLocale !== undefined
-            ? { preferredLocale: input.preferredLocale }
-            : {}),
-        },
-        create: {
-          email: invitation.email,
-          name: normalizedName || fallbackName,
-          passwordHash: input.passwordHash ?? null,
-          preferredLocale: input.preferredLocale ?? null,
-        },
-      });
+      const user = existingUser
+        ? existingUser
+        : await tx.user.create({
+            data: {
+              email: invitation.email,
+              name: normalizedName || fallbackName,
+              passwordHash: input.passwordHash ?? null,
+              preferredLocale: input.preferredLocale ?? null,
+            },
+          });
 
       const claim = await tx.organizationInvitation.updateMany({
         where: {
@@ -756,16 +826,8 @@ export class OrganizationRepository {
 
       const resolvedRole =
         invitation.organizationRole?.baseRole ?? invitation.role;
-      const member = await tx.tenantMember.upsert({
-        where: {
-          tenantId_userId: { tenantId: invitation.tenantId, userId: user.id },
-        },
-        update: {
-          role: resolvedRole,
-          organizationRoleId: invitation.organizationRoleId,
-          status: 'ACTIVE',
-        },
-        create: {
+      const member = await tx.tenantMember.create({
+        data: {
           tenantId: invitation.tenantId,
           userId: user.id,
           role: resolvedRole,

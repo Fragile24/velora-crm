@@ -1,11 +1,15 @@
 import {
   BadRequestException,
   ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { AnalyticsWidget } from '../generated/prisma/client.js';
 import type { TenantDbService } from '../database/tenant-db.service.js';
-import type { ActiveActor } from '../tenancy/tenant-context.service.js';
+import type {
+  ActiveActor,
+  TenantContextService,
+} from '../tenancy/tenant-context.service.js';
 import { AnalyticsQueryEngineService } from './analytics-query-engine.service.js';
 import type {
   AnalyticsRepository,
@@ -100,21 +104,93 @@ describe('AnalyticsService', () => {
 
   it('toggles dashboard star for the active user', async () => {
     const initial = makeDashboard({ starredByUserIds: [] });
-    const updateDashboard = vi
+    const toggleStar = vi
       .fn()
       .mockResolvedValue({ ...initial, starredByUserIds: ['user-1'] });
     const repo = {
       findDashboardById: vi.fn().mockResolvedValue(initial),
-      updateDashboard,
+      toggleStar,
     } as unknown as AnalyticsRepository;
     const engine = {} as AnalyticsQueryEngineService;
     const service = new AnalyticsService(repo, engine);
 
     const updated = await service.toggleStar('dash-1', makeActor());
     expect(updated.starred).toBe(true);
-    expect(updateDashboard).toHaveBeenCalledWith('dash-1', {
-      starredByUserIds: ['user-1'],
+    expect(toggleStar).toHaveBeenCalledWith('dash-1', 'user-1');
+  });
+
+  it('prevents non-creator members from modifying or deleting another user dashboard', async () => {
+    const existing = makeDashboard({
+      isSystem: false,
+      visibility: 'ALL_USERS',
+      createdById: 'user-other',
     });
+    const repo = {
+      findDashboardById: vi.fn().mockResolvedValue(existing),
+      updateDashboard: vi.fn(),
+      deleteDashboard: vi.fn(),
+    } as unknown as AnalyticsRepository;
+    const service = new AnalyticsService(
+      repo,
+      {} as AnalyticsQueryEngineService,
+    );
+
+    const memberActor = makeActor({ userId: 'user-1', baseRole: 'MEMBER' });
+    await expect(
+      service.updateDashboard('dash-1', { name: 'Renamed' }, memberActor),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.deleteDashboard('dash-1', memberActor),
+    ).rejects.toThrow(ForbiddenException);
+
+    const adminActor = makeActor({ userId: 'user-admin', baseRole: 'ADMIN' });
+    (repo.deleteDashboard as ReturnType<typeof vi.fn>).mockResolvedValue(
+      undefined,
+    );
+    await expect(
+      service.deleteDashboard('dash-1', adminActor),
+    ).resolves.toBeUndefined();
+  });
+
+  it('hides marketing-metrics dashboard and CAMPAIGNS module when plan lacks campaigns', async () => {
+    const marketingDashboard: DashboardWithCount = {
+      ...makeDashboard({
+        id: 'dash-mkt',
+        slug: 'marketing-metrics',
+        name: 'Marketing Metrics',
+      }),
+      _count: { widgets: 4 },
+    };
+    const overviewDashboard: DashboardWithCount = {
+      ...makeDashboard({ id: 'dash-org', slug: 'org-overview' }),
+      _count: { widgets: 2 },
+    };
+    const repo = {
+      ensureSystemDashboards: vi.fn().mockResolvedValue(undefined),
+      listDashboards: vi
+        .fn()
+        .mockResolvedValue([overviewDashboard, marketingDashboard]),
+      findDashboardById: vi.fn().mockResolvedValue(marketingDashboard),
+    } as unknown as AnalyticsRepository;
+    const tenantContext = {
+      get: vi.fn().mockReturnValue({ plan: 'FREE' }),
+    } as unknown as TenantContextService;
+    const service = new AnalyticsService(
+      repo,
+      {} as AnalyticsQueryEngineService,
+      undefined,
+      tenantContext,
+    );
+
+    const catalog = service.getCatalog();
+    expect(Object.keys(catalog.modules)).not.toContain('CAMPAIGNS');
+
+    const visible = await service.listDashboards(makeActor());
+    expect(visible.map((d) => d.slug)).toEqual(['org-overview']);
+
+    await expect(
+      service.getDashboardDetail('dash-mkt', { dateRange: 'ALL_TIME' }, makeActor()),
+    ).rejects.toThrow(NotFoundException);
   });
 });
 
@@ -250,5 +326,91 @@ describe('AnalyticsQueryEngineService', () => {
     const quad = computed.get('w-quad');
     expect(quad?.kind === 'QUADRANT' && quad.points.length).toBe(2);
     expect(quad?.kind === 'QUADRANT' && quad.points[0].quadrant).toBe('TOP_RIGHT');
+  });
+
+  it('returns null deltaPercent for ALL_TIME KPI, ignores null values in AVG, and ratios LEADS comparator primary/secondary', async () => {
+    const mockTx = {
+      lead: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'l1',
+            ownerId: 'u1',
+            leadStatus: 'CONVERTED',
+            leadSource: 'WEB',
+            rating: 'HOT',
+            industry: 'SaaS',
+            annualRevenue: 200,
+            noOfEmployees: null,
+            createdAt: new Date('2026-12-01T00:00:00Z'),
+            owner: { name: 'Alex Rivera' },
+          },
+          {
+            id: 'l2',
+            ownerId: 'u1',
+            leadStatus: 'LOST',
+            leadSource: 'WEB',
+            rating: 'WARM',
+            industry: 'SaaS',
+            annualRevenue: null,
+            noOfEmployees: null,
+            createdAt: new Date('2026-12-02T00:00:00Z'),
+            owner: { name: 'Alex Rivera' },
+          },
+        ]),
+      },
+    };
+    const tenantDb = {
+      withTenant: vi
+        .fn()
+        .mockImplementation((fn: (tx: unknown, tenantId: string) => unknown) =>
+          fn(mockTx, 'tenant-1'),
+        ),
+    } as unknown as TenantDbService;
+    const engine = new AnalyticsQueryEngineService(tenantDb);
+
+    const makeLeadWidget = (
+      id: string,
+      type: AnalyticsWidget['type'],
+      style: string,
+      config: Record<string, unknown>,
+    ): AnalyticsWidget => ({
+      id,
+      tenantId: 'tenant-1',
+      dashboardId: 'dash-1',
+      title: id,
+      subtitle: null,
+      type,
+      style,
+      module: 'LEADS',
+      config: config as AnalyticsWidget['config'],
+      colSpan: 6,
+      position: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const computed = await engine.computeWidgets(
+      [
+        makeLeadWidget('w-avg', 'KPI', 'BASIC', {
+          aggregation: 'AVG',
+          measureField: 'annualRevenue',
+          unit: 'currency',
+        }),
+        makeLeadWidget('w-comp-leads', 'COMPARATOR', 'PAIRED_BAR', {
+          groupBy: 'owner',
+          unit: 'number',
+        }),
+      ],
+      { dateRange: 'ALL_TIME' },
+    );
+
+    const kpi = computed.get('w-avg');
+    expect(kpi?.kind === 'KPI' && kpi.deltaPercent).toBeNull();
+    expect(kpi?.kind === 'KPI' && kpi.value).toBe(200);
+
+    const comp = computed.get('w-comp-leads');
+    expect(comp?.kind === 'COMPARATOR' && comp.rows[0].primaryValue).toBe(1);
+    expect(comp?.kind === 'COMPARATOR' && comp.rows[0].secondaryValue).toBe(2);
+    expect(comp?.kind === 'COMPARATOR' && comp.rows[0].ratioPercent).toBe(50);
   });
 });

@@ -98,6 +98,8 @@ export interface PublicInvitationPreview {
   invitedBy: { name: string; email: string } | null;
   existingUserName: string | null;
   existingUserHasPassword: boolean;
+  requiresSignIn?: boolean;
+  signedInMatchesEmail?: boolean;
 }
 
 export interface AcceptInvitationResult {

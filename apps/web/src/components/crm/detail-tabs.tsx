@@ -20,7 +20,7 @@ export function DetailTabs({
   timeline?: ReactNode;
 }) {
   const { can } = useTenant();
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const showTimeline = Boolean(timeline) && can("history:read");
 
   if (!showTimeline) {
@@ -30,7 +30,10 @@ export function DetailTabs({
   return (
     <Tabs defaultValue="overview" className="flex flex-col gap-5">
       <div className="no-print flex items-center justify-between gap-4">
-        <TabsList aria-label="Record views" className="detail-tabs-list">
+        <TabsList
+          aria-label={tr("Record views", "Chế độ xem bản ghi")}
+          className="detail-tabs-list"
+        >
           <TabsTab value="overview" className="detail-tab">
             <TabsTabIcon>
               <LayoutDashboardIcon className="h-4 w-4" aria-hidden="true" />

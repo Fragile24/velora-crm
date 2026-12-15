@@ -38,6 +38,9 @@ interface DealsTableProps {
   sortOrder: SortOrder;
   onSortChange: (sortKey: string) => void;
   onRequestDelete: (deal: DealRecord) => void;
+  canCreate?: boolean;
+  canUpdate?: boolean;
+  canDelete?: boolean;
   loading?: boolean;
   onResetFilters?: () => void;
   topBar?: ReactNode;
@@ -51,6 +54,9 @@ export function DealsTable({
   sortOrder,
   onSortChange,
   onRequestDelete,
+  canCreate = true,
+  canUpdate = true,
+  canDelete = true,
   loading,
   onResetFilters,
   topBar,
@@ -197,26 +203,32 @@ export function DealsTable({
               </MenuItemIcon>
               {tr("View Deal", "Xem cơ hội")}
             </MenuItem>
-            <MenuItem
-              render={<Link href={`/deals/${deal.id}/edit`} />}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
-            >
-              <MenuItemIcon>
-                <PencilIcon className="h-4 w-4" aria-hidden="true" />
-              </MenuItemIcon>
-              {tr("Modify Deal", "Chỉnh sửa cơ hội")}
-            </MenuItem>
-            <MenuSeparator className="my-1 h-px bg-slate-100" />
-            <MenuItem
-              destructive
-              onSelect={() => onRequestDelete(deal)}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 data-highlighted:bg-red-50"
-            >
-              <MenuItemIcon>
-                <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-              </MenuItemIcon>
-              {tr("Delete Deal", "Xóa cơ hội")}
-            </MenuItem>
+            {canUpdate ? (
+              <MenuItem
+                render={<Link href={`/deals/${deal.id}/edit`} />}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
+              >
+                <MenuItemIcon>
+                  <PencilIcon className="h-4 w-4" aria-hidden="true" />
+                </MenuItemIcon>
+                {tr("Modify Deal", "Chỉnh sửa cơ hội")}
+              </MenuItem>
+            ) : null}
+            {canDelete ? (
+              <>
+                <MenuSeparator className="my-1 h-px bg-slate-100" />
+                <MenuItem
+                  destructive
+                  onSelect={() => onRequestDelete(deal)}
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 data-highlighted:bg-red-50"
+                >
+                  <MenuItemIcon>
+                    <Trash2Icon className="h-4 w-4" aria-hidden="true" />
+                  </MenuItemIcon>
+                  {tr("Delete Deal", "Xóa cơ hội")}
+                </MenuItem>
+              </>
+            ) : null}
           </MenuContent>
         </Menu>
       )}
@@ -238,12 +250,14 @@ export function DealsTable({
                 {tr("Reset filters", "Đặt lại bộ lọc")}
               </button>
             ) : null}
-            <Link
-              href="/deals/new"
-              className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
-            >
-              {tr("Create Deal", "Tạo cơ hội")}
-            </Link>
+            {canCreate ? (
+              <Link
+                href="/deals/new"
+                className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
+              >
+                {tr("Create Deal", "Tạo cơ hội")}
+              </Link>
+            ) : null}
           </div>
         </div>
       }

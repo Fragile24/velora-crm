@@ -92,7 +92,11 @@ export function TenantInspectorPanel({
         className="mt-4 space-y-5"
       >
         <TabsList
-          aria-label="Workspace operations sections"
+          aria-label={
+            isVi
+              ? "Các mục vận hành không gian làm việc"
+              : "Workspace operations sections"
+          }
           className="org-tablist flex flex-nowrap items-center gap-1 overflow-x-auto border-b border-[var(--border-subtle)]"
         >
           <TabsTab value="health" className="org-tab">

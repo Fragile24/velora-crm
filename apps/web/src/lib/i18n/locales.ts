@@ -74,6 +74,122 @@ export const FISCAL_MONTH_OPTIONS = [
   { value: "12", label: "December" },
 ] as const;
 
+const CURRENCY_LABELS_VI: Record<string, string> = {
+  USD: "USD — Đô la Mỹ ($)",
+  EUR: "EUR — Euro (€)",
+  GBP: "GBP — Bảng Anh (£)",
+  VND: "VND — Đồng Việt Nam (₫)",
+  JPY: "JPY — Yên Nhật (¥)",
+  CAD: "CAD — Đô la Canada (CA$)",
+  AUD: "AUD — Đô la Úc (A$)",
+  SGD: "SGD — Đô la Singapore (S$)",
+  CHF: "CHF — Franc Thụy Sĩ (CHF)",
+  BRL: "BRL — Real Brazil (R$)",
+};
+
+const TIMEZONE_LABELS_VI: Record<string, string> = {
+  UTC: "UTC (Giờ phối hợp quốc tế)",
+  "America/New_York": "America/New_York (Giờ miền Đông Hoa Kỳ)",
+  "America/Chicago": "America/Chicago (Giờ miền Trung Hoa Kỳ)",
+  "America/Denver": "America/Denver (Giờ miền Núi Hoa Kỳ)",
+  "America/Los_Angeles": "America/Los_Angeles (Giờ Thái Bình Dương)",
+  "America/Sao_Paulo": "America/Sao_Paulo (Brasília)",
+  "Europe/London": "Europe/London (GMT/BST)",
+  "Europe/Paris": "Europe/Paris (CET/CEST)",
+  "Europe/Berlin": "Europe/Berlin (CET/CEST)",
+  "Asia/Ho_Chi_Minh": "Asia/Ho_Chi_Minh (Giờ Đông Dương)",
+  "Asia/Singapore": "Asia/Singapore (SGT)",
+  "Asia/Tokyo": "Asia/Tokyo (JST)",
+  "Asia/Seoul": "Asia/Seoul (KST)",
+  "Australia/Sydney": "Australia/Sydney (AEST/AEDT)",
+};
+
+const TIME_FORMAT_LABELS_VI: Record<string, string> = {
+  "24h": "24 giờ (14:30)",
+  "12h": "12 giờ (2:30 CH)",
+};
+
+const WEEK_START_LABELS_VI: Record<string, string> = {
+  "1": "Thứ Hai",
+  "0": "Chủ Nhật",
+  "6": "Thứ Bảy",
+};
+
+const FISCAL_MONTH_LABELS_VI: Record<string, string> = {
+  "1": "Tháng 1",
+  "2": "Tháng 2",
+  "3": "Tháng 3",
+  "4": "Tháng 4",
+  "5": "Tháng 5",
+  "6": "Tháng 6",
+  "7": "Tháng 7",
+  "8": "Tháng 8",
+  "9": "Tháng 9",
+  "10": "Tháng 10",
+  "11": "Tháng 11",
+  "12": "Tháng 12",
+};
+
+export function getLocalizedCurrencyOptions(
+  locale: LocaleCode,
+): { value: string; label: string }[] {
+  return SUPPORTED_CURRENCIES.map((item) => ({
+    value: item.value,
+    label:
+      locale === "vi"
+        ? (CURRENCY_LABELS_VI[item.value] ?? item.label)
+        : item.label,
+  }));
+}
+
+export function getLocalizedTimezoneOptions(
+  locale: LocaleCode,
+): { value: string; label: string }[] {
+  return COMMON_TIMEZONES.map((item) => ({
+    value: item.value,
+    label:
+      locale === "vi"
+        ? (TIMEZONE_LABELS_VI[item.value] ?? item.label)
+        : item.label,
+  }));
+}
+
+export function getLocalizedTimeFormatOptions(
+  locale: LocaleCode,
+): { value: string; label: string }[] {
+  return TIME_FORMAT_OPTIONS.map((item) => ({
+    value: item.value,
+    label:
+      locale === "vi"
+        ? (TIME_FORMAT_LABELS_VI[item.value] ?? item.label)
+        : item.label,
+  }));
+}
+
+export function getLocalizedWeekStartOptions(
+  locale: LocaleCode,
+): { value: string; label: string }[] {
+  return WEEK_START_OPTIONS.map((item) => ({
+    value: item.value,
+    label:
+      locale === "vi"
+        ? (WEEK_START_LABELS_VI[item.value] ?? item.label)
+        : item.label,
+  }));
+}
+
+export function getLocalizedFiscalMonthOptions(
+  locale: LocaleCode,
+): { value: string; label: string }[] {
+  return FISCAL_MONTH_OPTIONS.map((item) => ({
+    value: item.value,
+    label:
+      locale === "vi"
+        ? (FISCAL_MONTH_LABELS_VI[item.value] ?? item.label)
+        : item.label,
+  }));
+}
+
 export function isSupportedLocale(code: string | null | undefined): code is LocaleCode {
   return SUPPORTED_LOCALES.some((locale) => locale.code === code);
 }

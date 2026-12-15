@@ -133,4 +133,35 @@ describe('OrganizationRolesService', () => {
       PERMISSIONS.INVITATIONS_CREATE,
     ]);
   });
+
+  it('blocks non-Owners from deleting ADMIN-tier custom roles and assigning unheld permissions', async () => {
+    repo.findRoleById.mockResolvedValue({
+      id: 'r_ops_admin',
+      name: 'Ops Admin',
+      slug: 'ops-admin',
+      isSystem: false,
+      baseRole: 'ADMIN',
+      permissions: [PERMISSIONS.LEADS_READ],
+      _count: { members: 0 },
+    });
+
+    await expect(
+      service.deleteRole('r_ops_admin', ADMIN_ACTOR),
+    ).rejects.toThrow(ForbiddenException);
+
+    const limitedAdmin = {
+      ...ADMIN_ACTOR,
+      permissions: [PERMISSIONS.LEADS_READ],
+    };
+    await expect(
+      service.createRole(
+        {
+          name: 'Privilege Escalator',
+          baseRole: 'MEMBER',
+          permissions: [PERMISSIONS.LEADS_READ, PERMISSIONS.ROLES_MANAGE],
+        },
+        limitedAdmin,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
 });

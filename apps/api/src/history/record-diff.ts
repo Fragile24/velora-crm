@@ -46,9 +46,12 @@ export function buildHistoryChanges<T>(
   const changes: HistoryChange[] = [];
 
   for (const field of fields) {
+    if (field.compare && field.compare(before) === field.compare(after)) {
+      continue;
+    }
     const from = formatHistoryValue(field.get(before));
     const to = formatHistoryValue(field.get(after));
-    if (from === to) continue;
+    if (from === to && !field.compare) continue;
 
     changes.push({
       field: field.key,

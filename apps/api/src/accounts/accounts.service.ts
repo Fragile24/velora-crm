@@ -10,7 +10,10 @@ import {
   type PaginatedResponse,
   parseSortOrder,
 } from '../common/pagination/pagination.util.js';
-import { normalizeOptionalAvatarUrl } from '../common/validation/url.util.js';
+import {
+  normalizeOptionalAvatarUrl,
+  normalizeOptionalHttpUrl,
+} from '../common/validation/url.util.js';
 import type { AccountType, Prisma } from '../generated/prisma/client.js';
 import { AccountsRepository } from './accounts.repository.js';
 import {
@@ -100,6 +103,9 @@ export class AccountsService {
   async massUpdate(
     dto: MassUpdateAccountsDto,
   ): Promise<{ updatedCount: number }> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
 
     if (!ACCOUNT_MASS_UPDATABLE_FIELDS.includes(dto.field)) {
@@ -141,15 +147,21 @@ export class AccountsService {
   }
 
   massDelete(dto: MassDeleteAccountsDto): Promise<{ deletedCount: number }> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
     return this.accountsRepository.massDelete(target);
   }
 
   async exportAccounts(dto: ExportAccountsDto) {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const format = dto.format === 'json' ? 'json' : 'csv';
-    const target: ResolvedBulkTarget = dto.ids?.length
+    const target: ResolvedBulkTarget = dto.ids !== undefined
       ? { ids: this.dedupeIds(dto.ids) }
-      : { filters: parseAccountFilterParams(dto.filters) };
+      : { filters: parseAccountFilterParams(dto.filters, true) };
 
     const sortBy: AccountSortField = ACCOUNT_SORT_FIELDS.includes(
       dto.sortBy as AccountSortField,
@@ -172,7 +184,7 @@ export class AccountsService {
 
   private resolveBulkTarget(dto: BulkAccountTargetDto): ResolvedBulkTarget {
     if (dto.selectAllMatching) {
-      return { filters: parseAccountFilterParams(dto.filters) };
+      return { filters: parseAccountFilterParams(dto.filters, true) };
     }
     const ids = this.dedupeIds(dto.ids ?? []);
     if (ids.length === 0) {
@@ -183,8 +195,26 @@ export class AccountsService {
     return { ids };
   }
 
-  private dedupeIds(ids: string[]): string[] {
-    return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  private dedupeIds(ids: unknown): string[] {
+    if (!Array.isArray(ids)) {
+      throw new BadRequestException('ids must be an array');
+    }
+    return [
+      ...new Set(
+        ids
+          .map((id) => {
+            if (typeof id !== 'string') {
+              throw new BadRequestException('ids must be strings');
+            }
+            return id.trim();
+          })
+          .filter(Boolean),
+      ),
+    ];
+  }
+
+  private isPlainObject(value: unknown): value is Record<string, unknown> {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value));
   }
 
   private normalizeOptionalString(value: unknown): string | null | undefined {
@@ -208,13 +238,23 @@ export class AccountsService {
         `${fieldName} must be a non-negative number`,
       );
     }
-    return integerOnly ? Math.round(parsed) : parsed;
+    const normalized = integerOnly ? Math.round(parsed) : parsed;
+    if (integerOnly && normalized > 2_147_483_647) {
+      throw new BadRequestException(`${fieldName} is out of range`);
+    }
+    if (!integerOnly && normalized >= 1e13) {
+      throw new BadRequestException(`${fieldName} is out of range`);
+    }
+    return normalized;
   }
 
   private normalizeAccountPayload(
     input: UpdateAccountDto,
     requireCoreFields: boolean,
   ): UpdateAccountDto {
+    if (!this.isPlainObject(input)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const name = this.normalizeOptionalString(input.name);
 
     if (requireCoreFields) {
@@ -245,7 +285,7 @@ export class AccountsService {
       email,
       phone: this.normalizeOptionalString(input.phone),
       fax: this.normalizeOptionalString(input.fax),
-      website: this.normalizeOptionalString(input.website),
+      website: normalizeOptionalHttpUrl(input.website, 'Website'),
       noOfEmployees: this.normalizeOptionalNumber(
         input.noOfEmployees,
         'No. of Employees',

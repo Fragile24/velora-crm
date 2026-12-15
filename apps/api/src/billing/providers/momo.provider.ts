@@ -1,10 +1,12 @@
-import { BadGatewayException } from '@nestjs/common';
+import { BadGatewayException, Logger } from '@nestjs/common';
 import { getBillingWebUrls, getMomoConfig } from '../billing.config.js';
 import {
   buildMomoCreateSignature,
   buildMomoIpnSignature,
 } from './momo.signature.js';
 import { safeEqualHex } from './signature.util.js';
+
+const momoLogger = new Logger('MomoProvider');
 
 export interface MomoCreateInput {
   paymentId: string;
@@ -111,9 +113,10 @@ export async function createMomoPayment(
 
   const resultCode = payload.resultCode ?? -1;
   if (resultCode !== 0) {
-    throw new BadGatewayException(
-      payload.message ?? 'MoMo rejected this payment request.',
+    momoLogger.warn(
+      `MoMo payment create failed (code=${resultCode}): ${payload.message ?? 'unknown'}`,
     );
+    throw new BadGatewayException('MoMo rejected this payment request.');
   }
 
   return {
@@ -142,8 +145,17 @@ export interface MomoIpnPayload extends MomoApiPayload {
 
 export function verifyMomoIpn(payload: MomoIpnPayload): boolean {
   const config = getMomoConfig();
-  if (!config.enabled || !payload.signature) return false;
-  if (payload.partnerCode && payload.partnerCode !== config.partnerCode) {
+  if (
+    !config.enabled ||
+    !payload ||
+    typeof payload !== 'object' ||
+    Array.isArray(payload) ||
+    typeof payload.signature !== 'string' ||
+    !payload.signature
+  ) {
+    return false;
+  }
+  if (payload.partnerCode !== config.partnerCode) {
     return false;
   }
 

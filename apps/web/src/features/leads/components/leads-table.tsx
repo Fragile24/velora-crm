@@ -43,6 +43,9 @@ interface LeadsTableProps {
   sortOrder: SortOrder;
   onSortChange: (sortKey: string) => void;
   onRequestDelete: (lead: LeadRecord) => void;
+  canCreate?: boolean;
+  canUpdate?: boolean;
+  canDelete?: boolean;
   loading?: boolean;
   onResetFilters?: () => void;
   topBar?: ReactNode;
@@ -56,6 +59,9 @@ export function LeadsTable({
   sortOrder,
   onSortChange,
   onRequestDelete,
+  canCreate = true,
+  canUpdate = true,
+  canDelete = true,
   loading,
   onResetFilters,
   topBar,
@@ -245,26 +251,32 @@ export function LeadsTable({
               </MenuItemIcon>
               {tr("View Lead", "Xem chi tiết")}
             </MenuItem>
-            <MenuItem
-              render={<Link href={`/leads/${lead.id}/edit`} />}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
-            >
-              <MenuItemIcon>
-                <PencilIcon className="h-4 w-4" aria-hidden="true" />
-              </MenuItemIcon>
-              {tr("Modify Lead", "Chỉnh sửa")}
-            </MenuItem>
-            <MenuSeparator className="my-1 h-px bg-slate-100" />
-            <MenuItem
-              destructive
-              onSelect={() => onRequestDelete(lead)}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 data-highlighted:bg-red-50"
-            >
-              <MenuItemIcon>
-                <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-              </MenuItemIcon>
-              {tr("Delete Lead", "Xóa")}
-            </MenuItem>
+            {canUpdate ? (
+              <MenuItem
+                render={<Link href={`/leads/${lead.id}/edit`} />}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
+              >
+                <MenuItemIcon>
+                  <PencilIcon className="h-4 w-4" aria-hidden="true" />
+                </MenuItemIcon>
+                {tr("Modify Lead", "Chỉnh sửa")}
+              </MenuItem>
+            ) : null}
+            {canDelete ? (
+              <>
+                <MenuSeparator className="my-1 h-px bg-slate-100" />
+                <MenuItem
+                  destructive
+                  onSelect={() => onRequestDelete(lead)}
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 data-highlighted:bg-red-50"
+                >
+                  <MenuItemIcon>
+                    <Trash2Icon className="h-4 w-4" aria-hidden="true" />
+                  </MenuItemIcon>
+                  {tr("Delete Lead", "Xóa")}
+                </MenuItem>
+              </>
+            ) : null}
           </MenuContent>
         </Menu>
       )}
@@ -286,12 +298,14 @@ export function LeadsTable({
                 {tr("Reset filters", "Đặt lại bộ lọc")}
               </button>
             ) : null}
-            <Link
-              href="/leads/new"
-              className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
-            >
-              {tr("Create Lead", "Tạo khách hàng tiềm năng")}
-            </Link>
+            {canCreate ? (
+              <Link
+                href="/leads/new"
+                className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
+              >
+                {tr("Create Lead", "Tạo khách hàng tiềm năng")}
+              </Link>
+            ) : null}
           </div>
         </div>
       }

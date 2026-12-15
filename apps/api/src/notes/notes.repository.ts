@@ -31,6 +31,7 @@ export class NotesRepository {
         where: { tenantId, entityType, entityId },
         include: AUTHOR_INCLUDE,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 200,
       }),
     );
   }

@@ -128,10 +128,11 @@ export class OrganizationController {
   @Get('invitations')
   @RequirePermissions(PERMISSIONS.INVITATIONS_READ)
   listInvitations(
+    @CurrentActor() actor: ActiveActor,
     @Query('status') status?: string,
     @Query('search') search?: string,
   ) {
-    return this.invitationsService.listInvitations({ status, search });
+    return this.invitationsService.listInvitations({ status, search }, actor);
   }
 
   @Post('invitations/bulk')

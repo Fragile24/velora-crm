@@ -39,6 +39,9 @@ interface ContactsTableProps {
   sortOrder: SortOrder;
   onSortChange: (sortKey: string) => void;
   onRequestDelete: (contact: ContactRecord) => void;
+  canCreate?: boolean;
+  canUpdate?: boolean;
+  canDelete?: boolean;
   loading?: boolean;
   onResetFilters?: () => void;
   topBar?: ReactNode;
@@ -52,6 +55,9 @@ export function ContactsTable({
   sortOrder,
   onSortChange,
   onRequestDelete,
+  canCreate = true,
+  canUpdate = true,
+  canDelete = true,
   loading,
   onResetFilters,
   topBar,
@@ -222,26 +228,32 @@ export function ContactsTable({
               </MenuItemIcon>
               {tr("View Contact", "Xem liên hệ")}
             </MenuItem>
-            <MenuItem
-              render={<Link href={`/contacts/${contact.id}/edit`} />}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
-            >
-              <MenuItemIcon>
-                <PencilIcon className="h-4 w-4" aria-hidden="true" />
-              </MenuItemIcon>
-              {tr("Modify Contact", "Chỉnh sửa liên hệ")}
-            </MenuItem>
-            <MenuSeparator className="my-1 h-px bg-slate-100" />
-            <MenuItem
-              destructive
-              onSelect={() => onRequestDelete(contact)}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 data-highlighted:bg-red-50"
-            >
-              <MenuItemIcon>
-                <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-              </MenuItemIcon>
-              {tr("Delete Contact", "Xóa liên hệ")}
-            </MenuItem>
+            {canUpdate ? (
+              <MenuItem
+                render={<Link href={`/contacts/${contact.id}/edit`} />}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-700 data-highlighted:bg-slate-100"
+              >
+                <MenuItemIcon>
+                  <PencilIcon className="h-4 w-4" aria-hidden="true" />
+                </MenuItemIcon>
+                {tr("Modify Contact", "Chỉnh sửa liên hệ")}
+              </MenuItem>
+            ) : null}
+            {canDelete ? (
+              <>
+                <MenuSeparator className="my-1 h-px bg-slate-100" />
+                <MenuItem
+                  destructive
+                  onSelect={() => onRequestDelete(contact)}
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 data-highlighted:bg-red-50"
+                >
+                  <MenuItemIcon>
+                    <Trash2Icon className="h-4 w-4" aria-hidden="true" />
+                  </MenuItemIcon>
+                  {tr("Delete Contact", "Xóa liên hệ")}
+                </MenuItem>
+              </>
+            ) : null}
           </MenuContent>
         </Menu>
       )}
@@ -263,12 +275,14 @@ export function ContactsTable({
                 {tr("Reset filters", "Đặt lại bộ lọc")}
               </button>
             ) : null}
-            <Link
-              href="/contacts/new"
-              className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
-            >
-              {tr("Create Contact", "Tạo liên hệ")}
-            </Link>
+            {canCreate ? (
+              <Link
+                href="/contacts/new"
+                className="inline-flex h-8 items-center rounded-md bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800"
+              >
+                {tr("Create Contact", "Tạo liên hệ")}
+              </Link>
+            ) : null}
           </div>
         </div>
       }

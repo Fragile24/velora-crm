@@ -143,12 +143,9 @@ export function CreateOrganizationDialog({
       const created = await createOrganizationWorkspace(tenantSlug, {
         name: name.trim(),
         slug: slug.trim().toLowerCase(),
-        plan: "FREE",
         defaultLocale,
         timezone,
         defaultCurrency,
-        ownerEmail: ownerEmail.trim() || undefined,
-        ownerName: ownerName.trim() || undefined,
       });
       toast.success(
         tr(

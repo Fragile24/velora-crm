@@ -46,7 +46,8 @@ export function BillingPanel() {
   const [overview, setOverview] = useState<BillingOverview | null>(
     () => peekApiCache<BillingOverview>("/api/billing", tenantSlug) ?? null,
   );
-  const [loading, setLoading] = useState(() => !overview);
+  const [rawLoading, setLoading] = useState(() => canRead && !overview);
+  const loading = canRead && rawLoading;
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [interval, setInterval] = useState<BillingInterval>("MONTHLY");
@@ -60,7 +61,10 @@ export function BillingPanel() {
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!canRead) return;
+    if (!canRead) {
+      setLoading(false);
+      return;
+    }
     invalidateApiCache(["/api/billing"]);
     try {
       const data = await fetchBillingOverview(tenantSlug);
@@ -81,7 +85,9 @@ export function BillingPanel() {
   }, [canRead, locale, tenantSlug]);
 
   useEffect(() => {
-    if (!canRead) return;
+    if (!canRead) {
+      return;
+    }
     let active = true;
     fetchBillingOverview(tenantSlug)
       .then((data) => {

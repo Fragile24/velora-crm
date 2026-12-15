@@ -92,6 +92,9 @@ export class CampaignsService {
   async massUpdate(
     dto: MassUpdateCampaignsDto,
   ): Promise<{ updatedCount: number }> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
 
     if (!CAMPAIGN_MASS_UPDATABLE_FIELDS.includes(dto.field)) {
@@ -147,15 +150,21 @@ export class CampaignsService {
   massDelete(
     dto: MassDeleteCampaignsDto,
   ): Promise<{ deletedCount: number }> {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const target = this.resolveBulkTarget(dto);
     return this.campaignsRepository.massDelete(target);
   }
 
   async exportCampaigns(dto: ExportCampaignsDto) {
+    if (!this.isPlainObject(dto)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const format = dto.format === 'json' ? 'json' : 'csv';
-    const target: ResolvedBulkTarget = dto.ids?.length
+    const target: ResolvedBulkTarget = dto.ids !== undefined
       ? { ids: this.dedupeIds(dto.ids) }
-      : { filters: parseCampaignFilterParams(dto.filters) };
+      : { filters: parseCampaignFilterParams(dto.filters, true) };
 
     const sortBy: CampaignSortField = CAMPAIGN_SORT_FIELDS.includes(
       dto.sortBy as CampaignSortField,
@@ -178,7 +187,7 @@ export class CampaignsService {
 
   private resolveBulkTarget(dto: BulkCampaignTargetDto): ResolvedBulkTarget {
     if (dto.selectAllMatching) {
-      return { filters: parseCampaignFilterParams(dto.filters) };
+      return { filters: parseCampaignFilterParams(dto.filters, true) };
     }
     const ids = this.dedupeIds(dto.ids ?? []);
     if (ids.length === 0) {
@@ -189,8 +198,26 @@ export class CampaignsService {
     return { ids };
   }
 
-  private dedupeIds(ids: string[]): string[] {
-    return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  private dedupeIds(ids: unknown): string[] {
+    if (!Array.isArray(ids)) {
+      throw new BadRequestException('ids must be an array');
+    }
+    return [
+      ...new Set(
+        ids
+          .map((id) => {
+            if (typeof id !== 'string') {
+              throw new BadRequestException('ids must be strings');
+            }
+            return id.trim();
+          })
+          .filter(Boolean),
+      ),
+    ];
+  }
+
+  private isPlainObject(value: unknown): value is Record<string, unknown> {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value));
   }
 
   private normalizeOptionalString(value: unknown): string | null | undefined {
@@ -213,6 +240,9 @@ export class CampaignsService {
         `${fieldName} must be a non-negative number`,
       );
     }
+    if (parsed >= 1e13) {
+      throw new BadRequestException(`${fieldName} is out of range`);
+    }
     return parsed;
   }
 
@@ -233,6 +263,9 @@ export class CampaignsService {
     input: UpdateCampaignDto,
     requireCoreFields: boolean,
   ): UpdateCampaignDto {
+    if (!this.isPlainObject(input)) {
+      throw new BadRequestException('Request body must be an object');
+    }
     const name = this.normalizeOptionalString(input.name);
     if (requireCoreFields) {
       if (!name) throw new BadRequestException('Campaign Name is required');

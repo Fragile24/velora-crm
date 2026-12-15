@@ -6,7 +6,7 @@ Workspace plans are billed through three channels:
 | --- | --- | --- | --- |
 | Stripe Checkout | Recurring card subscription | `BILLING_STRIPE_CURRENCY` (default `usd`) | Stripe webhook |
 | MoMo | One-time period purchase | VND | MoMo IPN webhook |
-| Bank transfer | One-time period purchase | VND | Owner/admin confirms in the app |
+| Bank transfer | One-time period purchase | VND | Platform billing reviewer confirms |
 
 Stripe owns renewals for card subscriptions. MoMo and bank transfers activate
 or extend the plan for one period at a time; the workspace returns to Free when
@@ -83,9 +83,10 @@ account name, and display name. Each payment gets a short reference such as
 
 The Billing tab shows a VietQR image (served by `img.vietqr.io`), the amount,
 account details, and the note. The customer sends the transfer and clicks
-"I've transferred". An owner or admin then confirms or rejects it from the
-payment history. Confirming activates the plan immediately; rejecting closes
-the payment without changing the plan.
+"I've transferred". A configured billing reviewer (`BILLING_ADMIN_EMAILS` or
+`PLATFORM_ADMIN_EMAILS`) then confirms or rejects it (from the workspace's
+Billing tab or `/platform-admin`). Confirming activates the plan immediately;
+rejecting closes the payment without changing the plan.
 
 Bank reconciliation is manual. To automate it, add a provider callback that
 matches the transfer note to `billing_payments.reference` and calls the same
@@ -118,7 +119,5 @@ organization audit log and shown in the Audit tab.
 ## Known limits
 
 - Refunds and tax invoices are not implemented.
-- A paid period ends only when billing is opened (`expireIfNeeded`) because the
-  API has no scheduled job yet. Add a daily job to downgrade expired periods if
-  plan access must be enforced elsewhere.
-- Bank transfers require an owner or admin to confirm the transfer.
+- Paid periods automatically expire and revert to Starter both on workspace entry (`TenantGuard`) and when opening billing (`BillingRepository.expireIfNeeded`).
+- Bank transfers require a platform billing reviewer (`BILLING_ADMIN_EMAILS` or `PLATFORM_ADMIN_EMAILS`) to confirm the transfer.

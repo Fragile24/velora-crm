@@ -16,7 +16,15 @@ export function normalizeOptionalHttpUrl(
 ): string | null | undefined {
   if (value === undefined) return undefined;
   if (value === null) return null;
-  if (typeof value !== 'string') return null;
+  if (typeof value !== 'string') {
+    throw new BadRequestException(`${fieldName} must be a string`);
+  }
+
+  if (/\p{Cc}/u.test(value)) {
+    throw new BadRequestException(
+      `${fieldName} must not contain control characters`,
+    );
+  }
 
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -39,7 +47,7 @@ export function normalizeOptionalHttpUrl(
     );
   }
 
-  return trimmed;
+  return parsed.toString();
 }
 
 /**
@@ -53,7 +61,9 @@ export function normalizeOptionalAvatarUrl(
 ): string | null | undefined {
   if (value === undefined) return undefined;
   if (value === null) return null;
-  if (typeof value !== 'string') return null;
+  if (typeof value !== 'string') {
+    throw new BadRequestException(`${fieldName} must be a string`);
+  }
 
   const trimmed = value.trim();
   if (!trimmed) return null;

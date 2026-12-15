@@ -8,6 +8,10 @@ import {
 import { hashPassword, validatePassword } from '../auth/password.util.js';
 import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import type { MemberRole, MemberStatus } from '../generated/prisma/client.js';
+import {
+  ROLE_RANK,
+  resolveEffectivePermissions,
+} from '../rbac/permissions.constants.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import type {
   CreateMemberAccountDto,
@@ -24,6 +28,7 @@ const VALID_ROLES = new Set<MemberRole>(['OWNER', 'ADMIN', 'MEMBER', 'VIEWER']);
 const VALID_STATUSES = new Set<MemberStatus>(['ACTIVE', 'SUSPENDED']);
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_NAME_LENGTH = 120;
+const MAX_MEMBER_TEXT_LENGTH = 120;
 
 @Injectable()
 export class OrganizationMembersService {
@@ -74,11 +79,16 @@ export class OrganizationMembersService {
   }
 
   async createMemberAccount(
-    input: CreateMemberAccountDto,
+    rawInput: CreateMemberAccountDto,
     actor: ActiveActor,
   ): Promise<CreateMemberAccountResponseDto> {
-    const name = input?.name?.trim();
-    const email = input?.email?.trim().toLowerCase();
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as CreateMemberAccountDto);
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
+    const email =
+      typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
 
     if (!name) throw new BadRequestException('Name is required');
     if (name.length > MAX_NAME_LENGTH) {
@@ -90,14 +100,30 @@ export class OrganizationMembersService {
       throw new BadRequestException('Enter a valid email address');
     }
 
-    const passwordError = validatePassword(input?.password);
+    const passwordError = validatePassword(input.password);
     if (passwordError) throw new BadRequestException(passwordError);
+
+    if (
+      input.jobTitle !== undefined &&
+      input.jobTitle !== null &&
+      typeof input.jobTitle !== 'string'
+    ) {
+      throw new BadRequestException('Job title must be a string');
+    }
+    if (
+      input.department !== undefined &&
+      input.department !== null &&
+      typeof input.department !== 'string'
+    ) {
+      throw new BadRequestException('Department must be a string');
+    }
 
     await this.repository.ensureSystemRoles();
 
     let role: MemberRole = 'MEMBER';
     let organizationRoleId: string | null = null;
     let roleLabel = 'Member';
+    let targetPermissions: string[] = resolveEffectivePermissions('MEMBER');
 
     if (input.organizationRoleId) {
       const organizationRole = await this.repository.findRoleById(
@@ -112,6 +138,10 @@ export class OrganizationMembersService {
       role = organizationRole.baseRole;
       organizationRoleId = organizationRole.id;
       roleLabel = organizationRole.name;
+      targetPermissions = resolveEffectivePermissions(
+        organizationRole.baseRole,
+        organizationRole.permissions,
+      );
     } else {
       if (input.role !== undefined && !VALID_ROLES.has(input.role)) {
         throw new BadRequestException(`Invalid role "${input.role}"`);
@@ -121,11 +151,13 @@ export class OrganizationMembersService {
       role = input.role ?? systemRole?.baseRole ?? 'MEMBER';
       organizationRoleId = systemRole?.id ?? null;
       roleLabel = systemRole?.name ?? role;
+      targetPermissions = resolveEffectivePermissions(
+        role,
+        systemRole?.permissions,
+      );
     }
 
-    if (role === 'OWNER' && actor.baseRole !== 'OWNER') {
-      throw new ForbiddenException('Only an Owner can create Owner accounts');
-    }
+    this.assertCanAssignRole(actor, role, targetPermissions, 'create');
 
     const createAccount = async () => {
       await this.entitlements?.assertMemberCapacity(1);
@@ -137,8 +169,9 @@ export class OrganizationMembersService {
           passwordHash: hashPassword(input.password as string),
           role,
           organizationRoleId,
-          jobTitle: input.jobTitle?.trim() || null,
-          department: input.department?.trim() || null,
+          jobTitle: input.jobTitle?.trim().slice(0, MAX_MEMBER_TEXT_LENGTH) || null,
+          department:
+            input.department?.trim().slice(0, MAX_MEMBER_TEXT_LENGTH) || null,
           roleLabel,
         },
         {
@@ -163,12 +196,39 @@ export class OrganizationMembersService {
 
   async updateMember(
     memberId: string,
-    input: UpdateMemberDto,
+    rawInput: UpdateMemberDto,
     actor?: ActiveActor,
   ): Promise<OrganizationMemberResponseDto> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as UpdateMemberDto);
     const target = await this.repository.findMemberById(memberId);
     if (!target) {
       throw new NotFoundException('Organization member not found');
+    }
+
+    if (
+      input.jobTitle !== undefined &&
+      input.jobTitle !== null &&
+      typeof input.jobTitle !== 'string'
+    ) {
+      throw new BadRequestException('Job title must be a string');
+    }
+    if (
+      input.department !== undefined &&
+      input.department !== null &&
+      typeof input.department !== 'string'
+    ) {
+      throw new BadRequestException('Department must be a string');
+    }
+
+    if (actor && target.id !== actor.memberId && actor.baseRole !== 'OWNER') {
+      if (ROLE_RANK[target.role] >= ROLE_RANK[actor.baseRole]) {
+        throw new ForbiddenException(
+          'You cannot modify a member with equal or higher rank than your own',
+        );
+      }
     }
 
     await this.repository.ensureSystemRoles();
@@ -177,6 +237,10 @@ export class OrganizationMembersService {
     let nextRoleId = target.organizationRoleId;
     let roleChanged = false;
     let nextRoleLabel = target.organizationRole?.name ?? target.role;
+    let targetPermissions: string[] = resolveEffectivePermissions(
+      target.role,
+      target.organizationRole?.permissions,
+    );
 
     if (input.organizationRoleId !== undefined && input.organizationRoleId) {
       const orgRole = await this.repository.findRoleById(
@@ -191,6 +255,10 @@ export class OrganizationMembersService {
       nextRole = orgRole.baseRole;
       nextRoleId = orgRole.id;
       nextRoleLabel = orgRole.name;
+      targetPermissions = resolveEffectivePermissions(
+        orgRole.baseRole,
+        orgRole.permissions,
+      );
       roleChanged =
         nextRole !== target.role || nextRoleId !== target.organizationRoleId;
     } else if (input.role !== undefined) {
@@ -203,21 +271,31 @@ export class OrganizationMembersService {
       nextRole = input.role;
       nextRoleId = systemRole?.id ?? null;
       nextRoleLabel = systemRole?.name ?? input.role;
+      targetPermissions = resolveEffectivePermissions(
+        nextRole,
+        systemRole?.permissions,
+      );
       roleChanged =
         nextRole !== target.role || nextRoleId !== target.organizationRoleId;
     }
 
     if (roleChanged) {
-      if (
-        (target.role === 'OWNER' || nextRole === 'OWNER') &&
-        actor &&
-        actor.baseRole !== 'OWNER'
-      ) {
-        throw new ForbiddenException(
-          'Only an Owner can assign or change Owner memberships',
-        );
+      if (actor && target.id === actor.memberId && actor.baseRole !== 'OWNER') {
+        throw new ForbiddenException('You cannot change your own role');
       }
-      if (target.role === 'OWNER' && nextRole !== 'OWNER') {
+      if (actor) {
+        if (target.role === 'OWNER' && actor.baseRole !== 'OWNER') {
+          throw new ForbiddenException(
+            'Only an Owner can assign or change Owner memberships',
+          );
+        }
+        this.assertCanAssignRole(actor, nextRole, targetPermissions, 'assign');
+      }
+      if (
+        target.role === 'OWNER' &&
+        target.status === 'ACTIVE' &&
+        nextRole !== 'OWNER'
+      ) {
         const ownerCount = await this.repository.countActiveOwners();
         if (ownerCount <= 1) {
           throw new BadRequestException(
@@ -281,10 +359,18 @@ export class OrganizationMembersService {
             : {}),
           ...(statusChanged ? { status: nextStatus } : {}),
           ...(input.jobTitle !== undefined
-            ? { jobTitle: input.jobTitle?.trim() || null }
+            ? {
+                jobTitle:
+                  input.jobTitle?.trim().slice(0, MAX_MEMBER_TEXT_LENGTH) ||
+                  null,
+              }
             : {}),
           ...(input.department !== undefined
-            ? { department: input.department?.trim() || null }
+            ? {
+                department:
+                  input.department?.trim().slice(0, MAX_MEMBER_TEXT_LENGTH) ||
+                  null,
+              }
             : {}),
         },
         {
@@ -322,15 +408,25 @@ export class OrganizationMembersService {
       );
     }
 
+    if (actor && actor.baseRole !== 'OWNER') {
+      if (ROLE_RANK[target.role] >= ROLE_RANK[actor.baseRole]) {
+        throw new ForbiddenException(
+          'You cannot remove a member with equal or higher rank than your own',
+        );
+      }
+    }
+
     if (target.role === 'OWNER') {
       if (actor && actor.baseRole !== 'OWNER') {
         throw new ForbiddenException('Only an Owner can remove another Owner');
       }
-      const ownerCount = await this.repository.countActiveOwners();
-      if (ownerCount <= 1) {
-        throw new BadRequestException(
-          'Cannot remove the last active Owner. Transfer ownership first.',
-        );
+      if (target.status === 'ACTIVE') {
+        const ownerCount = await this.repository.countActiveOwners();
+        if (ownerCount <= 1) {
+          throw new BadRequestException(
+            'Cannot remove the last active Owner. Transfer ownership first.',
+          );
+        }
       }
     }
 
@@ -345,6 +441,34 @@ export class OrganizationMembersService {
     });
 
     return { removedMemberId: memberId };
+  }
+
+  private assertCanAssignRole(
+    actor: ActiveActor,
+    targetRole: MemberRole,
+    targetPermissions: readonly string[],
+    verb: 'create' | 'assign',
+  ): void {
+    if (actor.baseRole === 'OWNER') return;
+    if (targetRole === 'OWNER') {
+      throw new ForbiddenException(
+        verb === 'create'
+          ? 'Only an Owner can create Owner accounts'
+          : 'Only an Owner can assign or change Owner memberships',
+      );
+    }
+    if (ROLE_RANK[targetRole] > ROLE_RANK[actor.baseRole]) {
+      throw new ForbiddenException(
+        'You cannot assign a role higher than your own workspace tier',
+      );
+    }
+    const held = new Set<string>(actor.permissions);
+    const exceeds = targetPermissions.some((perm) => !held.has(perm));
+    if (exceeds) {
+      throw new ForbiddenException(
+        'You cannot assign a role that includes permissions you do not hold',
+      );
+    }
   }
 
   async transferOwnership(

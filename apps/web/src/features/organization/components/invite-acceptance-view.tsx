@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { BrandMark } from "@/components/crm/brand-mark";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { SUPPORTED_LOCALES } from "@/lib/i18n/locales";
@@ -31,20 +31,37 @@ import {
   acceptPublicInvitation,
   fetchPublicInvitation,
 } from "../organization.api";
+import { getSystemRoleLabel } from "../organization.i18n";
 import type { PublicInvitationPreview } from "../organization.types";
 
-const LOCALE_OPTIONS = [
-  { value: "__org__", label: "Follow organization default" },
-  ...SUPPORTED_LOCALES.map((item) => ({
-    value: item.code,
-    label: `${item.nativeName} (${item.name})`,
-  })),
-];
+const LOCALE_NAME_VI: Record<string, string> = {
+  en: "Tiếng Anh",
+  vi: "Tiếng Việt",
+};
 
 export function InviteAcceptanceView({ token }: { token: string }) {
   const router = useRouter();
-  const { locale, t, formatDateTime } = useI18n();
+  const { locale, t, tr, formatDateTime } = useI18n();
   const isVi = locale === "vi";
+
+  const localeOptions = useMemo(
+    () => [
+      {
+        value: "__org__",
+        label: tr("Follow organization default", "Theo mặc định của tổ chức"),
+      },
+      ...SUPPORTED_LOCALES.map((item) => ({
+        value: item.code,
+        label:
+          locale === "vi"
+            ? item.code === "vi"
+              ? item.nativeName
+              : `${item.nativeName} (${LOCALE_NAME_VI[item.code] ?? item.name})`
+            : `${item.nativeName} (${item.name})`,
+      })),
+    ],
+    [locale, tr],
+  );
 
   const [invite, setInvite] = useState<PublicInvitationPreview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -96,7 +113,9 @@ export function InviteAcceptanceView({ token }: { token: string }) {
     event.preventDefault();
     setSubmitError(null);
 
-    const needsPassword = !invite?.existingUserHasPassword;
+    const isSignedInMatch = Boolean(invite?.signedInMatchesEmail);
+    const needsPassword =
+      !isSignedInMatch && !invite?.existingUserHasPassword;
     if (needsPassword) {
       if (password.length < 8) {
         setSubmitError(
@@ -126,21 +145,30 @@ export function InviteAcceptanceView({ token }: { token: string }) {
     setSubmitting(true);
     try {
       const result = await acceptPublicInvitation(token, {
-        name: name.trim(),
+        ...(isSignedInMatch ? {} : { name: name.trim() }),
         ...(needsPassword ? { password } : {}),
         preferredLocale:
           preferredLocale === "__org__" ? null : preferredLocale,
       });
-      toast.success(
-        isVi
-          ? `Chào mừng đến với ${result.tenantName}! Đăng nhập để tiếp tục.`
-          : `Welcome to ${result.tenantName}! Sign in to continue.`,
-      );
-      const params = new URLSearchParams({
-        email: result.email,
-        notice: "invited",
-      });
-      router.push(`/signin?${params.toString()}`);
+      if (isSignedInMatch) {
+        toast.success(
+          isVi
+            ? `Đã tham gia ${result.tenantName}!`
+            : `Joined ${result.tenantName}!`,
+        );
+        router.push("/");
+      } else {
+        toast.success(
+          isVi
+            ? `Chào mừng đến với ${result.tenantName}! Đăng nhập để tiếp tục.`
+            : `Welcome to ${result.tenantName}! Sign in to continue.`,
+        );
+        const params = new URLSearchParams({
+          email: result.email,
+          notice: "invited",
+        });
+        router.push(`/signin?${params.toString()}`);
+      }
     } catch (err) {
       setSubmitError(
         err instanceof Error
@@ -168,7 +196,10 @@ export function InviteAcceptanceView({ token }: { token: string }) {
           <div className="mt-6 space-y-4">
             <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3.5 text-sm text-red-700">
               <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{loadError ?? "Invitation not found."}</span>
+              <span>
+                {loadError ??
+                  tr("Invitation not found.", "Không tìm thấy lời mời.")}
+              </span>
             </div>
             <Link
               href="/"
@@ -194,8 +225,19 @@ export function InviteAcceptanceView({ token }: { token: string }) {
               </span>
             </div>
             <p className="text-sm text-slate-600">
-              This invitation for <strong>{invite.email}</strong> to join{" "}
-              <strong>{invite.organization.name}</strong> is no longer pending.
+              {isVi ? (
+                <>
+                  Lời mời dành cho <strong>{invite.email}</strong> tham gia{" "}
+                  <strong>{invite.organization.name}</strong> không còn hiệu lực
+                  chờ phản hồi.
+                </>
+              ) : (
+                <>
+                  This invitation for <strong>{invite.email}</strong> to join{" "}
+                  <strong>{invite.organization.name}</strong> is no longer
+                  pending.
+                </>
+              )}
             </p>
             <Link
               href="/"
@@ -213,26 +255,32 @@ export function InviteAcceptanceView({ token }: { token: string }) {
 
             <dl className="mt-4 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-slate-500">Invited Email</dt>
+                <dt className="text-slate-500">
+                  {tr("Invited Email", "Email được mời")}
+                </dt>
                 <dd className="font-medium text-slate-900">{invite.email}</dd>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-slate-500">Assigned Role</dt>
+                <dt className="text-slate-500">
+                  {tr("Assigned Role", "Vai trò được gán")}
+                </dt>
                 <dd className="inline-flex items-center gap-1 rounded bg-blue-100 px-2 py-0.5 font-semibold text-blue-800">
                   <ShieldCheckIcon className="h-3 w-3" aria-hidden="true" />
-                  {invite.roleName}
+                  {getSystemRoleLabel({ name: invite.roleName }, locale)}
                 </dd>
               </div>
               {invite.invitedBy ? (
                 <div className="flex items-center justify-between gap-2">
-                  <dt className="text-slate-500">Invited By</dt>
+                  <dt className="text-slate-500">
+                    {tr("Invited By", "Người mời")}
+                  </dt>
                   <dd className="font-medium text-slate-800">
                     {invite.invitedBy.name}
                   </dd>
                 </div>
               ) : null}
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-slate-500">Expires</dt>
+                <dt className="text-slate-500">{tr("Expires", "Hết hạn")}</dt>
                 <dd className="text-slate-700">
                   {formatDateTime(invite.expiresAt)}
                 </dd>
@@ -245,30 +293,56 @@ export function InviteAcceptanceView({ token }: { token: string }) {
               </blockquote>
             ) : null}
 
+            {invite.requiresSignIn && !invite.signedInMatchesEmail ? (
+              <div className="mt-5 space-y-4">
+                <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-3 text-xs leading-5 text-blue-900">
+                  <LockKeyholeIcon
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {tr(
+                      `An account already exists for ${invite.email}. Sign in with that account first, then return to this link to accept the invitation.`,
+                      `Tài khoản cho ${invite.email} đã tồn tại. Vui lòng đăng nhập bằng tài khoản đó trước, rồi quay lại liên kết này để chấp nhận lời mời.`,
+                    )}
+                  </span>
+                </div>
+                <Link
+                  href={`/signin?email=${encodeURIComponent(invite.email)}`}
+                  className="flex h-10 w-full items-center justify-center rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800"
+                >
+                  {tr("Sign in to continue", "Đăng nhập để tiếp tục")}
+                </Link>
+              </div>
+            ) : (
             <form onSubmit={handleAccept} className="mt-5 space-y-4">
-              <Field>
-                <FieldLabel className="text-xs font-medium text-slate-700">
-                  Full Name *
-                </FieldLabel>
-                <Input
-                  name="fullName"
-                  value={name}
-                  onValueChange={setName}
-                  autoComplete="name"
-                  required
-                  className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
-                />
-                <FieldDescription className="text-xs text-slate-500">
-                  Displayed to teammates in the organization directory and
-                  record assignments.
-                </FieldDescription>
-              </Field>
+              {!invite.signedInMatchesEmail ? (
+                <Field>
+                  <FieldLabel className="text-xs font-medium text-slate-700">
+                    {tr("Full Name *", "Họ và tên *")}
+                  </FieldLabel>
+                  <Input
+                    name="fullName"
+                    value={name}
+                    onValueChange={setName}
+                    autoComplete="name"
+                    required
+                    className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                  />
+                  <FieldDescription className="text-xs text-slate-500">
+                    {tr(
+                      "Displayed to teammates in the organization directory and record assignments.",
+                      "Hiển thị với đồng đội trong danh bạ tổ chức và khi phân công bản ghi.",
+                    )}
+                  </FieldDescription>
+                </Field>
+              ) : null}
 
-              {!invite.existingUserHasPassword ? (
+              {!invite.signedInMatchesEmail && !invite.existingUserHasPassword ? (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field>
                     <FieldLabel className="text-xs font-medium text-slate-700">
-                      Create Password *
+                      {tr("Create Password *", "Tạo mật khẩu *")}
                     </FieldLabel>
                     <Input
                       name="password"
@@ -276,14 +350,14 @@ export function InviteAcceptanceView({ token }: { token: string }) {
                       value={password}
                       onValueChange={setPassword}
                       autoComplete="new-password"
-                      placeholder="At least 8 characters"
+                      placeholder={tr("At least 8 characters", "Ít nhất 8 ký tự")}
                       required
                       className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
                     />
                   </Field>
                   <Field>
                     <FieldLabel className="text-xs font-medium text-slate-700">
-                      Confirm Password *
+                      {tr("Confirm Password *", "Xác nhận mật khẩu *")}
                     </FieldLabel>
                     <Input
                       name="confirmPassword"
@@ -291,11 +365,24 @@ export function InviteAcceptanceView({ token }: { token: string }) {
                       value={confirmPassword}
                       onValueChange={setConfirmPassword}
                       autoComplete="new-password"
-                      placeholder="Repeat your password"
+                      placeholder={tr("Repeat your password", "Nhập lại mật khẩu")}
                       required
                       className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
                     />
                   </Field>
+                </div>
+              ) : invite.signedInMatchesEmail ? (
+                <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900">
+                  <CheckCircle2Icon
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {tr(
+                      `Signed in as ${invite.email}. Confirm below to join ${invite.organization.name}.`,
+                      `Đã đăng nhập bằng ${invite.email}. Xác nhận bên dưới để tham gia ${invite.organization.name}.`,
+                    )}
+                  </span>
                 </div>
               ) : (
                 <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs text-blue-800">
@@ -304,18 +391,20 @@ export function InviteAcceptanceView({ token }: { token: string }) {
                     aria-hidden="true"
                   />
                   <span>
-                    This email already has a password. Sign in with your
-                    existing password after accepting.
+                    {tr(
+                      "This email already has a password. Sign in with your existing password after accepting.",
+                      "Email này đã có mật khẩu. Hãy đăng nhập bằng mật khẩu hiện tại sau khi chấp nhận lời mời.",
+                    )}
                   </span>
                 </div>
               )}
 
               <Field>
                 <FieldLabel className="text-xs font-medium text-slate-700">
-                  Preferred Language
+                  {tr("Preferred Language", "Ngôn ngữ ưa thích")}
                 </FieldLabel>
                 <Select
-                  items={LOCALE_OPTIONS}
+                  items={localeOptions}
                   value={preferredLocale}
                   onValueChange={(next) => {
                     if (typeof next === "string" && next) {
@@ -328,7 +417,7 @@ export function InviteAcceptanceView({ token }: { token: string }) {
                     <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
                   </SelectTrigger>
                   <SelectContent className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                    {LOCALE_OPTIONS.map((item) => (
+                    {localeOptions.map((item) => (
                       <SelectItem
                         key={item.value}
                         value={item.value}
@@ -415,6 +504,7 @@ export function InviteAcceptanceView({ token }: { token: string }) {
                 {submitting ? t("invite.joining") : t("invite.acceptCta")}
               </Button>
             </form>
+            )}
           </div>
         )}
       </div>

@@ -25,4 +25,32 @@ describe('buildCsv', () => {
       ].join('\r\n'),
     );
   });
+
+  it('neutralizes formula prefixes preceded by whitespace or newlines', () => {
+    const csv = buildCsv(
+      [
+        {
+          leadingSpace: ' =1+1',
+          leadingTab: '\t+cmd',
+          leadingNewline: '\n=HYPERLINK("https://evil.example")',
+        },
+      ],
+      [
+        { key: 'leadingSpace', label: 'Space', getValue: (r) => r.leadingSpace },
+        { key: 'leadingTab', label: 'Tab', getValue: (r) => r.leadingTab },
+        {
+          key: 'leadingNewline',
+          label: 'Newline',
+          getValue: (r) => r.leadingNewline,
+        },
+      ],
+    );
+
+    expect(csv).toBe(
+      [
+        'Space,Tab,Newline',
+        "' =1+1,'\t+cmd,\"'\n=HYPERLINK(\"\"https://evil.example\"\")\"",
+      ].join('\r\n'),
+    );
+  });
 });

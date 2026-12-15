@@ -32,7 +32,7 @@ export class HealthService {
 
     return {
       service: 'velora-crm-api',
-      status: 'ok',
+      status: database === 'connected' ? 'ok' : 'degraded',
       tenancy: 'row-level-isolation',
       database,
       rlsEnforced,

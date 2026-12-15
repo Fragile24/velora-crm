@@ -110,8 +110,12 @@ export class AccountService {
 
   async updateProfile(
     actor: ActiveActor,
-    input: UpdateAccountDto,
+    rawInput: UpdateAccountDto,
   ): Promise<AccountProfileDto> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as UpdateAccountDto);
     const userData: Prisma.UserUpdateInput = {};
     const memberData: Prisma.TenantMemberUpdateInput = {};
     const changedFields: string[] = [];
@@ -209,8 +213,17 @@ export class AccountService {
 
   async changePassword(
     actor: ActiveActor,
-    input: ChangePasswordDto,
-  ): Promise<{ changed: boolean }> {
+    rawInput: ChangePasswordDto,
+    meta?: {
+      ipAddress: string | null;
+      userAgent: string | null;
+      deviceLabel: string | null;
+    },
+  ): Promise<{ changed: boolean; rotatedToken?: string }> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as ChangePasswordDto);
     const currentPassword =
       typeof input.currentPassword === 'string' ? input.currentPassword : '';
     const newPassword =
@@ -239,6 +252,11 @@ export class AccountService {
       actor.userId,
       hashPassword(newPassword),
     );
+
+    if (meta && typeof this.sessionService.createSession === 'function') {
+      const created = await this.sessionService.createSession(actor.userId, meta);
+      return { changed: true, rotatedToken: created.token };
+    }
 
     await this.sessionService.revokeAllForUser(
       actor.userId,

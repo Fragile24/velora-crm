@@ -22,7 +22,7 @@ import {
   UsersIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/crm/confirm-delete-dialog";
 import { invalidateApiCache } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n/i18n-context";
@@ -32,6 +32,7 @@ import {
   resendOrganizationInvitation,
   revokeOrganizationInvitation,
 } from "../organization.api";
+import { getSystemRoleLabel } from "../organization.i18n";
 import type {
   InvitationStatus,
   OrganizationInvitation,
@@ -40,26 +41,11 @@ import type {
 import { CopyLinkButton } from "./copy-link-button";
 import { InviteMemberDialog } from "./invite-member-dialog";
 
-const STATUS_FILTER_OPTIONS = [
-  { value: "ALL", label: "All statuses" },
-  { value: "PENDING", label: "Pending" },
-  { value: "ACCEPTED", label: "Accepted" },
-  { value: "EXPIRED", label: "Expired" },
-  { value: "REVOKED", label: "Revoked" },
-];
-
 const STATUS_BADGE_STYLES: Record<InvitationStatus, string> = {
   PENDING: "border-blue-200 bg-blue-50 text-blue-800",
   ACCEPTED: "border-emerald-200 bg-emerald-50 text-emerald-800",
   EXPIRED: "border-amber-200 bg-amber-50 text-amber-900",
   REVOKED: "border-slate-200 bg-slate-100 text-slate-600",
-};
-
-const STATUS_LABELS: Record<InvitationStatus, string> = {
-  PENDING: "Pending",
-  ACCEPTED: "Accepted",
-  EXPIRED: "Expired",
-  REVOKED: "Revoked",
 };
 
 interface InvitationsPanelProps {
@@ -72,7 +58,7 @@ export function InvitationsPanel({
   onDataChanged,
 }: InvitationsPanelProps) {
   const { tenantSlug, can } = useTenant();
-  const { t, formatDateTime } = useI18n();
+  const { t, tr, locale, formatDateTime } = useI18n();
   const canView = can("invitations:read");
   const canCreate = can("invitations:create");
   const canRevoke = can("invitations:revoke");
@@ -87,6 +73,27 @@ export function InvitationsPanel({
   const [revokeTarget, setRevokeTarget] =
     useState<OrganizationInvitation | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+
+  const statusLabels = useMemo<Record<InvitationStatus, string>>(
+    () => ({
+      PENDING: tr("Pending", "Đang chờ"),
+      ACCEPTED: tr("Accepted", "Đã chấp nhận"),
+      EXPIRED: tr("Expired", "Đã hết hạn"),
+      REVOKED: tr("Revoked", "Đã thu hồi"),
+    }),
+    [tr],
+  );
+
+  const statusFilterOptions = useMemo(
+    () => [
+      { value: "ALL", label: tr("All statuses", "Tất cả trạng thái") },
+      { value: "PENDING", label: statusLabels.PENDING },
+      { value: "ACCEPTED", label: statusLabels.ACCEPTED },
+      { value: "EXPIRED", label: statusLabels.EXPIRED },
+      { value: "REVOKED", label: statusLabels.REVOKED },
+    ],
+    [statusLabels, tr],
+  );
 
   const load = useCallback(async () => {
     invalidateApiCache();
@@ -108,7 +115,7 @@ export function InvitationsPanel({
       .catch((err) => {
         if (!active) return;
         setError(
-          err instanceof Error ? err.message : "Failed to load invitations",
+          err instanceof Error ? err.message : "__load_invitations_error__",
         );
       })
       .finally(() => {
@@ -128,13 +135,18 @@ export function InvitationsPanel({
     try {
       await resendOrganizationInvitation(tenantSlug, invitation.id);
       toast.success(
-        `Rotated invite link and extended expiry for ${invitation.email}`,
+        tr(
+          `Rotated invite link and extended expiry for ${invitation.email}`,
+          `Đã tạo liên kết mới và gia hạn lời mời cho ${invitation.email}`,
+        ),
       );
       await load();
       onDataChanged();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not resend invitation",
+        err instanceof Error
+          ? err.message
+          : tr("Could not resend invitation", "Không thể gửi lại lời mời"),
       );
     }
   };
@@ -195,10 +207,16 @@ export function InvitationsPanel({
               aria-hidden="true"
             />
             <Input
-              aria-label="Search invitations by email"
+              aria-label={tr(
+                "Search invitations by email",
+                "Tìm kiếm lời mời theo email",
+              )}
               value={search}
               onValueChange={setSearch}
-              placeholder="Filter invitations by email…"
+              placeholder={tr(
+                "Filter invitations by email…",
+                "Lọc lời mời theo email…",
+              )}
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -208,21 +226,24 @@ export function InvitationsPanel({
 
           <div className="w-44">
             <Select
-              items={STATUS_FILTER_OPTIONS}
+              items={statusFilterOptions}
               value={statusFilter}
               onValueChange={(next) => {
                 if (typeof next === "string" && next) setStatusFilter(next);
               }}
             >
               <SelectTrigger
-                aria-label="Filter invitations by status"
+                aria-label={tr(
+                  "Filter invitations by status",
+                  "Lọc lời mời theo trạng thái",
+                )}
                 className="flex h-9 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
               >
                 <SelectValue />
                 <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
               </SelectTrigger>
               <SelectContent className="rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                {STATUS_FILTER_OPTIONS.map((item) => (
+                {statusFilterOptions.map((item) => (
                   <SelectItem
                     key={item.value}
                     value={item.value}
@@ -241,7 +262,9 @@ export function InvitationsPanel({
 
         {error ? (
           <p role="alert" className="mt-4 text-sm text-red-600">
-            {error}
+            {error === "__load_invitations_error__"
+              ? tr("Failed to load invitations", "Không thể tải danh sách lời mời")
+              : error}
           </p>
         ) : null}
 
@@ -249,12 +272,14 @@ export function InvitationsPanel({
           <table className="w-full min-w-[740px] border-collapse text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
               <tr>
-                <th className="px-4 py-2.5">Invited Email</th>
-                <th className="px-4 py-2.5">Role</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5">Invited By</th>
-                <th className="px-4 py-2.5">Expires</th>
-                <th className="px-4 py-2.5 text-right">Actions</th>
+                <th className="px-4 py-2.5">
+                  {tr("Invited Email", "Email được mời")}
+                </th>
+                <th className="px-4 py-2.5">{tr("Role", "Vai trò")}</th>
+                <th className="px-4 py-2.5">{tr("Status", "Trạng thái")}</th>
+                <th className="px-4 py-2.5">{tr("Invited By", "Người mời")}</th>
+                <th className="px-4 py-2.5">{tr("Expires", "Hết hạn")}</th>
+                <th className="px-4 py-2.5 text-right">{tr("Actions", "Thao tác")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
@@ -273,7 +298,10 @@ export function InvitationsPanel({
                     colSpan={6}
                     className="px-4 py-8 text-center text-sm text-slate-500"
                   >
-                    No invitations match the current filter.
+                    {tr(
+                      "No invitations match the current filter.",
+                      "Không có lời mời nào khớp với bộ lọc hiện tại.",
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -291,44 +319,53 @@ export function InvitationsPanel({
                     </td>
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                        {inv.roleName}
+                        {getSystemRoleLabel(
+                          { baseRole: inv.role, name: inv.roleName },
+                          locale,
+                        )}
                       </span>
                     </td>
                     <td className="px-4 py-3">
                       <span
                         className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${STATUS_BADGE_STYLES[inv.effectiveStatus]}`}
                       >
-                        {STATUS_LABELS[inv.effectiveStatus]}
+                        {statusLabels[inv.effectiveStatus]}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
-                      {inv.invitedBy?.name ?? "System"}
+                      {inv.invitedBy?.name ?? tr("System", "Hệ thống")}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
                       {inv.acceptedAt
-                        ? `Accepted ${formatDateTime(inv.acceptedAt)}`
+                        ? tr(
+                            `Accepted ${formatDateTime(inv.acceptedAt)}`,
+                            `Đã chấp nhận ${formatDateTime(inv.acceptedAt)}`,
+                          )
                         : formatDateTime(inv.expiresAt)}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1.5">
-                        {inv.effectiveStatus === "PENDING" ? (
+                        {inv.effectiveStatus === "PENDING" && inv.token ? (
                           <>
                             <CopyLinkButton
                               text={getInviteUrl(inv.token)}
                               label={t("org.invites.copyLink")}
                               copiedLabel={t("org.invites.copied")}
-                              ariaLabel={`Copy invite link for ${inv.email}`}
+                              ariaLabel={tr(
+                                `Copy invite link for ${inv.email}`,
+                                `Sao chép liên kết mời cho ${inv.email}`,
+                              )}
                             />
                             <Link
                               href={`/invite/${inv.token}`}
                               className="inline-flex min-h-7 items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                              title="Open join page"
+                              title={tr("Open join page", "Mở trang tham gia")}
                             >
                               <ExternalLinkIcon
                                 className="h-3.5 w-3.5"
                                 aria-hidden="true"
                               />
-                              Open
+                              {tr("Open", "Mở")}
                             </Link>
                           </>
                         ) : null}
@@ -386,17 +423,25 @@ export function InvitationsPanel({
         onOpenChange={(open) => {
           if (!open) setRevokeTarget(null);
         }}
-        title="Revoke Invitation?"
+        title={tr("Revoke Invitation?", "Thu hồi lời mời?")}
         description={
           revokeTarget
-            ? `Revoking the invitation for ${revokeTarget.email} will immediately invalidate their join link.`
+            ? tr(
+                `Revoking the invitation for ${revokeTarget.email} will immediately invalidate their join link.`,
+                `Thu hồi lời mời cho ${revokeTarget.email} sẽ vô hiệu hóa ngay liên kết tham gia của họ.`,
+              )
             : ""
         }
-        confirmLabel="Revoke Invitation"
+        confirmLabel={tr("Revoke Invitation", "Thu hồi lời mời")}
         onConfirm={async () => {
           if (!revokeTarget) return;
           await revokeOrganizationInvitation(tenantSlug, revokeTarget.id);
-          toast.success(`Revoked invitation for ${revokeTarget.email}`);
+          toast.success(
+            tr(
+              `Revoked invitation for ${revokeTarget.email}`,
+              `Đã thu hồi lời mời cho ${revokeTarget.email}`,
+            ),
+          );
           setRevokeTarget(null);
           await load();
           onDataChanged();

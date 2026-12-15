@@ -237,16 +237,18 @@ export function getNextUpgradePlan(plan: TenantPlan): PaidPlan | null {
   return null;
 }
 
-function daysInMonth(year: number, month: number): number {
-  return new Date(year, month + 1, 0).getDate();
+function daysInUtcMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 }
 
 export function addMonths(from: Date, months: number): Date {
   const next = new Date(from.getTime());
-  const day = next.getDate();
-  next.setDate(1);
-  next.setMonth(next.getMonth() + months);
-  next.setDate(Math.min(day, daysInMonth(next.getFullYear(), next.getMonth())));
+  const day = next.getUTCDate();
+  next.setUTCDate(1);
+  next.setUTCMonth(next.getUTCMonth() + months);
+  next.setUTCDate(
+    Math.min(day, daysInUtcMonth(next.getUTCFullYear(), next.getUTCMonth())),
+  );
   return next;
 }
 

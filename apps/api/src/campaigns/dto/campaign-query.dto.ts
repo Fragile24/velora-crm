@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import {
   parsePagination,
   parseSortOrder,
@@ -34,28 +35,84 @@ export interface CampaignListQuery extends CampaignFilterParams {
   sortOrder: SortOrder;
 }
 
+const ALLOWED_CAMPAIGN_FILTER_KEYS = new Set([
+  'search',
+  'type',
+  'status',
+  'ownerId',
+  'startFrom',
+  'startTo',
+  'minBudget',
+  'maxBudget',
+]);
+
 function splitCsvValues(value?: string | string[]): string[] {
   if (!value) return [];
   const list = Array.isArray(value) ? value : [value];
   return list
+    .filter((entry): entry is string => typeof entry === 'string')
     .flatMap((entry) => entry.split(','))
     .map((entry) => entry.trim())
     .filter(Boolean);
 }
 
-function parseOptionalNumber(value?: string | number): number | undefined {
+function parseEnumFilter<T extends string>(
+  raw: unknown,
+  allowed: readonly T[],
+  fieldName: string,
+  strict: boolean,
+): T[] {
+  if (strict && raw !== undefined && typeof raw !== 'string' && !Array.isArray(raw)) {
+    throw new BadRequestException(`Invalid ${fieldName} filter`);
+  }
+  const tokens = splitCsvValues(raw as string | string[] | undefined);
+  const valid: T[] = [];
+  for (const token of tokens) {
+    if (allowed.includes(token as T)) {
+      valid.push(token as T);
+    } else if (strict) {
+      throw new BadRequestException(`Invalid ${fieldName} filter value: ${token}`);
+    }
+  }
+  return valid;
+}
+
+function parseOptionalNumber(
+  value: unknown,
+  fieldName: string,
+  strict: boolean,
+): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : undefined;
+  if (!Number.isFinite(parsed) || (strict && parsed < 0)) {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a non-negative number`);
+    }
+    return undefined;
+  }
+  return parsed;
 }
 
 function parseOptionalDate(
-  value?: string,
-  endOfDay = false,
+  value: unknown,
+  endOfDay: boolean,
+  fieldName: string,
+  strict: boolean,
 ): Date | undefined {
-  if (typeof value !== 'string' || !value.trim()) return undefined;
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string' || !value.trim()) {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a valid date`);
+    }
+    return undefined;
+  }
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return undefined;
+  if (Number.isNaN(date.getTime())) {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a valid date`);
+    }
+    return undefined;
+  }
   if (endOfDay) {
     date.setUTCHours(23, 59, 59, 999);
   }
@@ -64,17 +121,21 @@ function parseOptionalDate(
 
 export function parseCampaignFilterParams(
   raw: Record<string, string | string[] | boolean | number | undefined> = {},
+  strict = false,
 ): CampaignFilterParams {
-  const typeValues = splitCsvValues(
-    raw.type as string | string[] | undefined,
-  ).filter((item): item is CampaignType =>
-    CAMPAIGN_TYPES.includes(item as CampaignType),
-  );
-  const statusValues = splitCsvValues(
-    raw.status as string | string[] | undefined,
-  ).filter((item): item is CampaignStatus =>
-    CAMPAIGN_STATUSES.includes(item as CampaignStatus),
-  );
+  if (strict && (!raw || typeof raw !== 'object' || Array.isArray(raw))) {
+    throw new BadRequestException('filters must be an object');
+  }
+  if (strict) {
+    for (const key of Object.keys(raw)) {
+      if (!ALLOWED_CAMPAIGN_FILTER_KEYS.has(key)) {
+        throw new BadRequestException(`Unknown filter key: ${key}`);
+      }
+    }
+  }
+
+  const typeValues = parseEnumFilter(raw.type, CAMPAIGN_TYPES, 'type', strict);
+  const statusValues = parseEnumFilter(raw.status, CAMPAIGN_STATUSES, 'status', strict);
 
   const trimString = (value: unknown) =>
     typeof value === 'string' && value.trim() ? value.trim() : undefined;
@@ -84,19 +145,10 @@ export function parseCampaignFilterParams(
     type: typeValues.length > 0 ? typeValues : undefined,
     status: statusValues.length > 0 ? statusValues : undefined,
     ownerId: trimString(raw.ownerId),
-    startFrom: parseOptionalDate(
-      typeof raw.startFrom === 'string' ? raw.startFrom : undefined,
-    ),
-    startTo: parseOptionalDate(
-      typeof raw.startTo === 'string' ? raw.startTo : undefined,
-      true,
-    ),
-    minBudget: parseOptionalNumber(
-      raw.minBudget as string | number | undefined,
-    ),
-    maxBudget: parseOptionalNumber(
-      raw.maxBudget as string | number | undefined,
-    ),
+    startFrom: parseOptionalDate(raw.startFrom, false, 'startFrom', strict),
+    startTo: parseOptionalDate(raw.startTo, true, 'startTo', strict),
+    minBudget: parseOptionalNumber(raw.minBudget, 'minBudget', strict),
+    maxBudget: parseOptionalNumber(raw.maxBudget, 'maxBudget', strict),
   };
 }
 

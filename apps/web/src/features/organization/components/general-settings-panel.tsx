@@ -23,7 +23,7 @@ export function GeneralSettingsPanel({
   onUpdated,
 }: GeneralSettingsPanelProps) {
   const { tenantSlug, can, refreshWorkspace } = useTenant();
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const canEdit = can("organization:update");
 
   const [name, setName] = useState(settings.name);
@@ -50,9 +50,13 @@ export function GeneralSettingsPanel({
       });
       onUpdated(updated);
       await refreshWorkspace();
-      toast.success("Organization profile saved");
+      toast.success(tr("Organization profile saved", "Đã lưu hồ sơ tổ chức"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save profile");
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr("Failed to save profile", "Không thể lưu hồ sơ tổ chức"),
+      );
     } finally {
       setSaving(false);
     }
@@ -98,7 +102,7 @@ export function GeneralSettingsPanel({
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Organization Name *
+                {tr("Organization Name *", "Tên tổ chức *")}
               </FieldLabel>
               <Input
                 name="name"
@@ -113,7 +117,7 @@ export function GeneralSettingsPanel({
 
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Workspace Slug
+                {tr("Workspace Slug", "Mã định danh không gian làm việc")}
               </FieldLabel>
               <Input
                 name="slug"
@@ -122,7 +126,10 @@ export function GeneralSettingsPanel({
                 className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-600"
               />
               <FieldDescription className="text-xs text-slate-500">
-                Used in the tenant isolation header (`x-tenant-slug`).
+                {tr(
+                  "Unique identifier for this workspace.",
+                  "Mã định danh duy nhất của không gian làm việc này.",
+                )}
               </FieldDescription>
             </Field>
           </div>
@@ -130,14 +137,17 @@ export function GeneralSettingsPanel({
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Industry
+                {tr("Industry", "Ngành nghề")}
               </FieldLabel>
               <Input
                 name="industry"
                 value={industry}
                 onValueChange={setIndustry}
                 disabled={!canEdit}
-                placeholder="SaaS, Manufacturing, Finance…"
+                placeholder={tr(
+                  "SaaS, Manufacturing, Finance…",
+                  "Phần mềm, Sản xuất, Tài chính…",
+                )}
                 className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 disabled:bg-slate-100"
               />
             </Field>
@@ -146,7 +156,7 @@ export function GeneralSettingsPanel({
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Website
+                {tr("Website", "Trang web")}
               </FieldLabel>
               <Input
                 name="website"
@@ -165,7 +175,7 @@ export function GeneralSettingsPanel({
 
             <Field>
               <FieldLabel className="text-xs font-medium text-slate-700">
-                Primary Phone
+                {tr("Primary Phone", "Số điện thoại chính")}
               </FieldLabel>
               <Input
                 name="phone"
@@ -182,7 +192,7 @@ export function GeneralSettingsPanel({
 
           <Field>
             <FieldLabel className="text-xs font-medium text-slate-700">
-              Workspace Description
+              {tr("Workspace Description", "Mô tả không gian làm việc")}
             </FieldLabel>
             <Textarea
               name="description"
@@ -190,7 +200,10 @@ export function GeneralSettingsPanel({
               onValueChange={setDescription}
               disabled={!canEdit}
               rows={3}
-              placeholder="Briefly describe this organization workspace and regional teams…"
+              placeholder={tr(
+                "Briefly describe this organization workspace and regional teams…",
+                "Mô tả ngắn gọn về không gian làm việc và các nhóm phụ trách…",
+              )}
               className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-100"
             />
           </Field>
@@ -209,7 +222,7 @@ export function GeneralSettingsPanel({
                 className="inline-flex h-9 items-center gap-2 rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60"
               >
                 <Building2Icon className="h-4 w-4" aria-hidden="true" />
-                {saving ? "Saving…" : t("org.general.save")}
+                {saving ? tr("Saving…", "Đang lưu…") : t("org.general.save")}
               </Button>
             </div>
           ) : null}
