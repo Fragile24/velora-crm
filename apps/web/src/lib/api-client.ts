@@ -47,6 +47,7 @@ interface CacheEntry {
 
 const readCache = new Map<string, CacheEntry>();
 let activeCacheUser = "anonymous";
+let cacheGeneration = 0;
 interface InflightRead {
   promise: Promise<unknown>;
   controller: AbortController | null;
@@ -110,22 +111,22 @@ export function peekApiCache<T>(
  * to invalidate only affected modules, or omit to clear everything.
  */
 export function invalidateApiCache(pathPrefixes?: readonly string[]): void {
+  // Never abort in-flight reads: callers own their controllers. Bump a cache
+  // generation instead so responses started before this invalidation cannot
+  // repopulate the cache with stale data.
+  cacheGeneration += 1;
   if (!pathPrefixes || pathPrefixes.length === 0) {
-    for (const entry of inflightReads.values()) {
-      entry.controller?.abort();
-    }
     inflightReads.clear();
     readCache.clear();
     return;
   }
-  for (const [key, entry] of inflightReads) {
+  for (const key of Array.from(inflightReads.keys())) {
     const path = extractCachePath(key);
     if (pathPrefixes.some((prefix) => path.startsWith(prefix))) {
-      entry.controller?.abort();
       inflightReads.delete(key);
     }
   }
-  for (const key of readCache.keys()) {
+  for (const key of Array.from(readCache.keys())) {
     const path = extractCachePath(key);
     if (pathPrefixes.some((prefix) => path.startsWith(prefix))) {
       readCache.delete(key);
@@ -250,6 +251,7 @@ export function apiFetch<T>(
   const readController =
     cacheable && !rest.signal ? new AbortController() : null;
   const requestSignal = rest.signal ?? readController?.signal;
+  const requestGeneration = cacheGeneration;
   const request = (async (): Promise<T> => {
     const headers = new Headers(customHeaders);
     if (body !== undefined && !headers.has("Content-Type")) {
@@ -311,7 +313,12 @@ export function apiFetch<T>(
     }
     request
       .then((value) => {
-        if (!requestSignal?.aborted) writeCache(cacheKey, value);
+        if (
+          requestGeneration === cacheGeneration &&
+          !requestSignal?.aborted
+        ) {
+          writeCache(cacheKey, value);
+        }
       })
       .catch(() => {
         // Failed reads are never cached.

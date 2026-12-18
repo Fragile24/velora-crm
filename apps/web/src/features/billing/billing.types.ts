@@ -1,4 +1,4 @@
-export type BillingProviderId = "STRIPE" | "MOMO" | "BANK";
+export type BillingProviderId = "STRIPE" | "BANK";
 export type BillingInterval = "MONTHLY" | "YEARLY";
 export type BillingPriceCurrency = "USD" | "VND";
 export type BillingPlanId = "FREE" | "PRO" | "ENTERPRISE";
@@ -89,7 +89,6 @@ export interface BillingSubscription {
 
 export interface BillingProviders {
   stripe: { enabled: boolean; currency: BillingPriceCurrency };
-  momo: { enabled: boolean; currency: BillingPriceCurrency };
   bank: {
     enabled: boolean;
     currency: BillingPriceCurrency;

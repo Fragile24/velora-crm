@@ -95,11 +95,7 @@ export function InviteAcceptanceView({ token }: { token: string }) {
       .catch((err) => {
         if (!active) return;
         setLoadError(
-          err instanceof Error
-            ? err.message
-            : isVi
-              ? "Liên kết lời mời không hợp lệ."
-              : "Invalid invitation link",
+          err instanceof Error ? err.message : "__invalid_invite_link__",
         );
       })
       .finally(() => {
@@ -109,7 +105,7 @@ export function InviteAcceptanceView({ token }: { token: string }) {
     return () => {
       active = false;
     };
-  }, [isVi, token]);
+  }, [token]);
 
   const handleAccept = async (event: FormEvent) => {
     event.preventDefault();
@@ -149,8 +145,12 @@ export function InviteAcceptanceView({ token }: { token: string }) {
       const result = await acceptPublicInvitation(token, {
         ...(isSignedInMatch ? {} : { name: name.trim() }),
         ...(needsPassword ? { password } : {}),
-        preferredLocale:
-          preferredLocale === "__org__" ? null : preferredLocale,
+        ...(invite?.requiresSignIn
+          ? {}
+          : {
+              preferredLocale:
+                preferredLocale === "__org__" ? null : preferredLocale,
+            }),
       });
       if (isSignedInMatch) {
         toast.success(
@@ -203,8 +203,12 @@ export function InviteAcceptanceView({ token }: { token: string }) {
             <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3.5 text-sm text-red-700">
               <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                {loadError ??
-                  tr("Invitation not found.", "Không tìm thấy lời mời.")}
+                {loadError === "__invalid_invite_link__"
+                  ? isVi
+                    ? "Liên kết lời mời không hợp lệ."
+                    : "Invalid invitation link"
+                  : (loadError ??
+                    tr("Invitation not found.", "Không tìm thấy lời mời."))}
               </span>
             </div>
             <Link

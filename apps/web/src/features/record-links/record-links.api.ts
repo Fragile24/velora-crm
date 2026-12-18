@@ -192,7 +192,7 @@ export function listCampaignLinkOptions(
     items.map((campaign) => ({
       id: campaign.id,
       label: campaign.name,
-      description: `${getCampaignTypeLabel(campaign.type, locale)} ? ${getCampaignStatusLabel(campaign.status, locale)}`,
+      description: `${getCampaignTypeLabel(campaign.type, locale)} · ${getCampaignStatusLabel(campaign.status, locale)}`,
     })),
   );
 }
@@ -213,7 +213,7 @@ export function listDealLinkOptions(
       label: deal.title,
       description: [getStageLabel(deal.stage, locale), deal.accountName]
         .filter(Boolean)
-        .join(" ? "),
+        .join(" · "),
     })),
   );
 }
@@ -231,7 +231,7 @@ export function listLeadLinkOptions(
     items.map((lead) => ({
       id: lead.id,
       label: lead.fullName,
-      description: [lead.company, lead.email].filter(Boolean).join(" ? "),
+      description: [lead.company, lead.email].filter(Boolean).join(" · "),
     })),
   );
 }

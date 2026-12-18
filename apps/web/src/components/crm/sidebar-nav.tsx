@@ -201,18 +201,20 @@ export function SidebarNavList({
   const pathname = usePathname();
   const { t, tr } = useI18n();
   const { tenantSlug, hasFeature, hasAnyPermission, sessionUser } = useTenant();
-  const isPlatformAdmin = Boolean(sessionUser?.isPlatformAdmin);
+  const canAccessPlatformAdmin = Boolean(
+    sessionUser?.isPlatformAdmin || sessionUser?.isBillingReviewer,
+  );
 
   const isItemVisible = useCallback(
     (item: NavItemDef) => {
-      if (item.platformAdminOnly && !isPlatformAdmin) return false;
+      if (item.platformAdminOnly && !canAccessPlatformAdmin) return false;
       if (item.feature && !hasFeature(item.feature)) return false;
       if (item.requiredPermissions && !hasAnyPermission(item.requiredPermissions)) {
         return false;
       }
       return true;
     },
-    [hasAnyPermission, hasFeature, isPlatformAdmin],
+    [canAccessPlatformAdmin, hasAnyPermission, hasFeature],
   );
 
   const warmRoute = useCallback(

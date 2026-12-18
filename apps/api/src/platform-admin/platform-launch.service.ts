@@ -1,10 +1,24 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type { AuthUserDto } from '../auth/dto/auth.dto.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 export const SITE_RELEASE_SETTING_KEY = 'site_release';
+export const SITE_NOT_RELEASED_CODE = 'SITE_NOT_RELEASED';
 const CACHE_TTL_MS = 10_000;
+
+export function siteNotReleasedException(): ServiceUnavailableException {
+  return new ServiceUnavailableException({
+    statusCode: 503,
+    code: SITE_NOT_RELEASED_CODE,
+    message: 'Velora CRM is launching soon. Check back shortly.',
+  });
+}
 
 export interface PublicSiteReleaseStatusDto {
   isReleased: boolean;
@@ -158,7 +172,7 @@ export class PlatformLaunchService {
         return this.memoryFallback;
       }
       return {
-        isReleased: false,
+        isReleased: readDefaultReleasedFromEnv(),
         ...DEFAULTS,
         updatedAt: null,
         updatedByEmail: null,
@@ -244,6 +258,9 @@ export class PlatformLaunchService {
 
     let launchDate = current.launchDate;
     if (input.launchDate !== undefined) {
+      if (input.launchDate !== null && typeof input.launchDate !== 'string') {
+        throw new BadRequestException('Invalid launch date');
+      }
       if (input.launchDate === null || input.launchDate.trim() === '') {
         launchDate = null;
       } else {

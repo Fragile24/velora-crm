@@ -12,6 +12,7 @@ import { TenantMembersTab } from "./tenant-members-tab";
 interface TenantInspectorPanelProps {
   detail: PlatformTenantDetail;
   loading: boolean;
+  canManageWorkspace?: boolean;
   onReload: () => Promise<void>;
   onDetailUpdated: (next: PlatformTenantDetail) => void;
   onClose: () => void;
@@ -20,15 +21,23 @@ interface TenantInspectorPanelProps {
 export function TenantInspectorPanel({
   detail,
   loading,
+  canManageWorkspace = true,
   onReload,
   onDetailUpdated,
   onClose,
 }: TenantInspectorPanelProps) {
   const { locale } = useI18n();
   const isVi = locale === "vi";
-  const [tab, setTab] = useState("health");
+  const [tab, setTab] = useState(() =>
+    canManageWorkspace ? "health" : "billing",
+  );
+  const activeTab = canManageWorkspace ? tab : "billing";
 
-  const errorCount = detail.diagnostics.length;
+  const members = detail.members ?? [];
+  const diagnostics = detail.diagnostics ?? [];
+  const auditLogs = detail.auditLogs ?? [];
+  const errorCount = diagnostics.length;
+  const billingTabKey = `${detail.tenant.id}:${detail.tenant.plan}:${detail.subscription?.status ?? ""}:${detail.subscription?.interval ?? ""}:${detail.subscription?.currentPeriodEnd ?? ""}:${detail.subscription?.currentPeriodStart ?? ""}`;
 
   return (
     <section
@@ -84,7 +93,7 @@ export function TenantInspectorPanel({
       </header>
 
       <Tabs
-        value={tab}
+        value={activeTab}
         onValueChange={(next) => {
           if (typeof next === "string" && next) setTab(next);
         }}
@@ -99,77 +108,90 @@ export function TenantInspectorPanel({
           }
           className="org-tablist flex flex-nowrap items-center gap-1 overflow-x-auto border-b border-[var(--border-subtle)]"
         >
-          <TabsTab value="health" className="org-tab">
-            {isVi ? "Sức khỏe & cài đặt" : "Health & settings"}
-          </TabsTab>
-          <TabsTab value="members" className="org-tab">
-            {isVi
-              ? `Thành viên (${detail.members.length})`
-              : `Members (${detail.members.length})`}
-          </TabsTab>
+          {canManageWorkspace ? (
+            <TabsTab value="health" className="org-tab">
+              {isVi ? "Sức khỏe & cài đặt" : "Health & settings"}
+            </TabsTab>
+          ) : null}
+          {canManageWorkspace ? (
+            <TabsTab value="members" className="org-tab">
+              {isVi
+                ? `Thành viên (${members.length})`
+                : `Members (${members.length})`}
+            </TabsTab>
+          ) : null}
           <TabsTab value="billing" className="org-tab">
             {isVi ? "Gói & thanh toán" : "Plan & billing"}
           </TabsTab>
-          <TabsTab value="audit" className="org-tab">
-            {isVi ? "Nhật ký" : "Audit log"}
-          </TabsTab>
+          {canManageWorkspace ? (
+            <TabsTab value="audit" className="org-tab">
+              {isVi ? "Nhật ký" : "Audit log"}
+            </TabsTab>
+          ) : null}
         </TabsList>
 
-        <TabsPanel value="health">
-          <TenantHealthTab
-            key={detail.tenant.id}
-            detail={detail}
-            onDetailUpdated={onDetailUpdated}
-            onReload={onReload}
-          />
-        </TabsPanel>
+        {canManageWorkspace ? (
+          <TabsPanel value="health">
+            <TenantHealthTab
+              key={billingTabKey}
+              detail={detail}
+              onDetailUpdated={onDetailUpdated}
+              onReload={onReload}
+            />
+          </TabsPanel>
+        ) : null}
 
-        <TabsPanel value="members">
-          <TenantMembersTab
-            key={detail.tenant.id}
-            detail={detail}
-            onDetailUpdated={onDetailUpdated}
-            onReload={onReload}
-          />
-        </TabsPanel>
+        {canManageWorkspace ? (
+          <TabsPanel value="members">
+            <TenantMembersTab
+              key={detail.tenant.id}
+              detail={detail}
+              onDetailUpdated={onDetailUpdated}
+              onReload={onReload}
+            />
+          </TabsPanel>
+        ) : null}
 
         <TabsPanel value="billing">
           <TenantBillingTab
-            key={detail.tenant.id}
+            key={billingTabKey}
             detail={detail}
+            canManagePlan={canManageWorkspace}
             onDetailUpdated={onDetailUpdated}
           />
         </TabsPanel>
 
-        <TabsPanel value="audit">
-          {detail.auditLogs.length === 0 ? (
-            <p className="text-sm text-[var(--text-muted)]">
-              {isVi ? "Chưa có nhật ký kiểm toán." : "No audit entries recorded."}
-            </p>
-          ) : (
-            <div className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] text-xs">
-              {detail.auditLogs.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="flex flex-wrap items-start justify-between gap-2 px-3.5 py-2.5"
-                >
-                  <div className="space-y-0.5">
-                    <p className="font-mono font-medium text-[var(--text-primary)]">
-                      {entry.action}
-                    </p>
-                    <p className="text-[var(--text-secondary)]">
-                      {entry.targetLabel ?? entry.targetType}
-                      {entry.actorEmail ? ` · ${entry.actorEmail}` : ""}
-                    </p>
+        {canManageWorkspace ? (
+          <TabsPanel value="audit">
+            {auditLogs.length === 0 ? (
+              <p className="text-sm text-[var(--text-muted)]">
+                {isVi ? "Chưa có nhật ký kiểm toán." : "No audit entries recorded."}
+              </p>
+            ) : (
+              <div className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] text-xs">
+                {auditLogs.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="flex flex-wrap items-start justify-between gap-2 px-3.5 py-2.5"
+                  >
+                    <div className="space-y-0.5">
+                      <p className="font-mono font-medium text-[var(--text-primary)]">
+                        {entry.action}
+                      </p>
+                      <p className="text-[var(--text-secondary)]">
+                        {entry.targetLabel ?? entry.targetType}
+                        {entry.actorEmail ? ` · ${entry.actorEmail}` : ""}
+                      </p>
+                    </div>
+                    <time className="font-mono text-[11px] text-[var(--text-muted)]">
+                      {new Date(entry.createdAt).toLocaleString()}
+                    </time>
                   </div>
-                  <time className="font-mono text-[11px] text-[var(--text-muted)]">
-                    {new Date(entry.createdAt).toLocaleString()}
-                  </time>
-                </div>
-              ))}
-            </div>
-          )}
-        </TabsPanel>
+                ))}
+              </div>
+            )}
+          </TabsPanel>
+        ) : null}
       </Tabs>
     </section>
   );

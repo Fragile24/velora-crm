@@ -2,6 +2,7 @@ import { avatarLabel, enumLabel } from '../history/history.constants.js';
 import type { HistoryField } from '../history/history.types.js';
 
 export interface LeadHistoryRecord {
+  ownerId: string | null;
   owner: { name: string } | null;
   firstName: string | null;
   lastName: string;
@@ -39,6 +40,7 @@ export const LEAD_HISTORY_FIELDS: readonly HistoryField<LeadHistoryRecord>[] =
       key: 'ownerId',
       label: 'Lead owner',
       get: (lead) => lead.owner?.name ?? null,
+      compare: (lead) => lead.ownerId ?? null,
     },
     { key: 'firstName', label: 'First name', get: (lead) => lead.firstName },
     { key: 'lastName', label: 'Last name', get: (lead) => lead.lastName },

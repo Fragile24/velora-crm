@@ -55,9 +55,6 @@ function makeService() {
 const ENV_KEYS = [
   'BILLING_STRIPE_SECRET_KEY',
   'BILLING_STRIPE_WEBHOOK_SECRET',
-  'BILLING_MOMO_PARTNER_CODE',
-  'BILLING_MOMO_ACCESS_KEY',
-  'BILLING_MOMO_SECRET_KEY',
   'BILLING_BANK_BIN',
   'BILLING_BANK_ACCOUNT_NUMBER',
   'BILLING_ADMIN_EMAILS',
@@ -117,24 +114,6 @@ describe('BillingService', () => {
         Buffer.from('{"id":"evt_1","type":"checkout.session.completed"}'),
         't=1,v1=deadbeef',
       ),
-    ).rejects.toThrow('Invalid webhook signature.');
-  });
-
-  it('rejects a MoMo IPN with a bad signature', async () => {
-    process.env.BILLING_MOMO_PARTNER_CODE = 'MOMO_TEST';
-    process.env.BILLING_MOMO_ACCESS_KEY = 'access';
-    process.env.BILLING_MOMO_SECRET_KEY = 'secret';
-    const { service } = makeService();
-    await expect(
-      service.handleMomoWebhook({
-        orderId: 'pay_1',
-        amount: 299_000,
-        resultCode: 0,
-        extraData: Buffer.from(
-          JSON.stringify({ tenantId: 'tenant_1' }),
-        ).toString('base64'),
-        signature: 'not-a-signature',
-      }),
     ).rejects.toThrow('Invalid webhook signature.');
   });
 
@@ -385,65 +364,120 @@ describe('BillingService', () => {
     expect(repository.createPayment).not.toHaveBeenCalled();
   });
 
-  it('does not mark MoMo payment as FAILED on pending result codes (1000, 7000, 9000)', async () => {
-    process.env.BILLING_MOMO_PARTNER_CODE = 'MOMO_TEST';
-    process.env.BILLING_MOMO_ACCESS_KEY = 'access';
-    process.env.BILLING_MOMO_SECRET_KEY = 'secret';
+  it('allows switching to bank transfer after Stripe auto-renewal is canceled', async () => {
+    process.env.BILLING_BANK_BIN = '970405';
+    process.env.BILLING_BANK_ACCOUNT_NUMBER = '9704051028195496';
+    process.env.BILLING_BANK_ACCOUNT_NAME = 'HUYNH MINH THANG';
     const { service, repository } = makeService();
-
-    repository.findPaymentByProviderRef.mockResolvedValue({
-      id: 'pay_momo',
-      provider: 'MOMO',
+    const bankPayment = {
+      id: 'pay_bank_1',
+      reference: 'VL1234567890',
+      provider: 'BANK',
+      status: 'PENDING',
       plan: 'PRO',
       interval: 'MONTHLY',
       amount: 690_000,
-      status: 'PENDING',
+      currency: 'VND',
+      description: 'Growth plan, monthly',
+      checkoutUrl: null,
+      paidAt: null,
+      periodEnd: null,
+      createdAt: new Date(),
+    };
+    repository.findSubscription.mockResolvedValue({
+      id: 'sub_1',
+      plan: 'PRO',
+      status: 'ACTIVE',
+      provider: 'STRIPE',
+      stripeSubscriptionId: 'sub_stripe_1',
+      cancelAtPeriodEnd: true,
+      currentPeriodStart: new Date(Date.now() - 86_400_000),
+      currentPeriodEnd: new Date(Date.now() + 86_400_000),
+    });
+    repository.createPayment.mockResolvedValue(bankPayment);
+    repository.findPayment.mockResolvedValue(bankPayment);
+
+    const result = await service.createCheckout({
+      tenantId: 'tenant_1',
+      actor: ACTOR,
+      dto: { plan: 'PRO', interval: 'MONTHLY', provider: 'BANK' },
     });
 
-    for (const [idx, resultCode] of [1000, 7000, 9000].entries()) {
-      repository.beginEvent.mockResolvedValueOnce({
-        event: { id: `evt_pending_${idx}`, processedAt: null },
-        isNew: true,
-      });
-      const base = {
-        partnerCode: 'MOMO_TEST',
-        orderId: 'order_momo_1',
-        requestId: `req_${idx}`,
-        amount: 690_000,
-        orderInfo: 'Growth plan',
-        orderType: 'momo_wallet',
-        transId: 900000 + idx,
-        resultCode,
-        message: 'Pending',
-        payType: 'qr',
-        responseTime: 1700000000000 + idx,
-        extraData: Buffer.from(
-          JSON.stringify({ tenantId: 'tenant_1' }),
-        ).toString('base64'),
-      };
-      const rawSignature = [
-        `accessKey=access`,
-        `amount=${base.amount}`,
-        `extraData=${base.extraData}`,
-        `message=${base.message}`,
-        `orderId=${base.orderId}`,
-        `orderInfo=${base.orderInfo}`,
-        `orderType=${base.orderType}`,
-        `partnerCode=${base.partnerCode}`,
-        `payType=${base.payType}`,
-        `requestId=${base.requestId}`,
-        `responseTime=${base.responseTime}`,
-        `resultCode=${base.resultCode}`,
-        `transId=${base.transId}`,
-      ].join('&');
-      const signature = hmacSha256Hex('secret', rawSignature);
+    expect(result.bank?.memo).toContain('VL1234567890');
+    expect(repository.createPayment).toHaveBeenCalledTimes(1);
+  });
 
-      await service.handleMomoWebhook({ ...base, signature });
-    }
+  it('blocks switching to bank transfer while Stripe auto-renewal is still active', async () => {
+    process.env.BILLING_BANK_BIN = '970405';
+    process.env.BILLING_BANK_ACCOUNT_NUMBER = '9704051028195496';
+    const { service, repository } = makeService();
+    repository.findSubscription.mockResolvedValue({
+      id: 'sub_1',
+      plan: 'PRO',
+      status: 'ACTIVE',
+      provider: 'STRIPE',
+      stripeSubscriptionId: 'sub_stripe_1',
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: new Date(Date.now() + 86_400_000),
+    });
 
-    expect(repository.setPaymentStatus).not.toHaveBeenCalled();
-    expect(repository.activatePayment).not.toHaveBeenCalled();
-    expect(repository.markEventProcessed).toHaveBeenCalledTimes(3);
+    await expect(
+      service.createCheckout({
+        tenantId: 'tenant_1',
+        actor: ACTOR,
+        dto: { plan: 'PRO', interval: 'MONTHLY', provider: 'BANK' },
+      }),
+    ).rejects.toThrow(ConflictException);
+    expect(repository.createPayment).not.toHaveBeenCalled();
+  });
+
+  it('maps Stripe scheduled cancellation (cancel_at) to cancelAtPeriodEnd', async () => {
+    process.env.BILLING_STRIPE_SECRET_KEY = 'sk_test';
+    process.env.BILLING_STRIPE_WEBHOOK_SECRET = 'whsec_test';
+    const { service, repository } = makeService();
+    repository.beginEvent.mockResolvedValue({
+      event: { id: 'be_cancel', processedAt: null },
+      isNew: true,
+    });
+
+    const body = JSON.stringify({
+      id: 'evt_cancel_scheduled',
+      type: 'customer.subscription.updated',
+      data: {
+        object: {
+          id: 'sub_1',
+          customer: 'cus_1',
+          status: 'active',
+          cancel_at_period_end: false,
+          cancel_at: 1_800_290_128,
+          metadata: {
+            tenantId: 'tenant_1',
+            plan: 'PRO',
+            interval: 'MONTHLY',
+          },
+          items: {
+            data: [
+              {
+                current_period_start: 1_797_611_728,
+                current_period_end: 1_800_290_128,
+                price: { recurring: { interval: 'month' } },
+              },
+            ],
+          },
+        },
+      },
+    });
+    const ts = Math.floor(Date.now() / 1000);
+    const signature = `t=${ts},v1=${hmacSha256Hex('whsec_test', `${ts}.${body}`)}`;
+
+    await service.handleStripeWebhook(Buffer.from(body), signature);
+
+    expect(repository.syncStripeSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'ACTIVE',
+        cancelAtPeriodEnd: true,
+      }),
+    );
   });
 
   it('begins the event before locking and threads the lock transaction through all writes', async () => {

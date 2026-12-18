@@ -107,13 +107,11 @@ export function formatBillingDate(
 
 export const BILLING_PROVIDER_LABELS: Record<BillingProviderId, string> = {
   STRIPE: "Card",
-  MOMO: "MoMo",
   BANK: "Bank transfer",
 };
 
 const BILLING_PROVIDER_LABELS_VI: Record<BillingProviderId, string> = {
   STRIPE: "Thẻ quốc tế",
-  MOMO: "Ví MoMo",
   BANK: "Chuyển khoản",
 };
 

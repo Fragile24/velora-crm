@@ -15,6 +15,7 @@ const USER_AUTH_SELECT = {
   email: true,
   avatarUrl: true,
   preferredLocale: true,
+  emailVerifiedAt: true,
   onboardingCompletedAt: true,
   passwordHash: true,
 } as const;
@@ -97,27 +98,54 @@ export class AuthRepository {
         );
       }
 
-      const linked = await tx.userOAuthAccount.upsert({
+      const linkedAccount = await tx.userOAuthAccount.findUnique({
         where: {
           userId_provider: {
             userId: user.id,
             provider: input.provider,
           },
         },
-        create: {
+      });
+      if (linkedAccount) {
+        if (linkedAccount.providerAccountId !== input.providerAccountId) {
+          throw new ForbiddenException(
+            'This sign-in provider is already linked to a different account identity',
+          );
+        }
+        return user;
+      }
+
+      await tx.userOAuthAccount.create({
+        data: {
           userId: user.id,
           provider: input.provider,
           providerAccountId: input.providerAccountId,
           email: input.email,
         },
-        update: {
-          providerAccountId: input.providerAccountId,
-          email: input.email,
-        },
-        include: { user: { select: USER_AUTH_SELECT } },
       });
 
-      return linked.user;
+      if (!user.emailVerifiedAt) {
+        const now = new Date();
+        const mustClearPassword = Boolean(user.passwordHash);
+        await tx.user.update({
+          where: { id: user.id },
+          data: {
+            emailVerifiedAt: now,
+            ...(mustClearPassword ? { passwordHash: null } : {}),
+          },
+        });
+        if (mustClearPassword && tx.userSession) {
+          await tx.userSession.updateMany({
+            where: { userId: user.id, revokedAt: null },
+            data: {
+              revokedAt: now,
+              revokedReason: 'OAUTH_ACCOUNT_LINKED',
+            },
+          });
+        }
+      }
+
+      return user;
     });
   }
 

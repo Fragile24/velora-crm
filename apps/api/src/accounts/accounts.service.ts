@@ -76,9 +76,22 @@ export class AccountsService {
 
   async create(input: CreateAccountDto): Promise<AccountResponseDto> {
     const normalized = this.normalizeAccountPayload(input, true);
-    const run = async () => {
-      await this.entitlements?.assertRecordCapacity(1);
-      return this.accountsRepository.create(normalized as CreateAccountDto);
+    const run = async (
+      tx?: import('../database/tenant-db.service.js').TenantTransactionClient,
+      tenantId?: string,
+    ) => {
+      if (tx) {
+        await this.entitlements?.assertRecordCapacity(1, undefined, tx);
+      } else {
+        await this.entitlements?.assertRecordCapacity(1);
+      }
+      return tx
+        ? this.accountsRepository.create(
+            normalized as CreateAccountDto,
+            tx,
+            tenantId,
+          )
+        : this.accountsRepository.create(normalized as CreateAccountDto);
     };
     const account =
       typeof this.entitlements?.runWithQuotaLock === 'function'

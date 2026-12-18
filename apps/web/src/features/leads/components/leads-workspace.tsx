@@ -455,7 +455,6 @@ export function LeadsWorkspace() {
             loading={loading}
             onResetFilters={activeFilterCount > 0 ? handleResetFilters : undefined}
             topBar={
-              hasActionsMenu ? (
                 <BulkActionBar
                   selectedCount={selectedIds.length}
                   selectedOnPageCount={
@@ -522,7 +521,6 @@ export function LeadsWorkspace() {
                     </BulkActionGroup>
                   ) : null}
                 </BulkActionBar>
-              ) : undefined
             }
           />
 

@@ -45,7 +45,9 @@ export function getGoogleConfig(): GoogleOAuthConfig {
 export function getMicrosoftConfig(): MicrosoftOAuthConfig {
   const clientId = process.env.MICROSOFT_CLIENT_ID?.trim() ?? '';
   const clientSecret = process.env.MICROSOFT_CLIENT_SECRET?.trim() ?? '';
-  const tenantId = process.env.MICROSOFT_TENANT_ID?.trim() || 'common';
+  const tenantId = (
+    process.env.MICROSOFT_TENANT_ID?.trim() || 'common'
+  ).toLowerCase();
   const redirectUri =
     process.env.MICROSOFT_REDIRECT_URI?.trim() ||
     `${getWebAppUrl()}/api/auth/oauth/microsoft/callback`;

@@ -57,7 +57,7 @@ export function SiteReleaseControlCard() {
           getErrorMessage(
             err,
             "Could not load site release status.",
-            "Kh?ng th? t?i tr?ng th?i ph?t h?nh.",
+            "Không thể tải trạng thái phát hành.",
           ),
         );
       })

@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import {
   isBillingReviewer,
-  STRIPE_PAST_DUE_GRACE_MS,
+  isStripePastDueExpired,
 } from '../billing/billing.config.js';
 import {
   getNextUpgradePlan,
@@ -24,14 +24,13 @@ import type {
   TenantPlan,
 } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
-import { isPrismaUniqueConstraintError, rethrowPrismaError } from '../database/prisma-errors.js';
+import { rethrowPrismaError } from '../database/prisma-errors.js';
 import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
 import {
   TenantDbService,
   type TenantTransactionClient,
 } from '../database/tenant-db.service.js';
 import { SYSTEM_ROLE_DEFINITIONS } from '../rbac/permissions.constants.js';
-
 export interface AuditLogInput {
   actorId?: string | null;
   action: string;
@@ -40,7 +39,6 @@ export interface AuditLogInput {
   targetLabel?: string | null;
   metadata?: Prisma.InputJsonValue;
 }
-
 const MEMBER_INCLUDE = {
   user: {
     select: { id: true, name: true, email: true, preferredLocale: true },
@@ -56,7 +54,6 @@ const MEMBER_INCLUDE = {
     },
   },
 } as const;
-
 const INVITATION_INCLUDE = {
   organizationRole: {
     select: {
@@ -74,14 +71,12 @@ const INVITATION_INCLUDE = {
     select: { id: true, name: true, email: true },
   },
 } as const;
-
 @Injectable()
 export class OrganizationRepository {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantDb: TenantDbService,
   ) {}
-
   async getOrganizationWithStats(tenantId: string) {
     const [tenant, stats] = await Promise.all([
       this.prisma.tenant.findUnique({ where: { id: tenantId } }),
@@ -118,7 +113,6 @@ export class OrganizationRepository {
         };
       }),
     ]);
-
     return { tenant, stats };
   }
   async updateTenantSettings(
@@ -151,24 +145,22 @@ export class OrganizationRepository {
         select: { slug: true },
       });
       const existingSlugs = new Set(existing.map((r) => r.slug));
-      for (const def of SYSTEM_ROLE_DEFINITIONS) {
-        if (existingSlugs.has(def.slug)) continue;
-        try {
-          await tx.organizationRole.create({
-            data: {
-              tenantId,
-              slug: def.slug,
-              name: def.name,
-              description: def.description,
-              isSystem: true,
-              baseRole: def.baseRole,
-              permissions: [...def.permissions],
-            },
-          });
-        } catch (error) {
-          if (!isPrismaUniqueConstraintError(error)) throw error;
-        }
-      }
+      const missing = SYSTEM_ROLE_DEFINITIONS.filter(
+        (def) => !existingSlugs.has(def.slug),
+      );
+      if (missing.length === 0) return;
+      await tx.organizationRole.createMany({
+        data: missing.map((def) => ({
+          tenantId,
+          slug: def.slug,
+          name: def.name,
+          description: def.description,
+          isSystem: true,
+          baseRole: def.baseRole,
+          permissions: [...def.permissions],
+        })),
+        skipDuplicates: true,
+      });
     });
   }
   async listRoles() {
@@ -377,70 +369,69 @@ export class OrganizationRepository {
       roleLabel: string;
     },
     audit: AuditLogInput,
+    outerTx?: TenantTransactionClient,
+    outerTenantId?: string,
   ) {
-    try {
-      return await this.tenantDb.withTenant(async (tx, tenantId) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quota:members:' || ${tenantId}))`;
-        await this.lockAndVerifyRole(tx, tenantId, input.organizationRoleId);
-        const existingUser = await tx.user.findUnique({
-          where: { email: input.email },
-          select: { id: true },
-        });
-
-        if (existingUser) {
-          throw new ConflictException(
-            'An account with this email already exists. Send an organization invitation instead.',
-          );
-        }
-        const user = await tx.user.create({
-          data: {
-            name: input.name,
-            email: input.email,
-            passwordHash: input.passwordHash,
-          },
-          select: { id: true },
-        });
-
-        const member = await tx.tenantMember.create({
-          data: {
-            tenantId,
-            userId: user.id,
-            role: input.role,
-            organizationRoleId: input.organizationRoleId,
-            jobTitle: input.jobTitle,
-            department: input.department,
-          },
-          include: MEMBER_INCLUDE,
-        });
-
-        await tx.organizationInvitation.updateMany({
-          where: {
-            tenantId,
-            email: { equals: input.email, mode: 'insensitive' },
-            status: 'PENDING',
-          },
-          data: { status: 'REVOKED', revokedAt: new Date() },
-        });
-
-        await this.writeAuditLog(tx, tenantId, {
-          ...audit,
-          targetId: member.id,
-          targetLabel: member.user.email,
-          metadata: {
-            role: input.roleLabel,
-            accountCreated: true,
-          },
-        });
-
-        return { member, accountCreated: true };
+    const run = async (tx: TenantTransactionClient, tenantId: string) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quota:members:' || ${tenantId}))`;
+      await this.lockAndVerifyRole(tx, tenantId, input.organizationRoleId);
+      const existingUser = await tx.user.findUnique({
+        where: { email: input.email },
+        select: { id: true },
       });
+      if (existingUser) {
+        throw new ConflictException(
+          'An account with this email already exists. Send an organization invitation instead.',
+        );
+      }
+      const user = await tx.user.create({
+        data: {
+          name: input.name,
+          email: input.email,
+          passwordHash: input.passwordHash,
+        },
+        select: { id: true },
+      });
+      const member = await tx.tenantMember.create({
+        data: {
+          tenantId,
+          userId: user.id,
+          role: input.role,
+          organizationRoleId: input.organizationRoleId,
+          jobTitle: input.jobTitle,
+          department: input.department,
+        },
+        include: MEMBER_INCLUDE,
+      });
+      await tx.organizationInvitation.updateMany({
+        where: {
+          tenantId,
+          email: { equals: input.email, mode: 'insensitive' },
+          status: 'PENDING',
+        },
+        data: { status: 'REVOKED', revokedAt: new Date() },
+      });
+      await this.writeAuditLog(tx, tenantId, {
+        ...audit,
+        targetId: member.id,
+        targetLabel: member.user.email,
+        metadata: {
+          role: input.roleLabel,
+          accountCreated: true,
+        },
+      });
+      return { member, accountCreated: true };
+    };
+    try {
+      return outerTx && outerTenantId
+        ? await run(outerTx, outerTenantId)
+        : await this.tenantDb.withTenant(run);
     } catch (error) {
       rethrowPrismaError(error, {
         conflict: 'An account with this email already exists',
       });
     }
   }
-
   countActiveOwners() {
     return this.tenantDb.withTenant((tx, tenantId) =>
       tx.tenantMember.count({
@@ -448,13 +439,14 @@ export class OrganizationRepository {
       }),
     );
   }
-
   updateMember(
     memberId: string,
     data: Prisma.TenantMemberUncheckedUpdateInput,
     audit: AuditLogInput,
+    outerTx?: TenantTransactionClient,
+    outerTenantId?: string,
   ) {
-    return this.tenantDb.withTenant(async (tx, tenantId) => {
+    const run = async (tx: TenantTransactionClient, tenantId: string) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('org_owners:' || ${tenantId}))`;
       await this.lockAndVerifyRole(tx, tenantId, data.organizationRoleId);
       const existing = await tx.tenantMember.findFirst({
@@ -476,7 +468,6 @@ export class OrganizationRepository {
           );
         }
       }
-
       const updated = await tx.tenantMember.update({
         where: { id: memberId },
         data,
@@ -488,9 +479,11 @@ export class OrganizationRepository {
         targetLabel: updated.user.email,
       });
       return updated;
-    });
+    };
+    return outerTx && outerTenantId
+      ? run(outerTx, outerTenantId)
+      : this.tenantDb.withTenant(run);
   }
-
   removeMember(memberId: string, audit: AuditLogInput) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('org_owners:' || ${tenantId}))`;
@@ -512,7 +505,6 @@ export class OrganizationRepository {
           );
         }
       }
-
       const removed = await tx.tenantMember.delete({
         where: { id: memberId },
         include: { user: { select: { email: true, name: true } } },
@@ -525,7 +517,6 @@ export class OrganizationRepository {
       return removed;
     });
   }
-
   transferOwnership(
     currentOwnerMemberId: string,
     targetMemberId: string,
@@ -555,7 +546,6 @@ export class OrganizationRepository {
           'Ownership can only be transferred to an active member',
         );
       }
-
       await tx.tenantMember.update({
         where: { id: currentOwnerMemberId },
         data: { role: 'ADMIN', organizationRoleId: adminRoleId },
@@ -608,7 +598,6 @@ export class OrganizationRepository {
       }),
     );
   }
-
   createInvitation(
     input: {
       email: string;
@@ -620,12 +609,14 @@ export class OrganizationRepository {
       expiresAt: Date;
     },
     audit: AuditLogInput,
+    outerTx?: TenantTransactionClient,
+    outerTenantId?: string,
   ) {
     if (isPlatformAdmin(input.email) || isBillingReviewer(input.email))
       throw new ForbiddenException(
         'Platform administrator and billing reviewer accounts must be provisioned by an operator',
       );
-    return this.tenantDb.withTenant(async (tx, tenantId) => {
+    const run = async (tx: TenantTransactionClient, tenantId: string) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quota:members:' || ${tenantId}))`;
       await this.lockAndVerifyRole(tx, tenantId, input.organizationRoleId);
       const created = await tx.organizationInvitation.create({
@@ -648,19 +639,42 @@ export class OrganizationRepository {
         targetLabel: created.email,
       });
       return created;
-    });
+    };
+    return outerTx && outerTenantId
+      ? run(outerTx, outerTenantId)
+      : this.tenantDb.withTenant(run);
   }
-
   updateInvitation(
     invitationId: string,
     data: Prisma.OrganizationInvitationUncheckedUpdateInput,
     audit: AuditLogInput,
+    outerTx?: TenantTransactionClient,
+    outerTenantId?: string,
   ) {
-    return this.tenantDb.withTenant(async (tx, tenantId) => {
+    const run = async (tx: TenantTransactionClient, tenantId: string) => {
       await this.lockAndVerifyRole(tx, tenantId, data.organizationRoleId);
-      const updated = await tx.organizationInvitation.update({
-        where: { id: invitationId },
+      const claim = await tx.organizationInvitation.updateMany({
+        where: {
+          id: invitationId,
+          tenantId,
+          status: { not: 'ACCEPTED' },
+        },
         data,
+      });
+      if (claim.count === 0) {
+        const existing = await tx.organizationInvitation.findFirst({
+          where: { id: invitationId, tenantId },
+          select: { status: true },
+        });
+        if (existing?.status === 'ACCEPTED') {
+          throw new ConflictException(
+            'This invitation has already been accepted and can no longer be changed.',
+          );
+        }
+        throw new NotFoundException('Invitation not found');
+      }
+      const updated = await tx.organizationInvitation.findFirstOrThrow({
+        where: { id: invitationId, tenantId },
         include: INVITATION_INCLUDE,
       });
       await this.writeAuditLog(tx, tenantId, {
@@ -669,9 +683,11 @@ export class OrganizationRepository {
         targetLabel: updated.email,
       });
       return updated;
-    });
+    };
+    return outerTx && outerTenantId
+      ? run(outerTx, outerTenantId)
+      : this.tenantDb.withTenant(run);
   }
-
   // RLS policy requires app.current_invite_token first, then binds app.current_tenant_id for the role join.
   findPublicInvitationByToken(token: string) {
     return this.prisma.$transaction(async (tx) => {
@@ -681,7 +697,6 @@ export class OrganizationRepository {
         select: { id: true, tenantId: true, email: true },
       });
       if (!rawInvite) return null;
-
       await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${rawInvite.tenantId}, true)`;
       const [invitation, existingUser] = await Promise.all([
         tx.organizationInvitation.findUnique({
@@ -709,11 +724,9 @@ export class OrganizationRepository {
           select: { id: true, name: true, passwordHash: true },
         }),
       ]);
-
       return invitation ? { invitation, existingUser } : null;
     });
   }
-
   acceptInvitationByToken(
     token: string,
     input: {
@@ -730,7 +743,6 @@ export class OrganizationRepository {
         select: { id: true, tenantId: true },
       });
       if (!rawInvite) return null;
-
       await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${rawInvite.tenantId}, true)`;
       // Serialize concurrent seat acceptances for this workspace.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quota_lock:members:' || ${rawInvite.tenantId}))`;
@@ -750,6 +762,7 @@ export class OrganizationRepository {
                   plan: true,
                   status: true,
                   provider: true,
+                  currentPeriodStart: true,
                   currentPeriodEnd: true,
                   stripeSubscriptionId: true,
                 },
@@ -761,9 +774,7 @@ export class OrganizationRepository {
           },
         },
       });
-
       if (!invitation) return null;
-
       const roleLinkMissing =
         invitation.organizationRoleId !== null &&
         invitation.organizationRoleId !== undefined &&
@@ -778,18 +789,15 @@ export class OrganizationRepository {
           'The role assigned to this invitation no longer exists',
         );
       }
-
       if (
         invitation.status !== 'PENDING' ||
         invitation.expiresAt.getTime() <= Date.now()
       ) {
         return { invitation, accepted: false as const };
       }
-
       if (invitation.tenant.status !== 'ACTIVE') {
         throw new ForbiddenException('This organization workspace is suspended');
       }
-
       const fallbackName = invitation.email.split('@')[0] || 'Member';
       const normalizedName = input.name?.trim();
       const existingUser = await tx.user.findUnique({
@@ -836,7 +844,6 @@ export class OrganizationRepository {
           );
         }
       }
-
       // Compute the workspace's true effective plan (handling expired paid periods)
       // and enforce maxMembers even if the plan downgraded since invite creation.
       const sub = invitation.tenant.billingSubscription;
@@ -852,12 +859,10 @@ export class OrganizationRepository {
           (sub.provider === 'STRIPE' &&
             sub.stripeSubscriptionId &&
             sub.status === 'PAST_DUE' &&
-            sub.currentPeriodEnd &&
-            sub.currentPeriodEnd.getTime() + STRIPE_PAST_DUE_GRACE_MS <= nowMs))
+            isStripePastDueExpired(sub)))
       ) {
         effectivePlan = 'FREE';
       }
-
       const maxMembers = getPlanDefinition(effectivePlan).limits.maxMembers;
       if (maxMembers !== null) {
         const activeMembers = await tx.tenantMember.count({
@@ -876,7 +881,6 @@ export class OrganizationRepository {
           });
         }
       }
-
       const claim = await tx.organizationInvitation.updateMany({
         where: {
           id: invitation.id,
@@ -891,7 +895,6 @@ export class OrganizationRepository {
       if (claim.count === 0) {
         return { invitation, accepted: false as const };
       }
-
       const user = existingUser
         ? existingUser
         : await tx.user.create({
@@ -902,12 +905,10 @@ export class OrganizationRepository {
               preferredLocale: input.preferredLocale ?? null,
             },
           });
-
       await tx.organizationInvitation.update({
         where: { id: invitation.id },
         data: { acceptedById: user.id },
       });
-
       const resolvedRole =
         invitation.organizationRole?.baseRole ?? invitation.role;
       const member = await tx.tenantMember.create({
@@ -919,7 +920,6 @@ export class OrganizationRepository {
           status: 'ACTIVE',
         },
       });
-
       await this.writeAuditLog(tx, invitation.tenantId, {
         actorId: user.id,
         action: 'INVITATION_ACCEPTED',
@@ -930,7 +930,6 @@ export class OrganizationRepository {
           role: invitation.organizationRole?.name ?? resolvedRole,
         },
       });
-
       return {
         invitation,
         accepted: true as const,
@@ -939,7 +938,6 @@ export class OrganizationRepository {
       };
     });
   }
-
   listAuditLogs(options?: { action?: string; limit?: number }) {
     const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
     return this.tenantDb.withTenant(async (tx, tenantId) => {
@@ -961,7 +959,6 @@ export class OrganizationRepository {
       return { items, total };
     });
   }
-
   private async lockAndVerifyRole(
     tx: TenantTransactionClient,
     tenantId: string,
@@ -977,7 +974,6 @@ export class OrganizationRepository {
       throw new BadRequestException('Selected role does not exist');
     }
   }
-
   private async writeAuditLog(
     tx: TenantTransactionClient,
     tenantId: string,

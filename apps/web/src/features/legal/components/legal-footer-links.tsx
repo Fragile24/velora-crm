@@ -33,7 +33,7 @@ export function LegalFooterLinks({
           href="/support"
           className="text-[var(--text-muted)] no-underline hover:text-[var(--text-primary)] hover:underline"
         >
-          {isVi ? "Li?n h? h? tr?" : "Contact support"}
+          {isVi ? "Liên hệ hỗ trợ" : "Contact support"}
         </Link>
       </nav>
 

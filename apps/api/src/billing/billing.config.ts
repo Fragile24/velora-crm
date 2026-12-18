@@ -8,6 +8,32 @@ function readEnv(name: string): string {
 export const MAX_OPEN_BANK_PAYMENTS = 3;
 export const STRIPE_PAST_DUE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
+export interface BillingPeriodLike {
+  currentPeriodStart?: Date | null;
+  currentPeriodEnd?: Date | null;
+}
+
+/**
+ * Stripe moves current_period_end to the end of the new unpaid cycle when a
+ * renewal fails, so measuring grace from current_period_end would grant a
+ * whole extra month/year. Measure it from the start of the unpaid period.
+ */
+export function stripePastDueGraceDeadline(
+  subscription: BillingPeriodLike,
+): Date | null {
+  const base =
+    subscription.currentPeriodStart ?? subscription.currentPeriodEnd ?? null;
+  return base ? new Date(base.getTime() + STRIPE_PAST_DUE_GRACE_MS) : null;
+}
+
+export function isStripePastDueExpired(
+  subscription: BillingPeriodLike,
+  now: Date = new Date(),
+): boolean {
+  const deadline = stripePastDueGraceDeadline(subscription);
+  return Boolean(deadline && deadline.getTime() <= now.getTime());
+}
+
 export function getBillingReviewerEmails(): Set<string> {
   const raw = readEnv('BILLING_ADMIN_EMAILS');
   if (!raw) return new Set();
@@ -69,29 +95,6 @@ export function getStripeConfig(): StripeConfig {
   };
 }
 
-export interface MomoConfig {
-  enabled: boolean;
-  partnerCode: string;
-  accessKey: string;
-  secretKey: string;
-  endpoint: string;
-}
-
-export function getMomoConfig(): MomoConfig {
-  const partnerCode = readEnv('BILLING_MOMO_PARTNER_CODE');
-  const accessKey = readEnv('BILLING_MOMO_ACCESS_KEY');
-  const secretKey = readEnv('BILLING_MOMO_SECRET_KEY');
-  const endpoint =
-    readEnv('BILLING_MOMO_API_URL') || 'https://test-payment.momo.vn';
-  return {
-    enabled: Boolean(partnerCode && accessKey && secretKey),
-    partnerCode,
-    accessKey,
-    secretKey,
-    endpoint: endpoint.replace(/\/+$/, ''),
-  };
-}
-
 export interface BankConfig {
   enabled: boolean;
   bin: string;
@@ -112,9 +115,21 @@ export function getBankConfig(): BankConfig {
   };
 }
 
+export interface BankWebhookConfig {
+  enabled: boolean;
+  apiKey: string;
+}
+
+export function getBankWebhookConfig(): BankWebhookConfig {
+  const apiKey = readEnv('BILLING_BANK_WEBHOOK_KEY');
+  return {
+    enabled: Boolean(getBankConfig().enabled && apiKey),
+    apiKey,
+  };
+}
+
 export interface PublicProviderStatus {
   stripe: { enabled: boolean; currency: PriceCurrency };
-  momo: { enabled: boolean; currency: PriceCurrency };
   bank: {
     enabled: boolean;
     currency: PriceCurrency;
@@ -127,11 +142,9 @@ export interface PublicProviderStatus {
 
 export function describeProviders(): PublicProviderStatus {
   const stripe = getStripeConfig();
-  const momo = getMomoConfig();
   const bank = getBankConfig();
   return {
     stripe: { enabled: stripe.enabled, currency: stripe.currency },
-    momo: { enabled: momo.enabled, currency: 'VND' },
     bank: {
       enabled: bank.enabled,
       currency: 'VND',

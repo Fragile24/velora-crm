@@ -145,6 +145,18 @@ export class OAuthController {
     }
 
     const userAgent = readUserAgent(request);
+    let redirectUrl: string;
+    try {
+      const baseUrl = new URL(getWebAppUrl());
+      const target = new URL(stored.redirectPath, baseUrl);
+      if (target.origin !== baseUrl.origin) {
+        throw new Error('OAuth redirect left the web app origin');
+      }
+      redirectUrl = target.toString();
+    } catch {
+      this.redirectError(response, 'oauth_state_invalid');
+      return;
+    }
     try {
       const result = await this.oauthService.completeSignIn(
         provider,
@@ -158,7 +170,7 @@ export class OAuthController {
       );
 
       setSessionCookie(response, result.token);
-      response.redirect(`${getWebAppUrl()}${stored.redirectPath}`);
+      response.redirect(redirectUrl);
     } catch (error) {
       if (error instanceof OAuthFlowError) {
         this.redirectError(response, error.code);

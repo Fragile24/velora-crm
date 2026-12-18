@@ -67,8 +67,11 @@ export class PlatformAdminController {
 
   @Get('tenants/:tenantId')
   @AllowBillingReviewer()
-  getTenantDetail(@Param('tenantId') tenantId: string) {
-    return this.service.getTenantDetail(tenantId);
+  getTenantDetail(
+    @Param('tenantId') tenantId: string,
+    @Req() request: PlatformAdminRequest,
+  ) {
+    return this.service.getTenantDetail(tenantId, request.platformAdmin);
   }
 
   @Patch('tenants/:tenantId')

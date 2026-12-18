@@ -28,11 +28,11 @@ describe('SupportService', () => {
 
     expect(result).toEqual({
       sent: true,
-      supportEmail: 'huynhminhthang246@gmail.com',
+      supportEmail: 'support@veloracrm.com',
     });
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
-        to: 'huynhminhthang246@gmail.com',
+        to: 'support@veloracrm.com',
         replyTo: 'maya@example.com',
         subject: '[Velora CRM Support] Billing question with newline',
       }),

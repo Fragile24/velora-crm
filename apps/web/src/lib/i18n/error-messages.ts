@@ -145,10 +145,6 @@ const EXACT_VI_ERRORS: Record<string, string> = {
     "Thanh toán bằng thẻ hiện chưa khả dụng.",
   "Card billing is not available yet.":
     "Thanh toán bằng thẻ hiện chưa khả dụng.",
-  "MoMo payments are not available yet.":
-    "Thanh toán qua MoMo hiện chưa khả dụng.",
-  "MoMo rejected this payment request.":
-    "MoMo đã từ chối yêu cầu thanh toán này.",
   "Bank transfer is not available yet.":
     "Chuyển khoản ngân hàng hiện chưa khả dụng.",
   "Bank transfer details are not available yet.":
@@ -173,8 +169,8 @@ const EXACT_VI_ERRORS: Record<string, string> = {
     "Yêu cầu chuyển khoản này đã đóng. Hãy tạo giao dịch thanh toán mới.",
   "Only platform billing reviewers can confirm or reject bank transfers.":
     "Chỉ nhân sự duyệt thanh toán của hệ thống mới có quyền xác nhận hoặc từ chối chuyển khoản.",
-  "Only bank transfers are confirmed manually. Card and MoMo payments confirm automatically.":
-    "Chỉ chuyển khoản ngân hàng mới cần xác nhận thủ công. Thanh toán thẻ và MoMo được xác nhận tự động.",
+  "Only bank transfers are confirmed manually. Card payments confirm automatically.":
+    "Chỉ chuyển khoản ngân hàng mới cần xác nhận thủ công. Thanh toán thẻ được xác nhận tự động.",
   "Only bank transfers can be rejected manually.":
     "Chỉ giao dịch chuyển khoản ngân hàng mới có thể từ chối thủ công.",
   "This payment is not waiting for review.":

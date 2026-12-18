@@ -454,7 +454,6 @@ export function DealsWorkspace() {
               activeFilterCount > 0 ? handleResetFilters : undefined
             }
             topBar={
-              hasActionsMenu ? (
                 <BulkActionBar
                   selectedCount={selectedIds.length}
                   selectedOnPageCount={
@@ -511,7 +510,6 @@ export function DealsWorkspace() {
                     </BulkActionGroup>
                   ) : null}
                 </BulkActionBar>
-              ) : undefined
             }
           />
 

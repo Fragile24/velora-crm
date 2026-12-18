@@ -4,7 +4,6 @@ import {
   ForbiddenException,
   Injectable,
   Optional,
-  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { isBillingReviewer } from '../billing/billing.config.js';
@@ -14,7 +13,10 @@ import {
   SUPPORTED_LOCALE_SET,
 } from '../organization/organization.constants.js';
 import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
-import { PlatformLaunchService } from '../platform-admin/platform-launch.service.js';
+import {
+  PlatformLaunchService,
+  siteNotReleasedException,
+} from '../platform-admin/platform-launch.service.js';
 import { AuthRepository } from './auth.repository.js';
 import {
   type AuthRequestMeta,
@@ -114,15 +116,11 @@ export class AuthService {
       this.launchService &&
       !(await this.launchService.isSiteReleased())
     ) {
-      throw new ServiceUnavailableException(
-        'Velora CRM is launching soon. Check back shortly.',
-      );
+      throw siteNotReleasedException();
     }
 
     if (isPlatformAdmin(email) || isBillingReviewer(email)) {
-      throw new ForbiddenException(
-        'Platform administrator accounts must be provisioned by an operator',
-      );
+      throw new ConflictException('An account with this email already exists');
     }
 
     const requestedLocale =
@@ -176,22 +174,20 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    if (
-      this.launchService &&
-      !isPlatformAdmin(email) &&
-      !(await this.launchService.isSiteReleased())
-    ) {
-      throw new ServiceUnavailableException(
-        'Velora CRM is launching soon. Check back shortly.',
-      );
-    }
-
     const found = await this.repository.findUserForSignIn(email);
     if (!(await verifyPasswordAsync(password, found?.user.passwordHash))) {
       throw new UnauthorizedException('Invalid email or password');
     }
     if (!found) {
       throw new UnauthorizedException('Invalid email or password');
+    }
+
+    if (
+      this.launchService &&
+      !isPlatformAdmin(found.user.email) &&
+      !(await this.launchService.isSiteReleased())
+    ) {
+      throw siteNotReleasedException();
     }
 
     return this.createSignInResult(
@@ -225,9 +221,7 @@ export class AuthService {
       !isPlatformAdmin(user.email) &&
       !(await this.launchService.isSiteReleased())
     ) {
-      throw new ServiceUnavailableException(
-        'Velora CRM is launching soon. Check back shortly.',
-      );
+      throw siteNotReleasedException();
     }
 
     return this.createSignInResult(
@@ -315,9 +309,7 @@ export class AuthService {
       !user.isPlatformAdmin &&
       !(await this.launchService.isSiteReleased())
     ) {
-      throw new ServiceUnavailableException(
-        'Velora CRM is launching soon. Check back shortly.',
-      );
+      throw siteNotReleasedException();
     }
     const memberships = await this.repository.findMembershipsForUser(user.id);
 

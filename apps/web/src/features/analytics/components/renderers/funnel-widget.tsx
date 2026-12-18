@@ -9,7 +9,8 @@ interface FunnelWidgetProps {
 }
 
 export function FunnelWidget({ data }: FunnelWidgetProps) {
-  const { tr, locale, currency } = useI18n();
+  const { tr, locale, currency: workspaceCurrency } = useI18n();
+  const currency = data.currency ?? workspaceCurrency;
 
   if (data.stages.length === 0) {
     return (

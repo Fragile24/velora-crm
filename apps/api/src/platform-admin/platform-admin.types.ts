@@ -152,7 +152,7 @@ export interface PlatformTenantDetailDto {
     stripeCustomerId: string | null;
     stripeSubscriptionId: string | null;
   } | null;
-  counts: {
+  counts?: {
     leads: number;
     contacts: number;
     accounts: number;
@@ -164,12 +164,12 @@ export interface PlatformTenantDetailDto {
     dashboards: number;
     storageBytes: number;
   };
-  diagnostics: TenantDiagnosticIssueDto[];
-  roles: PlatformTenantRoleDto[];
-  members: PlatformTenantMemberDto[];
-  invitations: PlatformTenantInvitationDto[];
+  diagnostics?: TenantDiagnosticIssueDto[];
+  roles?: PlatformTenantRoleDto[];
+  members?: PlatformTenantMemberDto[];
+  invitations?: PlatformTenantInvitationDto[];
   payments: PlatformTenantPaymentDto[];
-  auditLogs: PlatformTenantAuditDto[];
+  auditLogs?: PlatformTenantAuditDto[];
 }
 
 export interface PlatformUserListItemDto {

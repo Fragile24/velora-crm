@@ -46,7 +46,7 @@ import type { LeadRecord } from "../leads.types";
 export function LeadDetailView({ leadId }: { leadId: string }) {
   const router = useRouter();
   const { tenantSlug, can } = useTenant();
-  const { tr, locale } = useI18n();
+  const { tr, locale, currency } = useI18n();
   const canUpdate = can("leads:update");
   const canDelete = can("leads:delete");
   const [lead, setLead] = useState<LeadRecord | null>(null);
@@ -249,7 +249,7 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
               />
               <DetailField
                 label={tr("Annual Revenue", "Doanh thu hằng năm")}
-                value={formatCurrency(lead.annualRevenue)}
+                value={formatCurrency(lead.annualRevenue, currency)}
               />
               <DetailField
                 label={tr("Rating", "Đánh giá")}

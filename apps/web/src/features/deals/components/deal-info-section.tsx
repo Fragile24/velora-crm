@@ -294,7 +294,11 @@ export function DealInfoSection({
             value={values.value}
             onValueChange={(next) => onChange("value", next)}
             min={0}
-            step={0.01}
+            step={
+              values.currency === "VND" || values.currency === "JPY"
+                ? 1
+                : 0.01
+            }
             format={{ style: "currency", currency: values.currency }}
           >
             <NumberInputGroup className="w-full">

@@ -40,6 +40,8 @@ export function TenantMembersTab({
 }: TenantMembersTabProps) {
   const { locale } = useI18n();
   const isVi = locale === "vi";
+  const members = detail.members ?? [];
+  const invitations = detail.invitations ?? [];
 
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -413,8 +415,8 @@ export function TenantMembersTab({
       <section className="space-y-2.5">
         <h3 className="text-sm font-semibold text-[var(--text-primary)]">
           {isVi
-            ? `Thành viên (${detail.members.length})`
-            : `Members (${detail.members.length})`}
+            ? `Thành viên (${members.length})`
+            : `Members (${members.length})`}
         </h3>
         <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)]">
           <table className="w-full text-left text-xs">
@@ -435,7 +437,7 @@ export function TenantMembersTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {detail.members.map((member) => {
+              {members.map((member) => {
                 const busy = busyId === member.id;
                 return (
                   <tr key={member.id}>
@@ -560,15 +562,15 @@ export function TenantMembersTab({
       </section>
 
       {/* Invitations */}
-      {detail.invitations.length > 0 ? (
+      {invitations.length > 0 ? (
         <section className="space-y-2.5 border-t border-[var(--border-subtle)] pt-5">
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">
             {isVi
-              ? `Lời mời gần đây (${detail.invitations.length})`
-              : `Recent invitations (${detail.invitations.length})`}
+              ? `Lời mời gần đây (${invitations.length})`
+              : `Recent invitations (${invitations.length})`}
           </h3>
           <div className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] text-xs">
-            {detail.invitations.map((inv) => (
+            {invitations.map((inv) => (
               <div
                 key={inv.id}
                 className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"

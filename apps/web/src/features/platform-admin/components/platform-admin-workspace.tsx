@@ -376,6 +376,7 @@ export function PlatformAdminWorkspace() {
             <TenantInspectorPanel
               detail={detail}
               loading={loadingDetail}
+              canManageWorkspace={isPlatformAdmin}
               onReload={triggerReloadDetail}
               onDetailUpdated={(next) => {
                 setDetail(next);

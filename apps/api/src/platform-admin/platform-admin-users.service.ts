@@ -238,6 +238,34 @@ export class PlatformAdminUsersService {
         userId = createdUser.id;
       }
 
+      const existingMembership =
+        typeof tx.tenantMember.findUnique === 'function'
+          ? await tx.tenantMember.findUnique({
+              where: { tenantId_userId: { tenantId, userId } },
+              select: { id: true, role: true, status: true },
+            })
+          : null;
+      if (
+        existingMembership &&
+        existingMembership.role === 'OWNER' &&
+        existingMembership.status === 'ACTIVE' &&
+        resolvedRole !== 'OWNER'
+      ) {
+        const otherOwners = await tx.tenantMember.count({
+          where: {
+            tenantId,
+            role: 'OWNER',
+            status: 'ACTIVE',
+            id: { not: existingMembership.id },
+          },
+        });
+        if (otherOwners === 0) {
+          throw new BadRequestException(
+            'Promote another active Owner before demoting the last Owner',
+          );
+        }
+      }
+
       const member = await tx.tenantMember.upsert({
         where: { tenantId_userId: { tenantId, userId } },
         create: {
@@ -281,7 +309,10 @@ export class PlatformAdminUsersService {
           targetLabel: `${userName} (${email})`,
           metadata: {
             platformAdminEmail: admin.email,
-            reason: input.reason?.trim() || null,
+            reason:
+              typeof input.reason === 'string'
+                ? input.reason.trim() || null
+                : null,
             role: resolvedRole,
             createdNewUser: !existingUser,
             passwordSet: Boolean(rawPassword),
@@ -408,7 +439,10 @@ export class PlatformAdminUsersService {
           targetLabel: `${member.user.name} (${member.user.email})`,
           metadata: {
             platformAdminEmail: admin.email,
-            reason: input.reason?.trim() || null,
+            reason:
+              typeof input.reason === 'string'
+                ? input.reason.trim() || null
+                : null,
             previousRole: member.role,
             nextRole,
             previousStatus: member.status,
@@ -486,10 +520,13 @@ export class PlatformAdminUsersService {
         throw new ConflictException('Accepted invitations cannot be revoked');
       }
 
-      await tx.organizationInvitation.update({
-        where: { id: invitation.id },
+      const claim = await tx.organizationInvitation.updateMany({
+        where: { id: invitation.id, tenantId, status: { not: 'ACCEPTED' } },
         data: { status: 'REVOKED', revokedAt: new Date() },
       });
+      if (claim.count === 0) {
+        throw new ConflictException('Accepted invitations cannot be revoked');
+      }
 
       await tx.organizationAuditLog.create({
         data: {
@@ -509,7 +546,7 @@ export class PlatformAdminUsersService {
   }
 
   async listUsers(search?: string): Promise<PlatformUserListItemDto[]> {
-    const query = search?.trim() ?? '';
+    const query = typeof search === 'string' ? search.trim() : '';
     const now = new Date();
     const where: Prisma.UserWhereInput = query
       ? {
@@ -598,11 +635,14 @@ export class PlatformAdminUsersService {
       rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
         ? rawInput
         : ({} as ResetPlatformUserPasswordDto);
-    const newPassword = input.newPassword ?? '';
+    const newPassword =
+      typeof input.newPassword === 'string' ? input.newPassword : '';
     const passwordError = validatePassword(newPassword);
     if (passwordError) {
       throw new BadRequestException(passwordError);
     }
+    const reason =
+      typeof input.reason === 'string' ? input.reason.trim() || null : null;
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -640,7 +680,7 @@ export class PlatformAdminUsersService {
     }
 
     this.logger.log(
-      `Platform admin ${admin?.email ?? 'unknown'} reset password for user ${userId} (reason=${typeof input.reason === 'string' ? input.reason.trim() || 'none' : 'none'}, sessionsRevoked=${sessionsRevoked})`,
+      `Platform admin ${admin?.email ?? 'unknown'} reset password for user ${userId} (reason=${reason ?? 'none'}, sessionsRevoked=${sessionsRevoked})`,
     );
 
     return { updated: true, sessionsRevoked };

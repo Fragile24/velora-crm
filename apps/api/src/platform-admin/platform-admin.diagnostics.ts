@@ -1,5 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
-import { STRIPE_PAST_DUE_GRACE_MS } from '../billing/billing.config.js';
+import {
+  getStripeConfig,
+  isStripePastDueExpired,
+} from '../billing/billing.config.js';
+import { cancelStripeSubscription } from '../billing/providers/stripe.provider.js';
 import type { TenantTransactionClient } from '../database/tenant-db.service.js';
 import type { MemberRole, TenantPlan } from '../generated/prisma/client.js';
 import { SYSTEM_ROLE_DEFINITIONS } from '../rbac/permissions.constants.js';
@@ -55,6 +59,7 @@ export async function inspectTenantDiagnostics(
         plan: true,
         status: true,
         provider: true,
+        currentPeriodStart: true,
         currentPeriodEnd: true,
         stripeSubscriptionId: true,
       },
@@ -150,9 +155,7 @@ export async function inspectTenantDiagnostics(
       subscription.provider === 'STRIPE' &&
       subscription.stripeSubscriptionId &&
       subscription.status === 'PAST_DUE' &&
-      subscription.currentPeriodEnd &&
-      subscription.currentPeriodEnd.getTime() + STRIPE_PAST_DUE_GRACE_MS <=
-        now.getTime(),
+      isStripePastDueExpired(subscription, now),
   );
   const planMismatch = Boolean(
     (subscription && subscription.plan !== tenantPlan) ||
@@ -325,9 +328,7 @@ export async function runTenantRepairAction(
           sub.provider === 'STRIPE' &&
           sub.stripeSubscriptionId &&
           sub.status === 'PAST_DUE' &&
-          sub.currentPeriodEnd &&
-          sub.currentPeriodEnd.getTime() + STRIPE_PAST_DUE_GRACE_MS <=
-            now.getTime(),
+          isStripePastDueExpired(sub, now),
       );
 
       if (!sub) {
@@ -349,6 +350,15 @@ export async function runTenantRepairAction(
 
       if (isExpired || isPastDueExpired || sub.status === 'CANCELED') {
         let changed = 0;
+        if (
+          sub.stripeSubscriptionId &&
+          sub.status !== 'CANCELED' &&
+          getStripeConfig().enabled
+        ) {
+          await cancelStripeSubscription(sub.stripeSubscriptionId).catch(
+            () => undefined,
+          );
+        }
         if (sub.plan !== 'FREE' || sub.status !== 'CANCELED' || sub.stripeSubscriptionId) {
           await tx.billingSubscription.update({
             where: { tenantId },
@@ -434,7 +444,10 @@ export async function runTenantRepairAction(
         select: { userId: true, status: true },
       });
       const memberIds = members.map((m) => m.userId);
-      const requestedOwnerId = options.reassignOrphanedToUserId?.trim();
+      const requestedOwnerId =
+        typeof options.reassignOrphanedToUserId === 'string'
+          ? options.reassignOrphanedToUserId.trim()
+          : '';
       if (
         requestedOwnerId &&
         !members.some(

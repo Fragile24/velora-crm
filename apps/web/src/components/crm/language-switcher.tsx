@@ -27,13 +27,13 @@ export function LanguageSwitcher({
 }: {
   compact?: boolean;
 }) {
-  const { authStatus } = useTenant();
+  const { authStatus, currentActor } = useTenant();
   const { locale, setPersonalLocale, setPreviewLocale, t } = useI18n();
 
   const handleChange = (next: string | null) => {
     if (!next) return;
     const code = next as LocaleCode;
-    if (authStatus === "authenticated") {
+    if (authStatus === "authenticated" && currentActor) {
       void setPersonalLocale(code).catch(() => {
         toast.error(t("header.languageUpdateFailed"));
       });

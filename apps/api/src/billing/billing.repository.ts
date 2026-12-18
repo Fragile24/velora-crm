@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
 import type {
@@ -12,7 +12,13 @@ import type {
   Prisma,
   TenantPlan,
 } from '../generated/prisma/client.js';
-import { STRIPE_PAST_DUE_GRACE_MS } from './billing.config.js';
+import {
+  MAX_OPEN_BANK_PAYMENTS,
+  STRIPE_PAST_DUE_GRACE_MS,
+  getStripeConfig,
+  isStripePastDueExpired,
+} from './billing.config.js';
+import { cancelStripeSubscription } from './providers/stripe.provider.js';
 import {
   PLAN_ORDER,
   addInterval,
@@ -64,6 +70,7 @@ export interface StripeSubscriptionSyncInput {
   stripeSubscriptionId: string | null;
   downgrade: boolean;
   isCreated?: boolean;
+  shouldCancelInStripe?: boolean;
 }
 
 export interface EventInput {
@@ -76,6 +83,8 @@ export interface EventInput {
 
 @Injectable()
 export class BillingRepository {
+  private readonly logger = new Logger(BillingRepository.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantDb: TenantDbService,
@@ -121,21 +130,58 @@ export class BillingRepository {
   async createPayment(
     tenantId: string,
     input: CreatePaymentInput,
+    maxOpenBankPayments: number = MAX_OPEN_BANK_PAYMENTS,
   ): Promise<BillingPayment> {
-    return this.tenantDb.withExplicitTenant(tenantId, (tx, activeTenantId) =>
-      tx.billingPayment.create({
-        data: {
-          tenantId: activeTenantId,
-          reference: input.reference,
-          provider: input.provider,
-          plan: input.plan,
-          interval: input.interval,
-          amount: input.amount,
-          currency: input.currency,
-          description: input.description,
-          createdById: input.createdById,
-        },
-      }),
+    return this.tenantDb.withExplicitTenant(
+      tenantId,
+      async (tx, activeTenantId) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('billing_tenant:' || ${activeTenantId}))`;
+        const [openRedirects, openBank] = await Promise.all([
+          tx.billingPayment.count({
+            where: {
+              tenantId: activeTenantId,
+              provider: 'STRIPE',
+              status: { in: ['PENDING', 'AWAITING_REVIEW'] },
+            },
+          }),
+          tx.billingPayment.count({
+            where: {
+              tenantId: activeTenantId,
+              provider: 'BANK',
+              status: { in: ['PENDING', 'AWAITING_REVIEW'] },
+            },
+          }),
+        ]);
+        if (input.provider === 'BANK') {
+          if (openRedirects > 0) {
+            throw new ConflictException(
+              'You already have a checkout in progress. Complete or wait for it to expire before starting another payment.',
+            );
+          }
+          if (openBank >= maxOpenBankPayments) {
+            throw new ConflictException(
+              'You already have pending bank transfers awaiting review. Wait for review or complete an existing request first.',
+            );
+          }
+        } else if (openRedirects > 0 || openBank > 0) {
+          throw new ConflictException(
+            'You already have a checkout in progress. Complete or wait for it to expire before starting another payment.',
+          );
+        }
+        return tx.billingPayment.create({
+          data: {
+            tenantId: activeTenantId,
+            reference: input.reference,
+            provider: input.provider,
+            plan: input.plan,
+            interval: input.interval,
+            amount: input.amount,
+            currency: input.currency,
+            description: input.description,
+            createdById: input.createdById,
+          },
+        });
+      },
     );
   }
 
@@ -180,6 +226,24 @@ export class BillingRepository {
         }),
       tx,
     );
+  }
+
+  /**
+   * Resolves a bank payment by its transfer memo reference without guessing a
+   * tenant first. The SECURITY DEFINER SQL function exposes only the payment
+   * id and tenant id for an exact bank reference match.
+   */
+  async resolveBankPaymentReference(
+    reference: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<{ paymentId: string; tenantId: string } | null> {
+    const client = tx ?? this.prisma;
+    const rows = await client.$queryRaw<
+      Array<{ payment_id: string; tenant_id: string }>
+    >`SELECT * FROM billing_resolve_payment_reference(${reference}) LIMIT 1`;
+    const row = rows[0];
+    if (!row) return null;
+    return { paymentId: row.payment_id, tenantId: row.tenant_id };
   }
 
   async updatePaymentDetails(
@@ -241,6 +305,10 @@ export class BillingRepository {
                 ...(metadata as Record<string, unknown>),
               } as Prisma.InputJsonValue)
             : metadata;
+
+        if (typeof client.$executeRaw === 'function') {
+          await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('billing_tenant:' || ${activeTenantId}))`;
+        }
 
         const result = await client.billingPayment.updateMany({
           where: {
@@ -305,11 +373,12 @@ export class BillingRepository {
           );
         }
 
-        // Only stack onto the existing billing period when renewing the SAME plan,
-        // so paying for 1 month of Scale cannot inherit 12 months of Growth time.
+        // Only stack onto the existing billing period when renewing the SAME plan
+        // and when the prior subscription is still ACTIVE (never onto PAST_DUE/CANCELED time).
         const existingEnd =
           input.startAtExistingEnd &&
           existing?.plan === input.plan &&
+          existing.status === 'ACTIVE' &&
           existing.currentPeriodEnd &&
           existing.currentPeriodEnd.getTime() > now.getTime()
             ? existing.currentPeriodEnd
@@ -324,12 +393,11 @@ export class BillingRepository {
         const periodStart =
           input.stripe?.currentPeriodStart ??
           (sameStripeSubscription ? existing?.currentPeriodStart : null) ??
-          existingEnd ??
-          now;
+          (existingEnd ? (existing?.currentPeriodStart ?? now) : now);
         const periodEnd =
           input.stripe?.currentPeriodEnd ??
           (sameStripeSubscription ? existing?.currentPeriodEnd : null) ??
-          addInterval(periodStart, input.interval);
+          addInterval(existingEnd ?? periodStart, input.interval);
         const status = input.stripe?.status ?? 'ACTIVE';
 
         // Claim the payment atomically from an eligible open state only so
@@ -374,6 +442,22 @@ export class BillingRepository {
               existing?.stripeSubscriptionId ??
               null)
             : null;
+
+        if (
+          existing?.stripeSubscriptionId &&
+          nextStripeSubId !== existing.stripeSubscriptionId &&
+          getStripeConfig().enabled
+        ) {
+          try {
+            await cancelStripeSubscription(existing.stripeSubscriptionId);
+          } catch (error) {
+            this.logger.error(
+              `Failed to cancel replaced Stripe subscription ${existing.stripeSubscriptionId}`,
+              error instanceof Error ? error.stack : undefined,
+            );
+            throw error;
+          }
+        }
 
         const subscription = await client.billingSubscription.upsert({
           where: { tenantId },
@@ -455,10 +539,7 @@ export class BillingRepository {
         if (
           existing &&
           existing.provider !== 'STRIPE' &&
-          !(
-            input.isCreated &&
-            (existing.plan === 'FREE' || existing.status === 'CANCELED')
-          )
+          !(existing.plan === 'FREE' || existing.status === 'CANCELED')
         ) {
           return existing;
         }
@@ -492,6 +573,23 @@ export class BillingRepository {
           : (input.stripeSubscriptionId ??
             existing?.stripeSubscriptionId ??
             null);
+
+        if (
+          input.downgrade &&
+          input.shouldCancelInStripe &&
+          input.stripeSubscriptionId &&
+          getStripeConfig().enabled
+        ) {
+          try {
+            await cancelStripeSubscription(input.stripeSubscriptionId);
+          } catch (error) {
+            this.logger.warn(
+              `Stripe subscription ${input.stripeSubscriptionId} could not be canceled on downgrade: ${
+                error instanceof Error ? error.message : 'unknown error'
+              }`,
+            );
+          }
+        }
 
         const subscription = await client.billingSubscription.upsert({
           where: { tenantId },
@@ -585,21 +683,37 @@ export class BillingRepository {
 
     const now = new Date();
     const nowMs = now.getTime();
-    const pastDueCutoff = new Date(nowMs - STRIPE_PAST_DUE_GRACE_MS);
+    const graceCutoff = new Date(nowMs - STRIPE_PAST_DUE_GRACE_MS);
     const end = subscription.currentPeriodEnd;
     const isCanceled = subscription.status === 'CANCELED';
     const isNonStripe =
       subscription.provider !== 'STRIPE' || !subscription.stripeSubscriptionId;
     const isNonStripeExpired =
       isNonStripe && Boolean(end && end.getTime() <= nowMs);
-    const isStripePastDueExpired =
+    const pastDueExpired = Boolean(
       subscription.provider === 'STRIPE' &&
-      Boolean(subscription.stripeSubscriptionId) &&
-      subscription.status === 'PAST_DUE' &&
-      Boolean(end && end.getTime() + STRIPE_PAST_DUE_GRACE_MS <= nowMs);
+        subscription.stripeSubscriptionId &&
+        subscription.status === 'PAST_DUE' &&
+        isStripePastDueExpired(subscription, now),
+    );
 
-    if (!isCanceled && !isNonStripeExpired && !isStripePastDueExpired) {
+    if (!isCanceled && !isNonStripeExpired && !pastDueExpired) {
       return subscription;
+    }
+
+    if (
+      subscription.stripeSubscriptionId &&
+      !isCanceled &&
+      getStripeConfig().enabled
+    ) {
+      try {
+        await cancelStripeSubscription(subscription.stripeSubscriptionId);
+      } catch (error) {
+        this.logger.error(
+          `Failed to cancel Stripe subscription ${subscription.stripeSubscriptionId} while expiring local access`,
+          error instanceof Error ? error.stack : undefined,
+        );
+      }
     }
 
     return this.tenantDb.withExplicitTenant(tenantId, async (tx, activeId) => {
@@ -621,7 +735,14 @@ export class BillingRepository {
               provider: 'STRIPE',
               stripeSubscriptionId: { not: null },
               status: 'PAST_DUE',
-              currentPeriodEnd: { lte: pastDueCutoff },
+              currentPeriodStart: { lte: graceCutoff },
+            },
+            {
+              provider: 'STRIPE',
+              stripeSubscriptionId: { not: null },
+              status: 'PAST_DUE',
+              currentPeriodStart: null,
+              currentPeriodEnd: { lte: graceCutoff },
             },
           ],
         },
@@ -653,7 +774,7 @@ export class BillingRepository {
           targetId: activeId,
           targetLabel: `${getPlanLabel('FREE')} plan`,
           metadata: {
-            reason: isStripePastDueExpired
+            reason: pastDueExpired
               ? 'stripe_past_due_expired'
               : isCanceled
                 ? 'subscription_canceled'

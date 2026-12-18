@@ -110,6 +110,13 @@ export function MassUpdateDialog({
     let parsedValue: string | null = value;
     if (value === "__clear__" || value.trim() === "") {
       parsedValue = null;
+    } else if (field === "dueAt" || field === "startAt") {
+      const parsed = new Date(value);
+      if (Number.isNaN(parsed.getTime())) {
+        setError(tr("Enter a valid date and time", "Nhập ngày giờ hợp lệ"));
+        return;
+      }
+      parsedValue = parsed.toISOString();
     }
 
     try {

@@ -41,7 +41,7 @@ See `apps/api/.env.example` for the full list:
 - `WEB_APP_URL` — Web application base URL for OAuth and billing callbacks
 - `API_PUBLIC_URL` — Public API origin used to construct OAuth/webhook callback URLs
 - `TRUST_PROXY` — Set to `true` (or proxy hop count) when deployed behind a reverse proxy
-- `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `MOMO_PARTNER_CODE`, `MOMO_ACCESS_KEY`, `MOMO_SECRET_KEY` — Billing provider configuration
+- `BILLING_STRIPE_*`, `BILLING_BANK_*` — Billing provider configuration
 
 ## Google & Microsoft OAuth Sign-In
 

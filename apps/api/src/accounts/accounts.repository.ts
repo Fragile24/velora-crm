@@ -62,24 +62,31 @@ export class AccountsRepository {
     );
   }
 
-  async create(data: CreateAccountDto) {
-    try {
-      return await this.tenantDb.withTenant(async (tx, tenantId) => {
-        if (data.ownerId) {
-          await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
-        }
+  async create(
+    data: CreateAccountDto,
+    outerTx?: TenantTransactionClient,
+    outerTenantId?: string,
+  ) {
+    const run = async (tx: TenantTransactionClient, tenantId: string) => {
+      if (data.ownerId) {
+        await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
+      }
 
-        const created = await tx.account.create({
-          data: {
-            tenantId,
-            ...this.mapWriteData(data),
-            name: data.name,
-          },
-          include: RELATIONS_INCLUDE,
-        });
-        await this.history.recordCreate(tx, tenantId, 'ACCOUNT', created.id);
-        return created;
+      const created = await tx.account.create({
+        data: {
+          tenantId,
+          ...this.mapWriteData(data),
+          name: data.name,
+        },
+        include: RELATIONS_INCLUDE,
       });
+      await this.history.recordCreate(tx, tenantId, 'ACCOUNT', created.id);
+      return created;
+    };
+    try {
+      return outerTx && outerTenantId
+        ? await run(outerTx, outerTenantId)
+        : await this.tenantDb.withTenant(run);
     } catch (error) {
       rethrowPrismaError(error, {
         conflict: 'An account with that domain already exists in this workspace',
@@ -153,21 +160,22 @@ export class AccountsRepository {
         await this.ensureOwnerInTenant(tx, tenantId, ownerIdToVerify);
       }
       const where = this.buildBulkWhereClause(tenantId, target);
-      const before = await tx.account.findMany({
-        where,
-        include: RELATIONS_INCLUDE,
-      });
-      if (before.length === 0) {
-        return { updatedCount: 0 };
-      }
 
       let updatedCount = 0;
-      for (
-        let index = 0;
-        index < before.length;
-        index += MASS_UPDATE_BATCH_SIZE
-      ) {
-        const batch = before.slice(index, index + MASS_UPDATE_BATCH_SIZE);
+      let lastId: string | null = null;
+      while (true) {
+        const batch: Prisma.AccountGetPayload<{
+          include: typeof RELATIONS_INCLUDE;
+        }>[] = await tx.account.findMany({
+          where: lastId
+            ? { AND: [where, { id: { gt: lastId } }] }
+            : where,
+          include: RELATIONS_INCLUDE,
+          orderBy: { id: 'asc' },
+          take: MASS_UPDATE_BATCH_SIZE,
+        });
+        if (batch.length === 0) break;
+        lastId = batch[batch.length - 1].id;
         const batchIds = batch.map((account) => account.id);
         const result = await tx.account.updateMany({
           where: { tenantId, id: { in: batchIds } },
@@ -195,6 +203,7 @@ export class AccountsRepository {
           ACCOUNT_HISTORY_FIELDS,
           { isBulk: true },
         );
+        if (batch.length < MASS_UPDATE_BATCH_SIZE) break;
       }
 
       return { updatedCount };
@@ -204,28 +213,37 @@ export class AccountsRepository {
   massDelete(target: ResolvedBulkTarget) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       const where = this.buildBulkWhereClause(tenantId, target);
-      const deleted = await tx.account.findMany({
-        where,
-        select: { id: true },
-      });
-      if (deleted.length === 0) {
-        return { deletedCount: 0 };
+      let deletedCount = 0;
+      let lastId: string | null = null;
+      while (true) {
+        const rows: { id: string }[] = await tx.account.findMany({
+          where: lastId
+            ? { AND: [where, { id: { gt: lastId } }] }
+            : where,
+          select: { id: true },
+          orderBy: { id: 'asc' },
+          take: MASS_UPDATE_BATCH_SIZE,
+        });
+        if (rows.length === 0) break;
+        lastId = rows[rows.length - 1].id;
+        const batchIds = rows.map((account) => account.id);
+        const result = await tx.account.deleteMany({
+          where: { tenantId, id: { in: batchIds } },
+        });
+        deletedCount += result.count;
+        await tx.note.deleteMany({
+          where: { tenantId, entityType: 'ACCOUNT', entityId: { in: batchIds } },
+        });
+        await tx.document.deleteMany({
+          where: { tenantId, entityType: 'ACCOUNT', entityId: { in: batchIds } },
+        });
+        await this.history.recordDeletes(tx, tenantId, 'ACCOUNT', batchIds, {
+          isBulk: true,
+        });
+        if (rows.length < MASS_UPDATE_BATCH_SIZE) break;
       }
-      const deletedIds = deleted.map((account) => account.id);
-      const result = await tx.account.deleteMany({
-        where: { tenantId, id: { in: deletedIds } },
-      });
-      await tx.note.deleteMany({
-        where: { tenantId, entityType: 'ACCOUNT', entityId: { in: deletedIds } },
-      });
-      await tx.document.deleteMany({
-        where: { tenantId, entityType: 'ACCOUNT', entityId: { in: deletedIds } },
-      });
-      await this.history.recordDeletes(tx, tenantId, 'ACCOUNT', deletedIds, {
-        isBulk: true,
-      });
-      return { deletedCount: result.count };
-    });
+      return { deletedCount };
+    }, { timeout: 30_000 });
   }
 
   findForExport(

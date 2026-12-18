@@ -85,7 +85,8 @@ const QUADRANT_LABELS: Record<
 };
 
 export function QuadrantWidget({ data }: { data: QuadrantWidgetData }) {
-  const { tr, locale, currency } = useI18n();
+  const { tr, locale, currency: workspaceCurrency } = useI18n();
+  const currency = data.currency ?? workspaceCurrency;
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
 
   if (data.points.length === 0) {

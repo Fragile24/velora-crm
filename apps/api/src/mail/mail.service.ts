@@ -1,5 +1,9 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadGatewayException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import nodemailer, { type Transporter } from 'nodemailer';
+
+const SMTP_CONNECTION_TIMEOUT_MS = 12_000;
+const SMTP_GREETING_TIMEOUT_MS = 12_000;
+const SMTP_SOCKET_TIMEOUT_MS = 15_000;
 
 interface MailConfig {
   host: string;
@@ -26,13 +30,25 @@ export class MailService {
   }): Promise<void> {
     const transporter = this.getTransporter();
     const config = this.getConfig();
-    await transporter.sendMail({
-      from: config.from,
-      to: input.to,
-      ...(input.replyTo ? { replyTo: input.replyTo } : {}),
-      subject: input.subject,
-      text: input.text,
-    });
+    try {
+      await transporter.sendMail({
+        from: config.from,
+        to: input.to,
+        ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+        subject: input.subject,
+        text: input.text,
+      });
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code === 'ECONNECTION' || code === 'ETIMEDOUT' || code === 'ESOCKET') {
+        throw new ServiceUnavailableException(
+          'Email delivery is temporarily unavailable. Please try again shortly.',
+        );
+      }
+      throw new BadGatewayException(
+        'Email could not be delivered. Please check the recipient address or try again.',
+      );
+    }
   }
 
   async sendInvitation(input: {
@@ -112,6 +128,9 @@ export class MailService {
         host: config.host,
         port: config.port,
         secure: config.secure,
+        connectionTimeout: SMTP_CONNECTION_TIMEOUT_MS,
+        greetingTimeout: SMTP_GREETING_TIMEOUT_MS,
+        socketTimeout: SMTP_SOCKET_TIMEOUT_MS,
         auth: config.user
           ? { user: config.user, pass: config.password ?? '' }
           : undefined,

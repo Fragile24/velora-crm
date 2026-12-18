@@ -1,3 +1,5 @@
+export const instant = false;
+
 import { CrmShell } from "@/components/crm/crm-shell";
 import { ContactForm } from "@/features/contacts/components/contact-form";
 

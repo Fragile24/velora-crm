@@ -153,6 +153,8 @@ function CrmShellInner({ children }: { children: ReactNode }) {
     currentActor,
     authStatus,
     workspaceError,
+    entitlementsStatus,
+    retryEntitlements,
     releaseStatus,
     releaseLoaded,
     sessionChecked,
@@ -162,8 +164,9 @@ function CrmShellInner({ children }: { children: ReactNode }) {
     signOut,
   } = useTenant();
   const { t, tr } = useI18n();
-  const preLaunchBlocked =
-    releaseLoaded && !(releaseStatus?.isReleased ?? false);
+  const preLaunchBlocked = Boolean(
+    releaseLoaded && releaseStatus && !releaseStatus.isReleased,
+  );
   const isBlockedByPreLaunch = Boolean(
     preLaunchBlocked && !sessionUser?.isPlatformAdmin,
   );
@@ -343,6 +346,60 @@ function CrmShellInner({ children }: { children: ReactNode }) {
               </Link>
             ) : null}
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (
+    authStatus === "authenticated" &&
+    sessionUser &&
+    !currentActor &&
+    tenants.length === 0 &&
+    !tenantSlug &&
+    !pathname.startsWith("/platform-admin") &&
+    !isBlockedByPreLaunch
+  ) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--surface-canvas)] px-4 py-12 text-[var(--text-primary)]">
+        <div className="crm-surface-card w-full max-w-md rounded-xl border border-[var(--border-card)] bg-[var(--surface-card)] p-6 sm:p-7">
+          <div className="flex items-center gap-2.5 text-sm font-semibold">
+            <BrandMark className="h-7 w-7" />
+            <span>Velora CRM</span>
+          </div>
+          <h1 className="mt-5 text-lg font-semibold text-[var(--text-primary)]">
+            {tr("No active workspace", "Chưa có không gian làm việc")}
+          </h1>
+          <p className="mt-1.5 text-sm leading-6 text-[var(--text-muted)]">
+            {tr(
+              "Your account is not an active member of any workspace. Create a new workspace to continue, or ask an administrator to add you.",
+              "Tài khoản của bạn chưa là thành viên đang hoạt động của không gian làm việc nào. Hãy tạo không gian làm việc mới để tiếp tục hoặc nhờ quản trị viên thêm bạn.",
+            )}
+          </p>
+          <div className="mt-6 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setCreateOrgOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 text-sm font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
+            >
+              <PlusIcon className="h-4 w-4" aria-hidden="true" />
+              <span>{t("header.newOrg")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-3.5 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)]"
+            >
+              <LogOutIcon className="h-4 w-4" aria-hidden="true" />
+              <span>{t("header.signOut")}</span>
+            </button>
+          </div>
+          {createOrgOpen ? (
+            <CreateOrganizationDialog
+              open={createOrgOpen}
+              onOpenChange={setCreateOrgOpen}
+            />
+          ) : null}
         </div>
       </div>
     );
@@ -684,6 +741,27 @@ function CrmShellInner({ children }: { children: ReactNode }) {
                   {tr("Release switch", "Mở công tắc phát hành")}
                 </Link>
               </div>
+            </div>
+          ) : null}
+          {entitlementsStatus === "error" ? (
+            <div
+              role="alert"
+              className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 sm:mx-6 lg:mx-8"
+            >
+              <span>
+                {tr(
+                  "Plan details could not be loaded. Some features may be unavailable.",
+                  "Không thể tải thông tin gói dịch vụ. Một số tính năng có thể tạm thời không khả dụng.",
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={retryEntitlements}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-amber-300 bg-white px-2.5 text-xs font-medium text-amber-900 hover:bg-amber-50"
+              >
+                <RefreshCwIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{tr("Try again", "Thử lại")}</span>
+              </button>
             </div>
           ) : null}
           {workspaceError ? (

@@ -65,13 +65,12 @@ export function SignInView({
   tenantTarget?: string;
 }) {
   const router = useRouter();
-  const { authStatus, signIn, signOut, tenantSlug, sessionUser, tenants } =
-    useTenant();
+  const { authStatus, signIn, sessionUser, tenants } = useTenant();
   const safeRedirect =
     redirectPath && redirectPath.startsWith("/") && !redirectPath.startsWith("//")
       ? redirectPath
       : null;
-  const { t, tr } = useI18n();
+  const { t } = useI18n();
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -83,7 +82,10 @@ export function SignInView({
 
   useEffect(() => {
     if (authStatus === "authenticated" && sessionUser) {
-      if (safeRedirect) return;
+      if (safeRedirect) {
+        router.replace(safeRedirect);
+        return;
+      }
       if (
         (sessionUser.isPlatformAdmin || sessionUser.isBillingReviewer) &&
         tenants.length === 0
@@ -116,7 +118,11 @@ export function SignInView({
   const startOAuth = (provider: OAuthProvider) => {
     setOauthPending(provider);
     window.location.assign(
-      getOAuthStartUrl(provider, tenantSlug || undefined),
+      getOAuthStartUrl(
+        provider,
+        tenantTarget || undefined,
+        safeRedirect ?? undefined,
+      ),
     );
   };
 
@@ -164,31 +170,6 @@ export function SignInView({
       setSubmitting(false);
     }
   };
-
-  if (authStatus === "authenticated" && safeRedirect) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center bg-[var(--surface-canvas)] px-4">
-        <div className="w-full max-w-sm rounded-xl border border-[var(--border-card)] bg-[var(--surface-card)] p-6 text-sm text-[var(--text-secondary)]">
-          <p>
-            {t("header.signedInAs")}:{" "}
-            <strong className="text-[var(--text-primary)]">
-              {sessionUser?.email}
-            </strong>
-          </p>
-          <button
-            type="button"
-            onClick={() => void signOut()}
-            className="mt-4 inline-flex h-10 w-full items-center justify-center rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800"
-          >
-            {tr(
-              "Sign out and use another account",
-              "Đăng xuất và dùng tài khoản khác",
-            )}
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   if (authStatus === "authenticated") {
     return (

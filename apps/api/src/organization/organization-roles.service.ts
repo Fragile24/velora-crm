@@ -32,7 +32,7 @@ const ALLOWED_CUSTOM_BASE_ROLES = new Set<MemberRole>([
 
 function toRoleSlug(name: string): string {
   return name
-    .replace(/[??]/g, 'd')
+    .replace(/[đĐ]/g, 'd')
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()

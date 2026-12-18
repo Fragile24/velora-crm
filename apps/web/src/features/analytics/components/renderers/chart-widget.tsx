@@ -11,7 +11,8 @@ interface ChartWidgetProps {
 }
 
 export function ChartWidget({ style, data }: ChartWidgetProps) {
-  const { tr, locale, currency } = useI18n();
+  const { tr, locale, currency: workspaceCurrency } = useI18n();
+  const currency = data.currency ?? workspaceCurrency;
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
   if (data.series.length === 0) {
@@ -108,7 +109,8 @@ function VerticalBarChart({
   activeIndex: number | null;
   onHover: (idx: number | null) => void;
 }) {
-  const { tr, locale, currency } = useI18n();
+  const { tr, locale, currency: workspaceCurrency } = useI18n();
+  const currency = data.currency ?? workspaceCurrency;
   const maxVal = Math.max(1, ...data.series.map((s) => Math.max(0, s.value)));
   const activeItem = activeIndex !== null ? data.series[activeIndex] : null;
 
@@ -179,7 +181,8 @@ function LineChartView({
   activeIndex: number | null;
   onHover: (idx: number | null) => void;
 }) {
-  const { tr, locale, currency } = useI18n();
+  const { tr, locale, currency: workspaceCurrency } = useI18n();
+  const currency = data.currency ?? workspaceCurrency;
   const width = 460;
   const height = 190;
   const padX = 24;
@@ -294,7 +297,8 @@ function DonutPieChart({
   activeIndex: number | null;
   onHover: (idx: number | null) => void;
 }) {
-  const { tr, locale, currency } = useI18n();
+  const { tr, locale, currency: workspaceCurrency } = useI18n();
+  const currency = data.currency ?? workspaceCurrency;
   const radius = 64;
   const strokeWidth = isDonut ? 22 : 64;
   const effectiveR = isDonut ? radius : radius / 2;

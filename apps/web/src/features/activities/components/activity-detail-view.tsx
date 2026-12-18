@@ -31,6 +31,7 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { deleteActivity, getActivity } from "../activities.api";
 import {
+  formatActivityDate,
   getActivityPriorityLabel,
   getActivityStatusLabel,
   getCallDirectionLabel,
@@ -49,7 +50,7 @@ export function ActivityDetailView({
 }) {
   const router = useRouter();
   const { tenantSlug, can } = useTenant();
-  const { t, tr, locale, formatDate, formatDateTime } = useI18n();
+  const { t, tr, locale, formatDateTime } = useI18n();
   const canUpdate = can("activities:update");
   const canDelete = can("activities:delete");
   const config = useMemo(
@@ -256,7 +257,7 @@ export function ActivityDetailView({
               {moduleType === "TASK" ? (
                 <DetailField
                   label={tr("Due Date", "Hạn hoàn thành")}
-                  value={activity.dueAt ? formatDate(activity.dueAt) : "—"}
+                  value={activity.dueAt ? formatActivityDate(activity.dueAt, locale) : "-"}
                 />
               ) : null}
               {moduleType === "MEETING" ? (

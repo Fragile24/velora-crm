@@ -49,6 +49,8 @@ export interface OrganizationInvitationResponseDto {
   acceptedAt: Date | null;
   revokedAt: Date | null;
   createdAt: Date;
+  emailSent?: boolean;
+  emailError?: string | null;
 }
 
 export interface PublicInvitationPreviewDto {

@@ -16,7 +16,6 @@ export const BILLING_INTERVALS: readonly BillingInterval[] = [
 
 export const BILLING_PROVIDERS: readonly BillingProvider[] = [
   'STRIPE',
-  'MOMO',
   'BANK',
 ];
 
@@ -196,7 +195,7 @@ export function isBillingInterval(
 export function isBillingProvider(
   value: unknown,
 ): value is BillingProvider {
-  return value === 'STRIPE' || value === 'MOMO' || value === 'BANK';
+  return value === 'STRIPE' || value === 'BANK';
 }
 
 export function getPlanDefinition(plan: TenantPlan): PlanDefinition {

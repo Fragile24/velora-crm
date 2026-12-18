@@ -11,7 +11,8 @@ interface KpiWidgetProps {
 }
 
 export function KpiWidget({ style, data }: KpiWidgetProps) {
-  const { tr, locale, currency } = useI18n();
+  const { tr, locale, currency: workspaceCurrency } = useI18n();
+  const currency = data.currency ?? workspaceCurrency;
 
   if (style === "RANKING" && data.rankings) {
     const maxVal = Math.max(1, ...data.rankings.map((item) => item.value));

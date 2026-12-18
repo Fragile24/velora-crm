@@ -413,16 +413,19 @@ export const RATING_BADGE_CLASSES: Record<LeadRating, string> = {
   SHUT_DOWN: "bg-slate-100 text-slate-700 border-slate-200",
 };
 
-const currencyFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-export function formatCurrency(value: number | null): string {
+export function formatCurrency(
+  value: number | null,
+  currency = "USD",
+): string {
   if (value === null || Number.isNaN(value)) return "—";
-  return currencyFormatter.format(value);
+  const normalized = (currency || "USD").toUpperCase();
+  const formatter = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: normalized,
+    minimumFractionDigits: normalized === "VND" || normalized === "JPY" ? 0 : 2,
+    maximumFractionDigits: normalized === "VND" || normalized === "JPY" ? 0 : 2,
+  });
+  return formatter.format(value);
 }
 
 export function countActiveFilters(filters: LeadFilters): number {

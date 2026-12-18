@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { AuthUserDto } from '../auth/dto/auth.dto.js';
 import {
@@ -13,11 +14,13 @@ import {
 } from '../billing/billing.constants.js';
 import { cancelStripeSubscription } from '../billing/providers/stripe.provider.js';
 import { getStripeConfig } from '../billing/billing.config.js';
+import { BillingRepository } from '../billing/billing.repository.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { rethrowPrismaError } from '../database/prisma-errors.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
 import type {
   BillingInterval,
+  BillingPaymentStatus,
   BillingSubscriptionStatus,
   Prisma,
   TenantPlan,
@@ -34,6 +37,7 @@ import {
   inspectTenantDiagnostics,
   runTenantRepairAction,
 } from './platform-admin.diagnostics.js';
+import { isPlatformAdmin } from './platform-admin.config.js';
 import type {
   OverrideTenantPlanDto,
   PlatformOverviewSummaryDto,
@@ -45,7 +49,6 @@ import type {
   TenantRepairResultDto,
   UpdatePlatformTenantDto,
 } from './platform-admin.types.js';
-
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const VALID_PLANS = new Set<TenantPlan>(['FREE', 'PRO', 'ENTERPRISE']);
 const VALID_TENANT_STATUSES = new Set<TenantStatus>(['ACTIVE', 'SUSPENDED']);
@@ -55,14 +58,13 @@ const VALID_SUB_STATUSES = new Set<BillingSubscriptionStatus>([
   'CANCELED',
 ]);
 const VALID_REPAIR_SET = new Set<RepairActionKey>(ALL_REPAIR_ACTIONS);
-
 @Injectable()
 export class PlatformAdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantDb: TenantDbService,
+    @Optional() private readonly billingRepository?: BillingRepository,
   ) {}
-
   async listTenants(params: {
     search?: string;
     plan?: string;
@@ -71,16 +73,16 @@ export class PlatformAdminService {
     summary: PlatformOverviewSummaryDto;
     tenants: PlatformTenantListItemDto[];
   }> {
-    const search = params.search?.trim() ?? '';
+    const search = typeof params.search === 'string' ? params.search.trim() : '';
     const planFilter =
-      params.plan && VALID_PLANS.has(params.plan as TenantPlan)
+      typeof params.plan === 'string' && VALID_PLANS.has(params.plan as TenantPlan)
         ? (params.plan as TenantPlan)
         : undefined;
     const statusFilter =
-      params.status && VALID_TENANT_STATUSES.has(params.status as TenantStatus)
+      typeof params.status === 'string' &&
+      VALID_TENANT_STATUSES.has(params.status as TenantStatus)
         ? (params.status as TenantStatus)
         : undefined;
-
     const where: Prisma.TenantWhereInput = {};
     if (search) {
       where.OR = [
@@ -91,7 +93,6 @@ export class PlatformAdminService {
     }
     if (planFilter) where.plan = planFilter;
     if (statusFilter) where.status = statusFilter;
-
     const [
       allTenantsCount,
       activeTenantsCount,
@@ -113,7 +114,6 @@ export class PlatformAdminService {
       }),
       this.prisma.tenant.findMany({ select: { id: true } }),
     ]);
-
     const enriched: PlatformTenantListItemDto[] = [];
     const batchSize = 5;
     for (let i = 0; i < filteredTenants.length; i += batchSize) {
@@ -150,7 +150,6 @@ export class PlatformAdminService {
               };
             },
           );
-
           return {
             id: tenant.id,
             name: tenant.name,
@@ -168,27 +167,26 @@ export class PlatformAdminService {
       );
       enriched.push(...batchResults);
     }
-
     let pendingBankPayments = 0;
-    const pendingBatchSize = 5;
-    for (let i = 0; i < allTenantIds.length; i += pendingBatchSize) {
-      const batch = allTenantIds.slice(i, i + pendingBatchSize);
-      const counts = await Promise.all(
-        batch.map((tenant) =>
-          this.tenantDb.withExplicitTenant(tenant.id, (tx, tenantId) =>
-            tx.billingPayment.count({
+    if (allTenantIds.length > 0) {
+      pendingBankPayments = await this.tenantDb.withExplicitTenant(
+        allTenantIds[0].id,
+        async (tx) => {
+          let sum = 0;
+          for (const tenant of allTenantIds) {
+            await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenant.id}, true)`;
+            sum += await tx.billingPayment.count({
               where: {
-                tenantId,
+                tenantId: tenant.id,
                 provider: 'BANK',
                 status: { in: ['PENDING', 'AWAITING_REVIEW'] },
               },
-            }),
-          ),
-        ),
+            });
+          }
+          return sum;
+        },
       );
-      pendingBankPayments += counts.reduce((sum, count) => sum + count, 0);
     }
-
     return {
       summary: {
         totalTenants: allTenantsCount,
@@ -201,17 +199,81 @@ export class PlatformAdminService {
       tenants: enriched,
     };
   }
-
-  async getTenantDetail(tenantId: string): Promise<PlatformTenantDetailDto> {
+  async getTenantDetail(
+    tenantId: string,
+    actor?: AuthUserDto,
+  ): Promise<PlatformTenantDetailDto> {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
     });
     if (!tenant) {
       throw new NotFoundException('Tenant workspace not found');
     }
-
+    const isPlatformAdminActor = !actor || isPlatformAdmin(actor.email);
+    if (!isPlatformAdminActor) {
+      const scoped = await this.tenantDb.withExplicitTenant(
+        tenant.id,
+        async (tx, activeTenantId) => {
+          const [subscription, payments] = await Promise.all([
+            tx.billingSubscription.findUnique({
+              where: { tenantId: activeTenantId },
+            }),
+            tx.billingPayment.findMany({
+              where: { tenantId: activeTenantId },
+              orderBy: { createdAt: 'desc' },
+              take: 30,
+            }),
+          ]);
+          return { subscription, payments };
+        },
+      );
+      return {
+        tenant: {
+          id: tenant.id,
+          name: tenant.name,
+          slug: tenant.slug,
+          plan: tenant.plan,
+          status: tenant.status,
+          defaultLocale: tenant.defaultLocale,
+          timezone: tenant.timezone,
+          defaultCurrency: tenant.defaultCurrency,
+          website: tenant.website,
+          phone: tenant.phone,
+          industry: tenant.industry,
+          createdAt: tenant.createdAt,
+          updatedAt: tenant.updatedAt,
+        },
+        subscription: scoped.subscription
+          ? {
+              id: scoped.subscription.id,
+              plan: scoped.subscription.plan,
+              status: scoped.subscription.status,
+              provider: scoped.subscription.provider,
+              interval: scoped.subscription.interval,
+              currentPeriodStart: scoped.subscription.currentPeriodStart,
+              currentPeriodEnd: scoped.subscription.currentPeriodEnd,
+              cancelAtPeriodEnd: scoped.subscription.cancelAtPeriodEnd,
+              stripeCustomerId: scoped.subscription.stripeCustomerId,
+              stripeSubscriptionId: scoped.subscription.stripeSubscriptionId,
+            }
+          : null,
+        payments: scoped.payments.map((p) => ({
+          id: p.id,
+          reference: p.reference,
+          provider: p.provider,
+          status: p.status,
+          plan: p.plan,
+          interval: p.interval,
+          amount: p.amount,
+          currency: p.currency,
+          description: p.description,
+          paidAt: p.paidAt,
+          periodEnd: p.periodEnd,
+          createdAt: p.createdAt,
+        })),
+      };
+    }
     const now = new Date();
-
     const scoped = await this.tenantDb.withExplicitTenant(
       tenant.id,
       async (tx, activeTenantId) => {
@@ -298,7 +360,6 @@ export class PlatformAdminService {
             _sum: { sizeBytes: true },
           }),
         ]);
-
         return {
           subscription,
           roles,
@@ -322,7 +383,6 @@ export class PlatformAdminService {
         };
       },
     );
-
     return {
       tenant: {
         id: tenant.id,
@@ -416,7 +476,6 @@ export class PlatformAdminService {
       })),
     };
   }
-
   async updateTenant(
     tenantId: string,
     rawInput: UpdatePlatformTenantDto,
@@ -432,7 +491,6 @@ export class PlatformAdminService {
     if (!existing) {
       throw new NotFoundException('Tenant workspace not found');
     }
-
     const data: Prisma.TenantUpdateInput = {};
     if (input.name !== undefined) {
       if (typeof input.name !== 'string') {
@@ -494,12 +552,10 @@ export class PlatformAdminService {
       }
       data.defaultCurrency = currency;
     }
-
     const changes = Object.keys(data);
     if (changes.length === 0) {
       return this.getTenantDetail(tenantId);
     }
-
     try {
       await this.tenantDb.withExplicitTenant(tenantId, async (tx) => {
         await tx.tenant.update({ where: { id: tenantId }, data });
@@ -529,10 +585,8 @@ export class PlatformAdminService {
         conflict: `Tenant slug "${input.slug}" is already taken`,
       });
     }
-
     return this.getTenantDetail(tenantId);
   }
-
   async overrideTenantPlan(
     tenantId: string,
     rawInput: OverrideTenantPlanDto,
@@ -548,14 +602,12 @@ export class PlatformAdminService {
     if (!existing) {
       throw new NotFoundException('Tenant workspace not found');
     }
-
     const plan = input.plan;
     if (!plan || !VALID_PLANS.has(plan)) {
       throw new BadRequestException(
         'Select a valid plan (FREE, PRO, or ENTERPRISE)',
       );
     }
-
     const status: BillingSubscriptionStatus =
       input.status ?? (plan === 'FREE' ? 'CANCELED' : 'ACTIVE');
     if (!VALID_SUB_STATUSES.has(status)) {
@@ -571,14 +623,12 @@ export class PlatformAdminService {
         'Paid plan overrides cannot use CANCELED status',
       );
     }
-
     const interval: BillingInterval | null =
       plan === 'FREE'
         ? null
         : input.interval && isBillingInterval(input.interval)
           ? input.interval
           : 'MONTHLY';
-
     const now = new Date();
     let currentPeriodEnd: Date | null = null;
     if (plan !== 'FREE') {
@@ -592,7 +642,6 @@ export class PlatformAdminService {
         currentPeriodEnd = addInterval(now, interval ?? 'MONTHLY');
       }
     }
-
     const existingSubscription = await this.tenantDb.withExplicitTenant(
       tenantId,
       (tx) => tx.billingSubscription.findUnique({ where: { tenantId } }),
@@ -605,13 +654,11 @@ export class PlatformAdminService {
       }
       await cancelStripeSubscription(existingSubscription.stripeSubscriptionId);
     }
-
     await this.tenantDb.withExplicitTenant(tenantId, async (tx) => {
       await tx.tenant.update({
         where: { id: tenantId },
         data: { plan },
       });
-
       await tx.billingSubscription.upsert({
         where: { tenantId },
         create: {
@@ -636,7 +683,6 @@ export class PlatformAdminService {
           stripeSubscriptionId: null,
         },
       });
-
       await tx.organizationAuditLog.create({
         data: {
           tenantId,
@@ -660,10 +706,8 @@ export class PlatformAdminService {
         },
       });
     });
-
     return this.getTenantDetail(tenantId);
   }
-
   async resolveTenantPayment(
     tenantId: string,
     paymentId: string,
@@ -683,8 +727,79 @@ export class PlatformAdminService {
         'Status must be PAID, FAILED, CANCELLED, or EXPIRED',
       );
     }
-
+    if (this.billingRepository) {
+      const payment = await this.billingRepository.findPayment(
+        tenantId,
+        paymentId,
+      );
+      if (!payment) {
+        throw new NotFoundException('Billing payment not found');
+      }
+      if (payment.status !== 'PENDING' && payment.status !== 'AWAITING_REVIEW') {
+        throw new ConflictException(
+          'This payment has already been finalized. Use Plan Override to adjust the workspace plan.',
+        );
+      }
+      if (payment.provider !== 'BANK') {
+        throw new BadRequestException(
+          'Only bank transfers can be resolved manually. Card payments confirm automatically.',
+        );
+      }
+      if (nextStatus === 'PAID') {
+        if (!isPaidPlan(payment.plan)) {
+          throw new BadRequestException(
+            'Payment does not correspond to a paid plan',
+          );
+        }
+        await this.billingRepository.activatePayment({
+          tenantId,
+          paymentId: payment.id,
+          plan: payment.plan,
+          interval: payment.interval,
+          provider: 'BANK',
+          actorId: admin.id,
+          startAtExistingEnd: true,
+          auditAction: AUDIT_ACTIONS.PLATFORM_ADMIN_PAYMENT_RESOLVED,
+        });
+      } else {
+        await this.billingRepository.setPaymentStatus(
+          tenantId,
+          payment.id,
+          nextStatus as BillingPaymentStatus,
+          {
+            reason:
+              typeof input.reason === 'string'
+                ? input.reason.trim() || null
+                : null,
+            resolvedBy: admin.email,
+          },
+          ['PENDING', 'AWAITING_REVIEW'],
+        );
+        await this.billingRepository.recordAudit({
+          tenantId,
+          actorId: admin.id,
+          action: AUDIT_ACTIONS.PLATFORM_ADMIN_PAYMENT_RESOLVED,
+          targetLabel: `${payment.reference} → ${nextStatus}`,
+          metadata: {
+            platformAdminEmail: admin.email,
+            reason:
+              typeof input.reason === 'string'
+                ? input.reason.trim() || null
+                : null,
+            previousStatus: payment.status,
+            nextStatus,
+            plan: payment.plan,
+            amount: payment.amount,
+            currency: payment.currency,
+          },
+        });
+      }
+      return this.getTenantDetail(tenantId, admin);
+    }
     await this.tenantDb.withExplicitTenant(tenantId, async (tx) => {
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('billing_tenant:' || ${tenantId}))`;
+      }
       const payment = await tx.billingPayment.findFirst({
         where: { id: paymentId, tenantId },
       });
@@ -696,7 +811,11 @@ export class PlatformAdminService {
           'This payment has already been finalized. Use Plan Override to adjust the workspace plan.',
         );
       }
-
+      if (payment.provider !== 'BANK') {
+        throw new BadRequestException(
+          'Only bank transfers can be resolved manually. Card payments confirm automatically.',
+        );
+      }
       const now = new Date();
       if (nextStatus === 'PAID') {
         if (!isPaidPlan(payment.plan)) {
@@ -704,7 +823,6 @@ export class PlatformAdminService {
             'Payment does not correspond to a paid plan',
           );
         }
-
         const existingSub = await tx.billingSubscription.findUnique({
           where: { tenantId },
         });
@@ -720,7 +838,6 @@ export class PlatformAdminService {
             'Cannot apply a lower-tier payment while a higher paid plan is active.',
           );
         }
-
         const stackFrom =
           existingSub &&
           existingSub.plan === payment.plan &&
@@ -730,7 +847,6 @@ export class PlatformAdminService {
             ? existingSub.currentPeriodEnd
             : now;
         const periodEnd = addInterval(stackFrom, payment.interval);
-
         const claim = await tx.billingPayment.updateMany({
           where: {
             id: payment.id,
@@ -742,12 +858,7 @@ export class PlatformAdminService {
         if (claim.count === 0) {
           throw new ConflictException('Payment status changed concurrently.');
         }
-
-        const nextStripeSubId =
-          payment.provider === 'STRIPE'
-            ? (existingSub?.stripeSubscriptionId ?? null)
-            : null;
-
+        const nextStripeSubId = null;
         await tx.billingSubscription.upsert({
           where: { tenantId },
           create: {
@@ -772,7 +883,6 @@ export class PlatformAdminService {
             stripeSubscriptionId: nextStripeSubId,
           },
         });
-
         await tx.tenant.update({
           where: { id: tenantId },
           data: { plan: payment.plan },
@@ -790,7 +900,6 @@ export class PlatformAdminService {
           throw new ConflictException('Payment status changed concurrently.');
         }
       }
-
       await tx.organizationAuditLog.create({
         data: {
           tenantId,
@@ -814,10 +923,8 @@ export class PlatformAdminService {
         },
       });
     });
-
-    return this.getTenantDetail(tenantId);
+    return this.getTenantDetail(tenantId, admin);
   }
-
   async runTenantRepairs(
     tenantId: string,
     rawInput: RunTenantRepairsDto,
@@ -834,32 +941,34 @@ export class PlatformAdminService {
     if (!tenant) {
       throw new NotFoundException('Tenant workspace not found');
     }
-
+    const rawActions = Array.isArray(input.actions) ? input.actions : undefined;
     const actions: RepairActionKey[] =
-      input.actions && input.actions.length > 0
-        ? input.actions.filter((a): a is RepairActionKey =>
-            VALID_REPAIR_SET.has(a),
+      rawActions && rawActions.length > 0
+        ? rawActions.filter((a): a is RepairActionKey =>
+            typeof a === 'string' && VALID_REPAIR_SET.has(a),
           )
         : [...ALL_REPAIR_ACTIONS];
-
     if (actions.length === 0) {
       throw new BadRequestException('Select at least one valid repair action');
     }
-
+    const reassignOrphanedToUserId =
+      typeof input.reassignOrphanedToUserId === 'string'
+        ? input.reassignOrphanedToUserId.trim() || null
+        : null;
+    const reason =
+      typeof input.reason === 'string' ? input.reason.trim() || null : null;
     return this.tenantDb.withExplicitTenant(tenantId, async (tx) => {
       const repaired: TenantRepairResultDto['repaired'] = [];
       for (const action of actions) {
         const result = await runTenantRepairAction(tx, tenantId, action, {
-          reassignOrphanedToUserId: input.reassignOrphanedToUserId,
+          reassignOrphanedToUserId,
         });
         repaired.push({ action, ...result });
       }
-
       const refreshedTenant = await tx.tenant.findUnique({
         where: { id: tenantId },
         select: { plan: true },
       });
-
       await tx.organizationAuditLog.create({
         data: {
           tenantId,
@@ -870,18 +979,16 @@ export class PlatformAdminService {
           targetLabel: actions.join(', '),
           metadata: {
             platformAdminEmail: admin.email,
-            reason: input.reason?.trim() || null,
+            reason,
             repaired,
           },
         },
       });
-
       const diagnosticsAfter = await inspectTenantDiagnostics(
         tx,
         tenantId,
         refreshedTenant?.plan ?? tenant.plan,
       );
-
       return {
         tenantId,
         repaired,

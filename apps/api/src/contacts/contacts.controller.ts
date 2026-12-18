@@ -10,8 +10,11 @@ import {
   Post,
   Query,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { RateLimit } from '../common/rate-limit/rate-limit.decorator.js';
+import { RateLimitGuard } from '../common/rate-limit/rate-limit.guard.js';
 import { RequirePlanFeature } from '../billing/require-plan-feature.decorator.js';
 import { CurrentActor } from '../rbac/current-actor.decorator.js';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
@@ -56,6 +59,8 @@ export class ContactsController {
 
   @Post('mass-email')
   @HttpCode(200)
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 10, windowMs: 60_000, keyPrefix: 'contacts:mass-email' })
   @RequirePermissions(PERMISSIONS.CONTACTS_READ, PERMISSIONS.CONTACTS_BULK)
   @RequirePlanFeature('massEmail')
   massEmail(

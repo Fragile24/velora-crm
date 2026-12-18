@@ -62,7 +62,7 @@ export function AccountsTable({
   onResetFilters,
   topBar,
 }: AccountsTableProps) {
-  const { tr, locale, formatDate } = useI18n();
+  const { tr, locale, formatDate, currency } = useI18n();
   const numberLocale = locale === "vi" ? "vi-VN" : "en-US";
 
   const columns = useMemo<DataTableColumn<AccountRecord>[]>(
@@ -140,7 +140,7 @@ export function AccountsTable({
         align: "right",
         renderCell: (account) => (
           <span className="whitespace-nowrap font-mono text-xs text-slate-800">
-            {formatAccountRevenue(account.annualRevenue, locale)}
+            {formatAccountRevenue(account.annualRevenue, locale, currency)}
           </span>
         ),
       },
@@ -187,7 +187,7 @@ export function AccountsTable({
         ),
       },
     ],
-    [formatDate, locale, numberLocale, tr],
+    [currency, formatDate, locale, numberLocale, tr],
   );
 
   return (

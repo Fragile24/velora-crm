@@ -1,12 +1,5 @@
 import type { NextConfig } from "next";
 
-const apiProxyTarget = (
-  process.env.API_PROXY_TARGET?.trim() ||
-  process.env.API_PUBLIC_URL?.trim() ||
-  process.env.NEXT_PUBLIC_API_URL?.trim() ||
-  "http://localhost:4000"
-).replace(/\/+$/, "");
-
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
@@ -23,14 +16,6 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
-  },
-  async rewrites() {
-    return [
-      {
-        source: "/api/:path*",
-        destination: `${apiProxyTarget}/api/:path*`,
-      },
-    ];
   },
 };
 

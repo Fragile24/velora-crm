@@ -1,5 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { currencyMinorFactor } from '../common/money.js';
+import {
+  ZERO_DECIMAL_CURRENCIES,
+  currencyMinorFactor,
+} from '../common/money.js';
 import type { SortOrder } from '../common/pagination/pagination.util.js';
 import { rethrowPrismaError } from '../database/prisma-errors.js';
 import {
@@ -35,6 +38,20 @@ const RELATIONS_INCLUDE = {
 } as const;
 
 const MASS_UPDATE_BATCH_SIZE = 1_000;
+
+function rescaleDealValueCents(
+  valueCents: bigint | number,
+  fromCurrency: string,
+  toCurrency: string,
+): bigint {
+  const oldValue = BigInt(valueCents);
+  const oldFactor = BigInt(currencyMinorFactor(fromCurrency));
+  const newFactor = BigInt(currencyMinorFactor(toCurrency));
+  if (oldFactor === newFactor) return oldValue;
+  const numerator = oldValue * newFactor;
+  const rounded = (numerator + oldFactor / 2n) / oldFactor;
+  return rounded < 0n ? 0n : rounded;
+}
 
 @Injectable()
 export class DealsRepository {
@@ -72,30 +89,37 @@ export class DealsRepository {
     );
   }
 
-  async create(data: CreateDealDto) {
-    try {
-      return await this.tenantDb.withTenant(async (tx, tenantId) => {
-        if (data.ownerId) {
-          await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
-        }
-        if (data.accountId) {
-          await this.ensureAccountInTenant(tx, tenantId, data.accountId);
-        }
-        if (data.contactId) {
-          await this.ensureContactInTenant(tx, tenantId, data.contactId);
-        }
+  async create(
+    data: CreateDealDto,
+    outerTx?: TenantTransactionClient,
+    outerTenantId?: string,
+  ) {
+    const run = async (tx: TenantTransactionClient, tenantId: string) => {
+      if (data.ownerId) {
+        await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
+      }
+      if (data.accountId) {
+        await this.ensureAccountInTenant(tx, tenantId, data.accountId);
+      }
+      if (data.contactId) {
+        await this.ensureContactInTenant(tx, tenantId, data.contactId);
+      }
 
-        const created = await tx.deal.create({
-          data: {
-            tenantId,
-            ...this.mapWriteData(data),
-            title: data.title,
-          },
-          include: RELATIONS_INCLUDE,
-        });
-        await this.history.recordCreate(tx, tenantId, 'DEAL', created.id);
-        return created;
+      const created = await tx.deal.create({
+        data: {
+          tenantId,
+          ...this.mapWriteData(data),
+          title: data.title,
+        },
+        include: RELATIONS_INCLUDE,
       });
+      await this.history.recordCreate(tx, tenantId, 'DEAL', created.id);
+      return created;
+    };
+    try {
+      return outerTx && outerTenantId
+        ? await run(outerTx, outerTenantId)
+        : await this.tenantDb.withTenant(run);
     } catch (error) {
       rethrowPrismaError(error);
     }
@@ -122,9 +146,21 @@ export class DealsRepository {
           await this.ensureContactInTenant(tx, tenantId, data.contactId);
         }
 
+        const mapped = this.mapWriteData(data);
+        if (
+          data.currency !== undefined &&
+          data.valueCents === undefined &&
+          data.currency.toUpperCase() !== existing.currency.toUpperCase()
+        ) {
+          mapped.valueCents = rescaleDealValueCents(
+            existing.valueCents,
+            existing.currency,
+            data.currency,
+          );
+        }
         const updated = await tx.deal.update({
           where: { id },
-          data: this.mapWriteData(data),
+          data: mapped,
           include: RELATIONS_INCLUDE,
         });
         await this.history.recordUpdates(
@@ -170,27 +206,58 @@ export class DealsRepository {
         await this.ensureOwnerInTenant(tx, tenantId, ownerIdToVerify);
       }
       const where = this.buildBulkWhereClause(tenantId, target);
-      const before = await tx.deal.findMany({
-        where,
-        include: RELATIONS_INCLUDE,
-      });
-      if (before.length === 0) {
-        return { updatedCount: 0 };
+      const currencyChanged =
+        typeof data.currency === 'string' &&
+        data.valueCents === undefined;
+      const targetCurrency =
+        typeof data.currency === 'string' ? data.currency : null;
+      const dataWithoutCurrency: Prisma.DealUncheckedUpdateManyInput = {
+        ...data,
+      };
+      if (currencyChanged) {
+        delete dataWithoutCurrency.currency;
       }
 
       let updatedCount = 0;
-      for (
-        let index = 0;
-        index < before.length;
-        index += MASS_UPDATE_BATCH_SIZE
-      ) {
-        const batch = before.slice(index, index + MASS_UPDATE_BATCH_SIZE);
-        const batchIds = batch.map((deal) => deal.id);
-        const result = await tx.deal.updateMany({
-          where: { tenantId, id: { in: batchIds } },
-          data,
+      let lastId: string | null = null;
+      while (true) {
+        const batch: Prisma.DealGetPayload<{
+          include: typeof RELATIONS_INCLUDE;
+        }>[] = await tx.deal.findMany({
+          where: lastId
+            ? { AND: [where, { id: { gt: lastId } }] }
+            : where,
+          include: RELATIONS_INCLUDE,
+          orderBy: { id: 'asc' },
+          take: MASS_UPDATE_BATCH_SIZE,
         });
-        updatedCount += result.count;
+        if (batch.length === 0) break;
+        lastId = batch[batch.length - 1].id;
+        const batchIds = batch.map((deal) => deal.id);
+        if (currencyChanged && targetCurrency) {
+          for (const deal of batch) {
+            const rescaled = rescaleDealValueCents(
+              deal.valueCents,
+              deal.currency,
+              targetCurrency,
+            );
+            await tx.deal.updateMany({
+              where: { tenantId, id: deal.id },
+              data: {
+                ...dataWithoutCurrency,
+                currency: targetCurrency,
+                valueCents: rescaled,
+              },
+            });
+            updatedCount += 1;
+          }
+        } else {
+          const result = await tx.deal.updateMany({
+            where: { tenantId, id: { in: batchIds } },
+            data,
+          });
+          updatedCount += result.count;
+        }
 
         const after = await tx.deal.findMany({
           where: { tenantId, id: { in: batchIds } },
@@ -210,6 +277,7 @@ export class DealsRepository {
           DEAL_HISTORY_FIELDS,
           { isBulk: true },
         );
+        if (batch.length < MASS_UPDATE_BATCH_SIZE) break;
       }
 
       return { updatedCount };
@@ -219,28 +287,37 @@ export class DealsRepository {
   massDelete(target: ResolvedBulkTarget) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       const where = this.buildBulkWhereClause(tenantId, target);
-      const deleted = await tx.deal.findMany({
-        where,
-        select: { id: true },
-      });
-      if (deleted.length === 0) {
-        return { deletedCount: 0 };
+      let deletedCount = 0;
+      let lastId: string | null = null;
+      while (true) {
+        const rows: { id: string }[] = await tx.deal.findMany({
+          where: lastId
+            ? { AND: [where, { id: { gt: lastId } }] }
+            : where,
+          select: { id: true },
+          orderBy: { id: 'asc' },
+          take: MASS_UPDATE_BATCH_SIZE,
+        });
+        if (rows.length === 0) break;
+        lastId = rows[rows.length - 1].id;
+        const deletedIds = rows.map((deal) => deal.id);
+        const result = await tx.deal.deleteMany({
+          where: { tenantId, id: { in: deletedIds } },
+        });
+        deletedCount += result.count;
+        await tx.note.deleteMany({
+          where: { tenantId, entityType: 'DEAL', entityId: { in: deletedIds } },
+        });
+        await tx.document.deleteMany({
+          where: { tenantId, entityType: 'DEAL', entityId: { in: deletedIds } },
+        });
+        await this.history.recordDeletes(tx, tenantId, 'DEAL', deletedIds, {
+          isBulk: true,
+        });
+        if (rows.length < MASS_UPDATE_BATCH_SIZE) break;
       }
-      const deletedIds = deleted.map((deal) => deal.id);
-      const result = await tx.deal.deleteMany({
-        where: { tenantId, id: { in: deletedIds } },
-      });
-      await tx.note.deleteMany({
-        where: { tenantId, entityType: 'DEAL', entityId: { in: deletedIds } },
-      });
-      await tx.document.deleteMany({
-        where: { tenantId, entityType: 'DEAL', entityId: { in: deletedIds } },
-      });
-      await this.history.recordDeletes(tx, tenantId, 'DEAL', deletedIds, {
-        isBulk: true,
-      });
-      return { deletedCount: result.count };
-    });
+      return { deletedCount };
+    }, { timeout: 30_000 });
   }
 
   findForExport(
@@ -355,15 +432,33 @@ export class DealsRepository {
     if (filters.accountId) {
       where.accountId = filters.accountId;
     }
-    if (filters.minValue !== undefined || filters.maxValue !== undefined) {
-      where.valueCents = {
-        ...(filters.minValue !== undefined
-          ? { gte: BigInt(Math.round(filters.minValue * currencyMinorFactor(where.currency as string | undefined))) }
-          : {}),
-        ...(filters.maxValue !== undefined
-          ? { lte: BigInt(Math.round(filters.maxValue * currencyMinorFactor(where.currency as string | undefined))) }
-          : {}),
+    const amountFilters: Prisma.DealWhereInput[] = [];
+    const buildValueBound = (
+      bound: 'gte' | 'lte',
+      amount: number,
+    ): Prisma.DealWhereInput => {
+      const zeroDecimalList = Array.from(ZERO_DECIMAL_CURRENCIES);
+      return {
+        OR: [
+          {
+            currency: { in: zeroDecimalList, mode: 'insensitive' },
+            valueCents: { [bound]: BigInt(Math.round(amount)) },
+          },
+          {
+            currency: { notIn: zeroDecimalList, mode: 'insensitive' },
+            valueCents: { [bound]: BigInt(Math.round(amount * 100)) },
+          },
+        ],
       };
+    };
+    if (filters.minValue !== undefined) {
+      amountFilters.push(buildValueBound('gte', filters.minValue));
+    }
+    if (filters.maxValue !== undefined) {
+      amountFilters.push(buildValueBound('lte', filters.maxValue));
+    }
+    if (amountFilters.length > 0) {
+      where.AND = amountFilters;
     }
     if (
       filters.expectedCloseFrom !== undefined ||

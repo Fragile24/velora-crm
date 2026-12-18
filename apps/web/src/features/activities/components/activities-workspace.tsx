@@ -489,7 +489,6 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
               activeFilterCount > 0 ? handleResetFilters : undefined
             }
             topBar={
-              hasActionsMenu ? (
                 <BulkActionBar
                   selectedCount={selectedIds.length}
                   selectedOnPageCount={
@@ -546,7 +545,6 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
                     </BulkActionGroup>
                   ) : null}
                 </BulkActionBar>
-              ) : undefined
             }
           />
 

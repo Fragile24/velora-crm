@@ -57,10 +57,22 @@ export function localizeText(locale: LocaleCode, en: string, vi: string): string
   return locale === "vi" ? vi : en;
 }
 
-const I18nContext = createContext<I18nContextValue | null>(null);
+interface I18nProviderContextValue {
+  orgLocale: LocaleCode;
+  userLocale: LocaleCode | null;
+  allowGuestPreview: boolean;
+  timezone: string;
+  currency: string;
+  dateFormat: string;
+  timeFormat: string;
+  setPersonalLocale: (next: LocaleCode | null) => Promise<void>;
+  setPreviewLocale: (next: LocaleCode | null) => void;
+}
+
+const I18nContext = createContext<I18nProviderContextValue | null>(null);
 const LOCAL_LOCALE_KEY = "velora:locale-preview";
 const localeListeners = new Set<() => void>();
-let hydratedSavedLocale: LocaleCode | null = null;
+let savedLocaleSnapshot: LocaleCode | null = null;
 let hasHydratedLocale = false;
 
 function subscribeSavedLocale(listener: () => void): () => void {
@@ -79,27 +91,28 @@ function readSavedLocale(): LocaleCode | null {
 }
 
 function getClientSavedLocale(): LocaleCode | null {
-  return hasHydratedLocale ? hydratedSavedLocale : null;
+  if (!hasHydratedLocale) {
+    hasHydratedLocale = true;
+    savedLocaleSnapshot = readSavedLocale();
+  }
+  return savedLocaleSnapshot;
 }
 
 function getServerSavedLocale(): LocaleCode | null {
   return null;
 }
 
-function hydrateSavedLocaleOnce(): void {
-  if (hasHydratedLocale || typeof window === "undefined") return;
-  hasHydratedLocale = true;
-  hydratedSavedLocale = readSavedLocale();
-  if (hydratedSavedLocale !== null) {
-    for (const listener of localeListeners) {
-      listener();
-    }
-  }
+function noopSubscribe(): () => void {
+  return () => {};
+}
+
+function getNullSavedLocale(): LocaleCode | null {
+  return null;
 }
 
 function persistSavedLocale(next: LocaleCode | null): void {
   hasHydratedLocale = true;
-  hydratedSavedLocale = next;
+  savedLocaleSnapshot = next;
   if (typeof window === "undefined") return;
   try {
     if (next) {
@@ -131,15 +144,6 @@ export function I18nProvider({
     scopeKey: string;
     value: LocaleCode | null;
   } | null>(null);
-  const savedGuestLocale = useSyncExternalStore(
-    subscribeSavedLocale,
-    getClientSavedLocale,
-    getServerSavedLocale,
-  );
-
-  useEffect(() => {
-    hydrateSavedLocaleOnce();
-  }, []);
 
   const orgLocale: LocaleCode = isSupportedLocale(rawOrgLocale)
     ? rawOrgLocale
@@ -152,11 +156,92 @@ export function I18nProvider({
         ? rawUserLocale
         : null;
 
+  const setPreviewLocale = useCallback(
+    (next: LocaleCode | null) => {
+      setOptimistic({ scopeKey, value: next });
+      persistSavedLocale(next);
+    },
+    [scopeKey],
+  );
+
+  const setPersonalLocale = useCallback(
+    async (next: LocaleCode | null) => {
+      const previousOptimistic = optimistic;
+      const previousSaved = readSavedLocale();
+      setOptimistic({ scopeKey, value: next });
+      persistSavedLocale(next);
+      try {
+        await apiFetch("/api/organization/me/preferences", {
+          method: "PATCH",
+          tenantSlug,
+          body: { preferredLocale: next },
+        });
+        await onUserLocaleUpdated?.();
+      } catch (error) {
+        setOptimistic(previousOptimistic);
+        persistSavedLocale(previousSaved);
+        throw error;
+      }
+    },
+    [onUserLocaleUpdated, optimistic, scopeKey, tenantSlug],
+  );
+
+  const value = useMemo<I18nProviderContextValue>(
+    () => ({
+      orgLocale,
+      userLocale: resolvedUserLocale,
+      allowGuestPreview: rawUserLocale === undefined,
+      timezone,
+      currency,
+      dateFormat,
+      timeFormat,
+      setPersonalLocale,
+      setPreviewLocale,
+    }),
+    [
+      orgLocale,
+      resolvedUserLocale,
+      rawUserLocale,
+      timezone,
+      currency,
+      dateFormat,
+      timeFormat,
+      setPersonalLocale,
+      setPreviewLocale,
+    ],
+  );
+
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
+
+export function useI18n(): I18nContextValue {
+  const ctx = useContext(I18nContext);
+  if (!ctx) {
+    throw new Error("useI18n must be used inside I18nProvider");
+  }
+  const {
+    orgLocale,
+    userLocale,
+    allowGuestPreview,
+    timezone,
+    currency,
+    dateFormat,
+    timeFormat,
+    setPersonalLocale,
+    setPreviewLocale,
+  } = ctx;
+
+  // Each consumer resolves the guest locale only after it has hydrated, so a
+  // dehydrated Suspense boundary never renders a different locale than SSR.
+  const savedGuestLocale = useSyncExternalStore(
+    allowGuestPreview ? subscribeSavedLocale : noopSubscribe,
+    allowGuestPreview ? getClientSavedLocale : getNullSavedLocale,
+    getServerSavedLocale,
+  );
+
   const locale: LocaleCode =
-    resolvedUserLocale ??
-    (rawUserLocale === undefined && savedGuestLocale
-      ? savedGuestLocale
-      : orgLocale);
+    userLocale ??
+    (allowGuestPreview && savedGuestLocale ? savedGuestLocale : orgLocale);
 
   useEffect(() => {
     const meta = SUPPORTED_LOCALES.find((item) => item.code === locale);
@@ -206,41 +291,11 @@ export function I18nProvider({
     [currency, locale],
   );
 
-  const setPreviewLocale = useCallback(
-    (next: LocaleCode | null) => {
-      setOptimistic({ scopeKey, value: next });
-      persistSavedLocale(next);
-    },
-    [scopeKey],
-  );
-
-  const setPersonalLocale = useCallback(
-    async (next: LocaleCode | null) => {
-      const previousLocale = optimistic?.value ?? null;
-      const previousSaved = readSavedLocale();
-      setOptimistic({ scopeKey, value: next });
-      persistSavedLocale(next);
-      try {
-        await apiFetch("/api/organization/me/preferences", {
-          method: "PATCH",
-          tenantSlug,
-          body: { preferredLocale: next },
-        });
-        await onUserLocaleUpdated?.();
-      } catch (error) {
-        setOptimistic({ scopeKey, value: previousLocale });
-        persistSavedLocale(previousSaved);
-        throw error;
-      }
-    },
-    [onUserLocaleUpdated, optimistic?.value, scopeKey, tenantSlug],
-  );
-
-  const value = useMemo<I18nContextValue>(
+  return useMemo<I18nContextValue>(
     () => ({
       locale,
       orgLocale,
-      userLocale: resolvedUserLocale,
+      userLocale,
       timezone,
       currency,
       dateFormat,
@@ -256,7 +311,7 @@ export function I18nProvider({
     [
       locale,
       orgLocale,
-      resolvedUserLocale,
+      userLocale,
       timezone,
       currency,
       dateFormat,
@@ -270,14 +325,4 @@ export function I18nProvider({
       setPreviewLocale,
     ],
   );
-
-  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
-}
-
-export function useI18n(): I18nContextValue {
-  const ctx = useContext(I18nContext);
-  if (!ctx) {
-    throw new Error("useI18n must be used inside I18nProvider");
-  }
-  return ctx;
 }

@@ -105,7 +105,8 @@ export function OnboardingWizard() {
     Boolean(currentActor);
   const isBlockedByPreLaunch = Boolean(
     releaseLoaded &&
-      !(releaseStatus?.isReleased ?? false) &&
+      releaseStatus &&
+      !releaseStatus.isReleased &&
       !sessionUser?.isPlatformAdmin,
   );
 
@@ -167,7 +168,7 @@ export function OnboardingWizard() {
     }
     if (
       authStatus === "authenticated" &&
-      sessionUser?.isPlatformAdmin &&
+      (sessionUser?.isPlatformAdmin || sessionUser?.isBillingReviewer) &&
       tenants.length === 0
     ) {
       router.replace("/platform-admin");

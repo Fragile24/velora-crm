@@ -2,6 +2,7 @@ import { enumLabel } from '../history/history.constants.js';
 import type { HistoryField } from '../history/history.types.js';
 
 export interface CampaignHistoryRecord {
+  ownerId: string | null;
   owner: { name: string } | null;
   name: string;
   type: string;
@@ -19,6 +20,7 @@ export const CAMPAIGN_HISTORY_FIELDS: readonly HistoryField<CampaignHistoryRecor
       key: 'ownerId',
       label: 'Campaign owner',
       get: (campaign) => campaign.owner?.name ?? null,
+      compare: (campaign) => campaign.ownerId ?? null,
     },
     {
       key: 'name',

@@ -42,7 +42,7 @@ import type { AccountRecord } from "../accounts.types";
 export function AccountDetailView({ accountId }: { accountId: string }) {
   const router = useRouter();
   const { tenantSlug, can } = useTenant();
-  const { tr, locale, formatDateTime } = useI18n();
+  const { tr, locale, formatDateTime, currency } = useI18n();
   const canUpdate = can("accounts:update");
   const canDelete = can("accounts:delete");
   const numberLocale = locale === "vi" ? "vi-VN" : "en-US";
@@ -241,7 +241,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
               />
               <DetailField
                 label={tr("Annual Revenue", "Doanh thu năm")}
-                value={formatAccountRevenue(account.annualRevenue, locale)}
+                value={formatAccountRevenue(account.annualRevenue, locale, currency)}
               />
               <DetailField
                 label={tr("Contacts", "Liên hệ")}

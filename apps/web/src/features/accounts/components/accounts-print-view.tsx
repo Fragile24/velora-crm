@@ -3,7 +3,6 @@
 import { Button } from "@ui-sdk/react/button";
 import { ArrowLeftIcon, PrinterIcon } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 const emptySubscribe = () => () => {};
@@ -20,9 +19,8 @@ import type {
 } from "../accounts.types";
 
 export function AccountsPrintView() {
-  const searchParams = useSearchParams();
-  const { tenantSlug, activeTenant } = useTenant();
-  const { tr, locale, formatDateTime } = useI18n();
+  const { tenantSlug, activeTenant, sessionChecked, currentActor } = useTenant();
+  const { tr, locale, formatDateTime, currency } = useI18n();
   const numberLocale = locale === "vi" ? "vi-VN" : "en-US";
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -34,10 +32,11 @@ export function AccountsPrintView() {
   );
   const [printedAt] = useState(() => new Date());
 
-  const idsParam = searchParams.get("ids") ?? "";
-  const queryString = searchParams.toString();
-
   useEffect(() => {
+    if (!sessionChecked || !currentActor) return;
+    const searchParams = new URLSearchParams(window.location.search);
+    const idsParam = searchParams.get("ids") ?? "";
+    const queryString = searchParams.toString();
     const controller = new AbortController();
     fetchPrintRecords<AccountRecord>({
       basePath: "/accounts",
@@ -60,7 +59,7 @@ export function AccountsPrintView() {
       });
 
     return () => controller.abort();
-  }, [idsParam, queryString, tenantSlug]);
+  }, [tenantSlug, sessionChecked, currentActor]);
 
   return (
     <div className="mx-auto w-full max-w-6xl bg-white p-6 sm:p-8">
@@ -180,7 +179,7 @@ export function AccountsPrintView() {
                     : "—"}
                 </td>
                 <td className="p-2 text-right font-mono">
-                  {formatAccountRevenue(account.annualRevenue, locale)}
+                  {formatAccountRevenue(account.annualRevenue, locale, currency)}
                 </td>
                 <td className="p-2 text-right">{account.contactCount}</td>
                 <td className="p-2 text-right">{account.dealCount}</td>

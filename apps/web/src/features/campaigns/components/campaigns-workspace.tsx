@@ -476,7 +476,6 @@ export function CampaignsWorkspace() {
               activeFilterCount > 0 ? handleResetFilters : undefined
             }
             topBar={
-              hasActionsMenu ? (
                 <BulkActionBar
                   selectedCount={selectedIds.length}
                   selectedOnPageCount={
@@ -533,7 +532,6 @@ export function CampaignsWorkspace() {
                     </BulkActionGroup>
                   ) : null}
                 </BulkActionBar>
-              ) : undefined
             }
           />
 

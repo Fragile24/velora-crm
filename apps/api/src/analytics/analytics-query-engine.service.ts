@@ -99,6 +99,27 @@ export interface HomeAnalyticsAccess {
   canReadActivities: boolean;
 }
 
+async function readTenantDefaultCurrency(
+  tx: TenantTransactionClient,
+  tenantId: string,
+): Promise<string> {
+  const tenantModel = (
+    tx as unknown as {
+      tenant?: {
+        findUnique?: (args: unknown) => Promise<{ defaultCurrency?: string } | null>;
+      };
+    }
+  ).tenant;
+  if (!tenantModel || typeof tenantModel.findUnique !== 'function') {
+    return 'USD';
+  }
+  const tenant = await tenantModel.findUnique({
+    where: { id: tenantId },
+    select: { defaultCurrency: true },
+  });
+  return (tenant?.defaultCurrency ?? 'USD').toUpperCase();
+}
+
 @Injectable()
 export class AnalyticsQueryEngineService {
   constructor(private readonly tenantDb: TenantDbService) {}
@@ -113,25 +134,40 @@ export class AnalyticsQueryEngineService {
     const window = resolveDateWindow(filters.dateRange);
     const minCreatedAt = window.previousStart ?? window.currentStart;
 
-    const datasetByModule = await this.tenantDb.withTenant(
-      async (tx, tenantId) => {
-        const entries = await Promise.all(
-          uniqueModules.map(async (mod) => {
-            const rows = await this.loadModuleRecords(
-              tx,
-              tenantId,
-              mod,
-              filters.ownerId,
-              minCreatedAt,
-            );
-            return [mod, rows] as const;
-          }),
-        );
-        return new Map<AnalyticsModule, NormalizedRecord[]>(entries);
-      },
-      { maxWait: 10_000, timeout: 30_000 },
-    );
+    const { datasetByModule, defaultCurrency, truncatedModules } =
+      await this.tenantDb.withTenant(
+        async (tx, tenantId) => {
+          const currency = await readTenantDefaultCurrency(tx, tenantId);
+          const entries = await Promise.all(
+            uniqueModules.map(async (mod) => {
+              const { rows, truncated } = await this.loadModuleRecords(
+                tx,
+                tenantId,
+                mod,
+                filters.ownerId,
+                minCreatedAt,
+              );
+              return [mod, rows, truncated] as const;
+            }),
+          );
+          return {
+            datasetByModule: new Map<AnalyticsModule, NormalizedRecord[]>(
+              entries.map(([mod, rows]) => [mod, rows]),
+            ),
+            defaultCurrency: currency,
+            truncatedModules: entries
+              .filter(([, , truncated]) => truncated)
+              .map(([mod]) => mod),
+          };
+        },
+        { maxWait: 10_000, timeout: 30_000 },
+      );
     const results = new Map<string, ComputedWidgetData>();
+    if (truncatedModules.length > 0) {
+      (
+        results as Map<string, ComputedWidgetData> & { truncated?: boolean }
+      ).truncated = true;
+    }
 
     for (const widget of widgets) {
       let allRows = datasetByModule.get(widget.module) ?? [];
@@ -139,9 +175,10 @@ export class AnalyticsQueryEngineService {
       if (
         widget.module === 'DEALS' &&
         config.groupBy !== 'currency' &&
-        config.filterField !== 'currency'
+        config.filterField !== 'currency' &&
+        this.dealWidgetUsesValue(widget.type, config)
       ) {
-        allRows = this.selectSingleCurrency(allRows);
+        allRows = this.selectSingleCurrency(allRows, defaultCurrency);
       }
       const filteredAll = applyWidgetFilter(allRows, config);
 
@@ -157,13 +194,39 @@ export class AnalyticsQueryEngineService {
             )
           : [];
 
-      results.set(
-        widget.id,
-        evaluateWidgetData(widget, config, currentRows, previousRows),
+      const computed = evaluateWidgetData(
+        widget,
+        config,
+        currentRows,
+        previousRows,
       );
+      if (widget.module === 'DEALS') {
+        results.set(widget.id, { ...computed, currency: defaultCurrency });
+      } else {
+        results.set(widget.id, computed);
+      }
     }
 
     return results;
+  }
+
+  private dealWidgetUsesValue(
+    type: AnalyticsWidget['type'],
+    config: WidgetConfig,
+  ): boolean {
+    if (config.aggregation === 'SUM' || config.aggregation === 'AVG') {
+      return true;
+    }
+    if (
+      (config.measureField && config.measureField !== 'id') ||
+      (config.secondaryMeasureField && config.secondaryMeasureField !== 'id')
+    ) {
+      return true;
+    }
+    if (type === 'FUNNEL' || type === 'COMPARATOR' || type === 'QUADRANT') {
+      return config.aggregation !== 'COUNT' && config.measureField !== 'id';
+    }
+    return false;
   }
 
   async computeHomeAnalytics(
@@ -175,126 +238,169 @@ export class AnalyticsQueryEngineService {
   ): Promise<HomeAnalyticsDto> {
     return this.tenantDb.withTenant(
       async (tx, tenantId) => {
-      const [fetchedDeals, leads, activities] = await Promise.all([
-        access.canReadDeals
-          ? tx.deal.findMany({
-              where: { tenantId },
-              select: {
-                id: true,
-                title: true,
-                stage: true,
-                valueCents: true,
-                currency: true,
-                expectedCloseAt: true,
-                account: { select: { name: true } },
-                owner: { select: { name: true } },
-              },
-              orderBy: { valueCents: 'desc' },
-              take: 5_000,
-            })
-          : Promise.resolve([]),
-        access.canReadLeads
-          ? tx.lead.findMany({
-              where: { tenantId },
-              select: {
-                id: true,
-                rating: true,
-                leadSource: true,
-              },
-              take: 10_000,
-            })
-          : Promise.resolve([]),
-        access.canReadActivities
-          ? tx.activity.findMany({
-              where: { tenantId },
-              select: {
-                id: true,
-                type: true,
-                subject: true,
-                priority: true,
-                status: true,
-                dueAt: true,
-                startAt: true,
-                owner: { select: { name: true } },
-              },
-              orderBy: [{ dueAt: 'asc' }, { startAt: 'asc' }, { createdAt: 'desc' }],
-              take: 5_000,
-            })
-          : Promise.resolve([]),
-      ]);
-      const dealCurrencies = new Set(
-        fetchedDeals.map((deal) => deal.currency.toUpperCase()),
-      );
-      const preferredCurrency = dealCurrencies.has('USD')
-        ? 'USD'
-        : (Array.from(dealCurrencies)[0] ?? 'USD');
-      const deals = fetchedDeals.filter(
-        (deal) => deal.currency.toUpperCase() === preferredCurrency,
-      );
+        const currency = await readTenantDefaultCurrency(tx, tenantId);
+        const openStages = [
+          'LEAD',
+          'QUALIFIED',
+          'PROPOSAL',
+          'NEGOTIATION',
+        ] as const;
+        const openStatuses = ['NOT_STARTED', 'IN_PROGRESS', 'WAITING'] as const;
 
-      const openStages = new Set(['LEAD', 'QUALIFIED', 'PROPOSAL', 'NEGOTIATION']);
-      let openPipelineValue = 0;
-      let closedWonValue = 0;
-      let openDealsCount = 0;
-      let wonCount = 0;
-      let lostCount = 0;
+        const [
+          stageCounts,
+          stageValueSums,
+          topDealRows,
+          totalLeads,
+          hotLeadsCount,
+          leadSourceGroups,
+          openTasksCount,
+          upcomingMeetingsCount,
+          upcomingActivityRows,
+        ] = await Promise.all([
+          access.canReadDeals
+            ? tx.deal.groupBy({
+                by: ['stage'],
+                where: { tenantId },
+                _count: { _all: true },
+              })
+            : Promise.resolve([]),
+          access.canReadDeals
+            ? tx.deal.groupBy({
+                by: ['stage'],
+                where: {
+                  tenantId,
+                  currency: { equals: currency, mode: 'insensitive' },
+                },
+                _sum: { valueCents: true },
+              })
+            : Promise.resolve([]),
+          access.canReadDeals
+            ? tx.deal.findMany({
+                where: {
+                  tenantId,
+                  stage: { in: [...openStages] },
+                  currency: { equals: currency, mode: 'insensitive' },
+                },
+                select: {
+                  id: true,
+                  title: true,
+                  stage: true,
+                  valueCents: true,
+                  currency: true,
+                  expectedCloseAt: true,
+                  account: { select: { name: true } },
+                  owner: { select: { name: true } },
+                },
+                orderBy: { valueCents: 'desc' },
+                take: 6,
+              })
+            : Promise.resolve([]),
+          access.canReadLeads
+            ? tx.lead.count({ where: { tenantId } })
+            : Promise.resolve(0),
+          access.canReadLeads
+            ? tx.lead.count({ where: { tenantId, rating: 'HOT' } })
+            : Promise.resolve(0),
+          access.canReadLeads
+            ? tx.lead.groupBy({
+                by: ['leadSource'],
+                where: { tenantId },
+                _count: { _all: true },
+              })
+            : Promise.resolve([]),
+          access.canReadActivities
+            ? tx.activity.count({
+                where: {
+                  tenantId,
+                  type: 'TASK',
+                  status: { in: [...openStatuses] },
+                },
+              })
+            : Promise.resolve(0),
+          access.canReadActivities
+            ? tx.activity.count({
+                where: {
+                  tenantId,
+                  type: 'MEETING',
+                  status: { in: [...openStatuses] },
+                },
+              })
+            : Promise.resolve(0),
+          access.canReadActivities
+            ? tx.activity.findMany({
+                where: { tenantId, status: { in: [...openStatuses] } },
+                select: {
+                  id: true,
+                  type: true,
+                  subject: true,
+                  priority: true,
+                  status: true,
+                  dueAt: true,
+                  startAt: true,
+                  owner: { select: { name: true } },
+                },
+                orderBy: [
+                  { dueAt: 'asc' },
+                  { startAt: 'asc' },
+                  { createdAt: 'desc' },
+                ],
+                take: 6,
+              })
+            : Promise.resolve([]),
+        ]);
 
-      const stageStats = new Map<string, { count: number; value: number }>();
-      for (const stage of [...DEAL_FUNNEL_ORDER, 'LOST']) {
-        stageStats.set(stage, { count: 0, value: 0 });
-      }
-
-      for (const deal of deals) {
-        const value = storedToMajor(deal.valueCents, deal.currency);
-        const entry = stageStats.get(deal.stage) ?? { count: 0, value: 0 };
-        entry.count += 1;
-        entry.value += value;
-        stageStats.set(deal.stage, entry);
-
-        if (openStages.has(deal.stage)) {
-          openPipelineValue += value;
-          openDealsCount += 1;
-        } else if (deal.stage === 'WON') {
-          closedWonValue += value;
-          wonCount += 1;
-        } else if (deal.stage === 'LOST') {
-          lostCount += 1;
+        const stageStats = new Map<string, { count: number; value: number }>();
+        for (const stage of [...DEAL_FUNNEL_ORDER, 'LOST']) {
+          stageStats.set(stage, { count: 0, value: 0 });
         }
-      }
+        for (const row of stageCounts) {
+          const entry = stageStats.get(row.stage) ?? { count: 0, value: 0 };
+          entry.count = row._count._all;
+          stageStats.set(row.stage, entry);
+        }
+        for (const row of stageValueSums) {
+          const entry = stageStats.get(row.stage) ?? { count: 0, value: 0 };
+          entry.value = storedToMajor(row._sum.valueCents ?? 0n, currency);
+          stageStats.set(row.stage, entry);
+        }
 
-      const closedTotal = wonCount + lostCount;
-      const winRatePercent =
-        closedTotal > 0 ? Math.round((wonCount / closedTotal) * 100) : 0;
+        let openPipelineValue = 0;
+        let closedWonValue = 0;
+        let openDealsCount = 0;
+        let wonCount = 0;
+        let lostCount = 0;
+        for (const [stage, stat] of stageStats.entries()) {
+          if (openStages.includes(stage as (typeof openStages)[number])) {
+            openPipelineValue += stat.value;
+            openDealsCount += stat.count;
+          } else if (stage === 'WON') {
+            closedWonValue += stat.value;
+            wonCount += stat.count;
+          } else if (stage === 'LOST') {
+            lostCount += stat.count;
+          }
+        }
 
-      const sourceCounts = new Map<string, number>();
-      let hotLeadsCount = 0;
-      for (const lead of leads) {
-        if (lead.rating === 'HOT') hotLeadsCount += 1;
-        const key = lead.leadSource ?? 'OTHER';
-        sourceCounts.set(key, (sourceCounts.get(key) ?? 0) + 1);
-      }
+        const closedTotal = wonCount + lostCount;
+        const winRatePercent =
+          closedTotal > 0 ? Math.round((wonCount / closedTotal) * 100) : 0;
 
-      const leadsBySource = Array.from(sourceCounts.entries())
-        .map(([source, count]) => ({
-          source,
-          label: formatEnumLabel(source),
-          count,
-        }))
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 6);
+        const leadsBySource = leadSourceGroups
+          .map((row) => {
+            const source = row.leadSource ?? 'OTHER';
+            return {
+              source,
+              label: formatEnumLabel(source),
+              count: row._count._all,
+            };
+          })
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 6);
 
-      const openStatuses = new Set(['NOT_STARTED', 'IN_PROGRESS', 'WAITING']);
-      let openTasksCount = 0;
-      let upcomingMeetingsCount = 0;
-      const upcomingActivities: HomeAnalyticsDto['upcomingActivities'] = [];
-
-      for (const activity of activities) {
-        const isOpen = openStatuses.has(activity.status);
-        if (isOpen && activity.type === 'TASK') openTasksCount += 1;
-        if (isOpen && activity.type === 'MEETING') upcomingMeetingsCount += 1;
-        if (isOpen && upcomingActivities.length < 6) {
+        const upcomingActivities = upcomingActivityRows.map((activity) => {
           const dt = activity.dueAt ?? activity.startAt;
-          upcomingActivities.push({
+          return {
             id: activity.id,
             type: activity.type,
             subject: activity.subject,
@@ -302,14 +408,10 @@ export class AnalyticsQueryEngineService {
             status: activity.status,
             dueOrStartAt: dt ? dt.toISOString() : null,
             ownerName: activity.owner?.name ?? null,
-          });
-        }
-      }
+          };
+        });
 
-      const topDeals = deals
-        .filter((deal) => openStages.has(deal.stage))
-        .slice(0, 6)
-        .map((deal) => ({
+        const topDeals = topDealRows.map((deal) => ({
           id: deal.id,
           title: deal.title,
           stage: deal.stage,
@@ -321,42 +423,40 @@ export class AnalyticsQueryEngineService {
             : null,
         }));
 
-      return {
-        kpis: {
-          openPipelineValue: Math.round(openPipelineValue),
-          closedWonValue: Math.round(closedWonValue),
-          openDealsCount,
-          winRatePercent,
-          totalLeads: leads.length,
-          hotLeadsCount,
-          openTasksCount,
-          upcomingMeetingsCount,
-        },
-        pipelineByStage: Array.from(stageStats.entries()).map(
-          ([stage, stat]) => ({
-            stage,
-            label: formatEnumLabel(stage),
-            count: stat.count,
-            value: Math.round(stat.value),
-          }),
-        ),
-        leadsBySource,
-        upcomingActivities,
-        topDeals,
-      };
+        return {
+          currency,
+          kpis: {
+            openPipelineValue: Math.round(openPipelineValue),
+            closedWonValue: Math.round(closedWonValue),
+            openDealsCount,
+            winRatePercent,
+            totalLeads,
+            hotLeadsCount,
+            openTasksCount,
+            upcomingMeetingsCount,
+          },
+          pipelineByStage: Array.from(stageStats.entries()).map(
+            ([stage, stat]) => ({
+              stage,
+              label: formatEnumLabel(stage),
+              count: stat.count,
+              value: Math.round(stat.value),
+            }),
+          ),
+          leadsBySource,
+          upcomingActivities,
+          topDeals,
+        };
       },
       { maxWait: 10_000, timeout: 30_000 },
     );
   }
 
-  private selectSingleCurrency(rows: NormalizedRecord[]): NormalizedRecord[] {
-    const currencies = new Set(
-      rows
-        .map((row) => String(row.fields.currency ?? 'USD').toUpperCase())
-        .filter(Boolean),
-    );
-    if (currencies.size <= 1) return rows;
-    const preferred = currencies.has('USD') ? 'USD' : Array.from(currencies)[0];
+  private selectSingleCurrency(
+    rows: NormalizedRecord[],
+    preferredCurrency: string,
+  ): NormalizedRecord[] {
+    const preferred = preferredCurrency.trim().toUpperCase() || 'USD';
     return rows.filter(
       (row) => String(row.fields.currency ?? 'USD').toUpperCase() === preferred,
     );
@@ -368,18 +468,20 @@ export class AnalyticsQueryEngineService {
     module: AnalyticsModule,
     ownerId?: string,
     minCreatedAt?: Date | null,
-  ): Promise<NormalizedRecord[]> {
+  ): Promise<{ rows: NormalizedRecord[]; truncated: boolean }> {
     const scopeFilter = {
       ...(ownerId ? { ownerId } : {}),
       ...(minCreatedAt ? { createdAt: { gte: minCreatedAt } } : {}),
     };
+    const newestFirst = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
+    const limit = 5_001;
 
     switch (module) {
       case 'LEADS': {
         const rows = await tx.lead.findMany({
           where: { tenantId, ...scopeFilter },
-          orderBy: { id: 'asc' },
-          take: 5_000,
+          orderBy: newestFirst,
+          take: limit,
           select: {
             id: true,
             ownerId: true,
@@ -393,7 +495,9 @@ export class AnalyticsQueryEngineService {
             owner: { select: { name: true } },
           },
         });
-        return rows.map((row) => ({
+        return {
+          truncated: rows.length > 5_000,
+          rows: rows.slice(0, 5_000).map((row) => ({
           id: row.id,
           ownerId: row.ownerId,
           ownerName: row.owner?.name ?? 'Unassigned',
@@ -410,13 +514,14 @@ export class AnalyticsQueryEngineService {
             owner: row.owner?.name ?? 'Unassigned',
             createdMonth: toMonthKey(row.createdAt),
           },
-        }));
+        })),
+        };
       }
       case 'DEALS': {
         const rows = await tx.deal.findMany({
           where: { tenantId, ...scopeFilter },
-          orderBy: { id: 'asc' },
-          take: 5_000,
+          orderBy: newestFirst,
+          take: limit,
           select: {
             id: true,
             ownerId: true,
@@ -428,7 +533,9 @@ export class AnalyticsQueryEngineService {
             owner: { select: { name: true } },
           },
         });
-        return rows.map((row) => {
+        return {
+          truncated: rows.length > 5_000,
+          rows: rows.slice(0, 5_000).map((row) => {
           const anchor = row.expectedCloseAt ?? row.createdAt;
           return {
             id: row.id,
@@ -446,13 +553,14 @@ export class AnalyticsQueryEngineService {
               closeMonth: toMonthKey(anchor),
             },
           };
-        });
+        }),
+        };
       }
       case 'CONTACTS': {
         const rows = await tx.contact.findMany({
           where: { tenantId, ...scopeFilter },
-          orderBy: { id: 'asc' },
-          take: 5_000,
+          orderBy: newestFirst,
+          take: limit,
           select: {
             id: true,
             ownerId: true,
@@ -462,7 +570,9 @@ export class AnalyticsQueryEngineService {
             owner: { select: { name: true } },
           },
         });
-        return rows.map((row) => ({
+        return {
+          truncated: rows.length > 5_000,
+          rows: rows.slice(0, 5_000).map((row) => ({
           id: row.id,
           ownerId: row.ownerId,
           ownerName: row.owner?.name ?? 'Unassigned',
@@ -475,13 +585,14 @@ export class AnalyticsQueryEngineService {
             owner: row.owner?.name ?? 'Unassigned',
             createdMonth: toMonthKey(row.createdAt),
           },
-        }));
+        })),
+        };
       }
       case 'ACCOUNTS': {
         const rows = await tx.account.findMany({
           where: { tenantId, ...scopeFilter },
-          orderBy: { id: 'asc' },
-          take: 5_000,
+          orderBy: newestFirst,
+          take: limit,
           select: {
             id: true,
             ownerId: true,
@@ -493,7 +604,9 @@ export class AnalyticsQueryEngineService {
             owner: { select: { name: true } },
           },
         });
-        return rows.map((row) => ({
+        return {
+          truncated: rows.length > 5_000,
+          rows: rows.slice(0, 5_000).map((row) => ({
           id: row.id,
           ownerId: row.ownerId,
           ownerName: row.owner?.name ?? 'Unassigned',
@@ -508,13 +621,14 @@ export class AnalyticsQueryEngineService {
             owner: row.owner?.name ?? 'Unassigned',
             createdMonth: toMonthKey(row.createdAt),
           },
-        }));
+        })),
+        };
       }
       case 'ACTIVITIES': {
         const rows = await tx.activity.findMany({
           where: { tenantId, ...scopeFilter },
-          orderBy: { id: 'asc' },
-          take: 5_000,
+          orderBy: newestFirst,
+          take: limit,
           select: {
             id: true,
             ownerId: true,
@@ -528,7 +642,9 @@ export class AnalyticsQueryEngineService {
             owner: { select: { name: true } },
           },
         });
-        return rows.map((row) => {
+        return {
+          truncated: rows.length > 5_000,
+          rows: rows.slice(0, 5_000).map((row) => {
           const anchor = row.dueAt ?? row.startAt ?? row.createdAt;
           return {
             id: row.id,
@@ -546,13 +662,14 @@ export class AnalyticsQueryEngineService {
               createdMonth: toMonthKey(row.createdAt),
             },
           };
-        });
+        }),
+        };
       }
       case 'CAMPAIGNS': {
         const rows = await tx.campaign.findMany({
           where: { tenantId, ...scopeFilter },
-          orderBy: { id: 'asc' },
-          take: 5_000,
+          orderBy: newestFirst,
+          take: limit,
           select: {
             id: true,
             ownerId: true,
@@ -565,7 +682,9 @@ export class AnalyticsQueryEngineService {
             owner: { select: { name: true } },
           },
         });
-        return rows.map((row) => {
+        return {
+          truncated: rows.length > 5_000,
+          rows: rows.slice(0, 5_000).map((row) => {
           const anchor = row.startDate ?? row.createdAt;
           return {
             id: row.id,
@@ -583,7 +702,8 @@ export class AnalyticsQueryEngineService {
               createdMonth: toMonthKey(row.createdAt),
             },
           };
-        });
+        }),
+        };
       }
     }
   }

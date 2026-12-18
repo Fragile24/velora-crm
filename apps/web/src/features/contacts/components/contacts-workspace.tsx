@@ -471,7 +471,6 @@ export function ContactsWorkspace() {
               activeFilterCount > 0 ? handleResetFilters : undefined
             }
             topBar={
-              hasActionsMenu ? (
                 <BulkActionBar
                   selectedCount={selectedIds.length}
                   selectedOnPageCount={
@@ -538,7 +537,6 @@ export function ContactsWorkspace() {
                     </BulkActionGroup>
                   ) : null}
                 </BulkActionBar>
-              ) : undefined
             }
           />
 

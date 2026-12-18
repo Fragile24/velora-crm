@@ -23,6 +23,82 @@ export function asBoolean(value: unknown): boolean {
   return value === true || value === 'true';
 }
 
+export interface BankRelayPayload {
+  transactionId: string | null;
+  accountNumber: string | null;
+  amount: number | null;
+  transferType: string | null;
+  content: string;
+  description: string;
+  text: string;
+  raw: JsonObject;
+}
+
+export function parseBankRelayPayload(
+  rawBody: string,
+): BankRelayPayload | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBody);
+  } catch {
+    return null;
+  }
+  const object = asObject(parsed);
+  const rawId =
+    typeof object.transactionId === 'number'
+      ? String(object.transactionId)
+      : asString(object.transactionId);
+  const content = asString(object.content) ?? '';
+  const description = asString(object.description) ?? '';
+  const text = asString(object.text) ?? '';
+  if (!content && !description && !text) return null;
+
+  return {
+    transactionId: rawId,
+    accountNumber: asString(object.accountNumber),
+    amount: asNumber(object.amount),
+    transferType: asString(object.transferType),
+    content,
+    description,
+    text,
+    raw: object,
+  };
+}
+
+/**
+ * Extracts a Velora payment reference (`VL` + 10 hex chars) from bank
+ * transfer narration fields. Bank memos may add extra words or drop spaces.
+ */
+export function extractBankPaymentReference(
+  ...fields: Array<string | null | undefined>
+): string | null {
+  const haystack = fields.filter(Boolean).join(' ');
+  const matches = haystack.match(/VL[0-9A-F]{10}/gi);
+  return matches?.[0] ? matches[0].toUpperCase() : null;
+}
+
+export function normalizeBankAccountNumber(
+  accountNumber: string | null | undefined,
+): string {
+  return (accountNumber ?? '').replace(/\s+/g, '');
+}
+
+/** Reads a positive VND amount from a Vietnamese bank notification text. */
+export function parseVndAmountFromText(text: string): number | null {
+  const plus = /(?:^|[\s:])\+\s*([0-9][0-9.,]*)\s*(?:VND|VNĐ|đ)/i.exec(text);
+  const generic = /(?:^|[\s:])([0-9][0-9.,]*)\s*(?:VND|VNĐ|đ)/i.exec(text);
+  const raw = (plus ?? generic)?.[1];
+  if (!raw) return null;
+  const amount = Number(raw.replace(/[.,]/g, ''));
+  return Number.isInteger(amount) && amount > 0 ? amount : null;
+}
+
+export function looksLikeOutgoingTransfer(text: string): boolean {
+  const debit = /[-−]\s*[0-9][0-9.,]*\s*(?:VND|VNĐ|đ)/i.test(text);
+  const credit = /\+\s*[0-9][0-9.,]*\s*(?:VND|VNĐ|đ)/i.test(text);
+  return debit && !credit;
+}
+
 export interface ParsedStripeEvent {
   id: string;
   type: string;

@@ -152,45 +152,48 @@ export class CampaignsRepository {
         await this.ensureOwnerInTenant(tx, tenantId, ownerIdToVerify);
       }
       const where = this.buildBulkWhereClause(tenantId, target);
-      const before = await tx.campaign.findMany({
-        where,
-        include: OWNER_INCLUDE,
-      });
-      if (before.length === 0) {
-        return { updatedCount: 0 };
-      }
-      if (data.startDate !== undefined || data.endDate !== undefined) {
-        const toDate = (value: unknown): Date | null => {
-          if (value === null || value === undefined) return null;
-          if (value instanceof Date) return value;
-          if (typeof value === 'string' || typeof value === 'number') {
-            const parsed = new Date(value);
-            return Number.isNaN(parsed.getTime()) ? null : parsed;
-          }
-          return null;
-        };
-        const incomingStart =
-          data.startDate !== undefined ? toDate(data.startDate) : undefined;
-        const incomingEnd =
-          data.endDate !== undefined ? toDate(data.endDate) : undefined;
-        const invalid = before.some((campaign) => {
-          const start =
-            incomingStart !== undefined ? incomingStart : campaign.startDate;
-          const end = incomingEnd !== undefined ? incomingEnd : campaign.endDate;
-          return Boolean(start && end && end.getTime() <= start.getTime());
-        });
-        if (invalid) {
-          throw new BadRequestException('End Date must be after Start Date');
+      const toDate = (value: unknown): Date | null => {
+        if (value === null || value === undefined) return null;
+        if (value instanceof Date) return value;
+        if (typeof value === 'string' || typeof value === 'number') {
+          const parsed = new Date(value);
+          return Number.isNaN(parsed.getTime()) ? null : parsed;
         }
-      }
+        return null;
+      };
+      const validateDates =
+        data.startDate !== undefined || data.endDate !== undefined;
+      const incomingStart =
+        data.startDate !== undefined ? toDate(data.startDate) : undefined;
+      const incomingEnd =
+        data.endDate !== undefined ? toDate(data.endDate) : undefined;
 
       let updatedCount = 0;
-      for (
-        let index = 0;
-        index < before.length;
-        index += MASS_UPDATE_BATCH_SIZE
-      ) {
-        const batch = before.slice(index, index + MASS_UPDATE_BATCH_SIZE);
+      let lastId: string | null = null;
+      while (true) {
+        const batch: Prisma.CampaignGetPayload<{
+          include: typeof OWNER_INCLUDE;
+        }>[] = await tx.campaign.findMany({
+          where: lastId
+            ? { AND: [where, { id: { gt: lastId } }] }
+            : where,
+          include: OWNER_INCLUDE,
+          orderBy: { id: 'asc' },
+          take: MASS_UPDATE_BATCH_SIZE,
+        });
+        if (batch.length === 0) break;
+        lastId = batch[batch.length - 1].id;
+        if (validateDates) {
+          const invalid = batch.some((campaign) => {
+            const start =
+              incomingStart !== undefined ? incomingStart : campaign.startDate;
+            const end = incomingEnd !== undefined ? incomingEnd : campaign.endDate;
+            return Boolean(start && end && end.getTime() < start.getTime());
+          });
+          if (invalid) {
+            throw new BadRequestException('End Date must be after Start Date');
+          }
+        }
         const batchIds = batch.map((campaign) => campaign.id);
         const result = await tx.campaign.updateMany({
           where: { tenantId, id: { in: batchIds } },
@@ -218,6 +221,7 @@ export class CampaignsRepository {
           CAMPAIGN_HISTORY_FIELDS,
           { isBulk: true },
         );
+        if (batch.length < MASS_UPDATE_BATCH_SIZE) break;
       }
 
       return { updatedCount };
@@ -227,36 +231,45 @@ export class CampaignsRepository {
   massDelete(target: ResolvedBulkTarget) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       const where = this.buildBulkWhereClause(tenantId, target);
-      const deleted = await tx.campaign.findMany({
-        where,
-        select: { id: true },
-      });
-      if (deleted.length === 0) {
-        return { deletedCount: 0 };
+      let deletedCount = 0;
+      let lastId: string | null = null;
+      while (true) {
+        const rows: { id: string }[] = await tx.campaign.findMany({
+          where: lastId
+            ? { AND: [where, { id: { gt: lastId } }] }
+            : where,
+          select: { id: true },
+          orderBy: { id: 'asc' },
+          take: MASS_UPDATE_BATCH_SIZE,
+        });
+        if (rows.length === 0) break;
+        lastId = rows[rows.length - 1].id;
+        const deletedIds = rows.map((campaign) => campaign.id);
+        const result = await tx.campaign.deleteMany({
+          where: { tenantId, id: { in: deletedIds } },
+        });
+        deletedCount += result.count;
+        await tx.note.deleteMany({
+          where: {
+            tenantId,
+            entityType: 'CAMPAIGN',
+            entityId: { in: deletedIds },
+          },
+        });
+        await tx.document.deleteMany({
+          where: {
+            tenantId,
+            entityType: 'CAMPAIGN',
+            entityId: { in: deletedIds },
+          },
+        });
+        await this.history.recordDeletes(tx, tenantId, 'CAMPAIGN', deletedIds, {
+          isBulk: true,
+        });
+        if (rows.length < MASS_UPDATE_BATCH_SIZE) break;
       }
-      const deletedIds = deleted.map((campaign) => campaign.id);
-      const result = await tx.campaign.deleteMany({
-        where: { tenantId, id: { in: deletedIds } },
-      });
-      await tx.note.deleteMany({
-        where: {
-          tenantId,
-          entityType: 'CAMPAIGN',
-          entityId: { in: deletedIds },
-        },
-      });
-      await tx.document.deleteMany({
-        where: {
-          tenantId,
-          entityType: 'CAMPAIGN',
-          entityId: { in: deletedIds },
-        },
-      });
-      await this.history.recordDeletes(tx, tenantId, 'CAMPAIGN', deletedIds, {
-        isBulk: true,
-      });
-      return { deletedCount: result.count };
-    });
+      return { deletedCount };
+    }, { timeout: 30_000 });
   }
 
   findForExport(

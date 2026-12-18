@@ -10,7 +10,10 @@ import { AuthRepository } from './auth.repository.js';
 import { AuthService } from './auth.service.js';
 import type { OAuthProviderKey, OAuthStatePayload } from './cookies.util.js';
 import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
-import { PlatformLaunchService } from '../platform-admin/platform-launch.service.js';
+import {
+  PlatformLaunchService,
+  siteNotReleasedException,
+} from '../platform-admin/platform-launch.service.js';
 import { normalizeEmail } from './password.util.js';
 import {
   buildOAuthAuthorizationUrl,
@@ -169,19 +172,29 @@ async function exchangeMicrosoftCode(
   const claimEmail = normalizeEmail(idClaims?.email);
   const graphEmail = normalizeEmail(profile.mail ?? profile.userPrincipalName);
   const email = claimEmail ?? graphEmail;
+  const emailFromIdToken = Boolean(claimEmail);
 
+  const configuredTenant = config.tenantId.toLowerCase();
   const isSingleConfiguredTenant =
-    config.tenantId !== 'common' &&
-    config.tenantId !== 'organizations' &&
-    config.tenantId !== 'consumers';
+    configuredTenant !== 'common' &&
+    configuredTenant !== 'organizations' &&
+    configuredTenant !== 'consumers';
+  const tokenTenantId =
+    typeof idClaims?.tid === 'string' ? idClaims.tid.toLowerCase() : '';
+  const singleTenantVerified = Boolean(
+    isSingleConfiguredTenant &&
+      tokenTenantId &&
+      tokenTenantId === configuredTenant,
+  );
   const emailVerified = Boolean(
-    isSingleConfiguredTenant ||
-      idClaims?.tid === MICROSOFT_CONSUMER_TENANT_ID ||
-      idClaims?.xms_edov === true ||
-      idClaims?.xms_edov === 1 ||
-      idClaims?.xms_edov === '1' ||
-      idClaims?.email_verified === true ||
-      idClaims?.email_verified === 'true',
+    emailFromIdToken &&
+      (singleTenantVerified ||
+        tokenTenantId === MICROSOFT_CONSUMER_TENANT_ID ||
+        idClaims?.xms_edov === true ||
+        idClaims?.xms_edov === 1 ||
+        idClaims?.xms_edov === '1' ||
+        idClaims?.email_verified === true ||
+        idClaims?.email_verified === 'true'),
   );
 
   if (!providerAccountId) throw new OAuthFlowError('oauth_failed');
@@ -248,9 +261,7 @@ export class OAuthService {
       !isPlatformAdmin(profile.email) &&
       !(await this.launchService.isSiteReleased())
     ) {
-      throw new ServiceUnavailableException(
-        'Velora CRM is launching soon. Check back shortly.',
-      );
+      throw siteNotReleasedException();
     }
 
     let user;

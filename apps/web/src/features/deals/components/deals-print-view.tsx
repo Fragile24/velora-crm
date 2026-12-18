@@ -3,7 +3,6 @@
 import { Button } from "@ui-sdk/react/button";
 import { ArrowLeftIcon, PrinterIcon } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 const emptySubscribe = () => () => {};
@@ -18,8 +17,7 @@ import {
 import type { DealRecord } from "../deals.types";
 
 export function DealsPrintView() {
-  const searchParams = useSearchParams();
-  const { tenantSlug, activeTenant } = useTenant();
+  const { tenantSlug, activeTenant, sessionChecked, currentActor } = useTenant();
   const { tr, locale, formatDateTime } = useI18n();
   const [deals, setDeals] = useState<DealRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -31,10 +29,11 @@ export function DealsPrintView() {
   );
   const [printedAt] = useState(() => new Date());
 
-  const idsParam = searchParams.get("ids") ?? "";
-  const queryString = searchParams.toString();
-
   useEffect(() => {
+    if (!sessionChecked || !currentActor) return;
+    const searchParams = new URLSearchParams(window.location.search);
+    const idsParam = searchParams.get("ids") ?? "";
+    const queryString = searchParams.toString();
     const controller = new AbortController();
     fetchPrintRecords<DealRecord>({
       basePath: "/deals",
@@ -55,7 +54,7 @@ export function DealsPrintView() {
       });
 
     return () => controller.abort();
-  }, [idsParam, queryString, tenantSlug]);
+  }, [tenantSlug, sessionChecked, currentActor]);
 
   return (
     <div className="mx-auto w-full max-w-6xl bg-white p-6 sm:p-8">

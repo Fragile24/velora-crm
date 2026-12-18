@@ -58,19 +58,16 @@ export function describeDevice(
 }
 
 export function getClientIp(
-  headers: {
+  _headers: {
     'x-forwarded-for'?: HeaderValue;
     [key: string]: HeaderValue;
   },
   fallback?: string,
 ): string | null {
-  const normalizedFallback = fallback?.trim();
-  if (normalizedFallback && normalizedFallback !== '::1' && normalizedFallback !== '127.0.0.1') {
-    return normalizedFallback.slice(0, 64);
-  }
-  const forwarded = headers['x-forwarded-for'];
-  const first = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-  const ip = first?.split(',')[0]?.trim();
-  const candidate = ip || normalizedFallback || '';
-  return candidate ? candidate.slice(0, 64) : null;
+  // Rely on Express's trust-proxy-aware request.ip so clients cannot spoof
+  // X-Forwarded-For directly. Normalize IPv4-mapped IPv6 addresses for display.
+  const raw = fallback?.trim();
+  if (!raw) return null;
+  const normalized = raw.startsWith('::ffff:') ? raw.slice(7) : raw;
+  return normalized ? normalized.slice(0, 64) : null;
 }

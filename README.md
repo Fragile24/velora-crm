@@ -17,7 +17,7 @@ velora-crm/
 │   │       ├── health/                 # Public health + RLS role verification
 │   │       ├── tenants/                # Workspace onboarding & active tenant info
 │   │       ├── organization/           # Settings, members, invitations, RBAC roles, audit log
-│   │       ├── billing/                # Plans, entitlements, Stripe & MoMo billing
+│   │       ├── billing/                # Plans, entitlements, Stripe & bank transfer billing
 │   │       ├── platform-admin/         # Platform operations & diagnostics
 │   │       ├── leads/                  # Tenant-scoped leads module
 │   │       ├── contacts/               # Tenant-scoped contacts module

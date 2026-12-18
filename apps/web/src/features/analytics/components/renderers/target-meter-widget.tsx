@@ -34,7 +34,8 @@ const STATUS_META: Record<
 };
 
 export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
-  const { tr, locale, currency } = useI18n();
+  const { tr, locale, currency: workspaceCurrency } = useI18n();
+  const currency = data.currency ?? workspaceCurrency;
   const clampedPct = Math.max(0, Math.min(100, data.percentage));
   const meta = STATUS_META[data.status];
   const statusLabel = tr(meta.labelEn, meta.labelVi);

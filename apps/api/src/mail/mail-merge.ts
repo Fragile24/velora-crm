@@ -7,6 +7,8 @@ export interface MassEmailRecipient {
   title: string | null;
 }
 
+export const MAX_MASS_EMAIL_RECIPIENTS = 200;
+
 export function renderMassEmail(
   template: string,
   recipient: MassEmailRecipient,

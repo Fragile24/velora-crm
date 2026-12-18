@@ -3,6 +3,9 @@ import { enumLabel, fullName } from '../history/history.constants.js';
 import type { HistoryField } from '../history/history.types.js';
 
 export interface DealHistoryRecord {
+  ownerId: string | null;
+  accountId: string | null;
+  contactId: string | null;
   owner: { name: string } | null;
   account: { name: string } | null;
   contact: {
@@ -31,11 +34,13 @@ export const DEAL_HISTORY_FIELDS: readonly HistoryField<DealHistoryRecord>[] =
       key: 'ownerId',
       label: 'Deal owner',
       get: (deal) => deal.owner?.name ?? null,
+      compare: (deal) => deal.ownerId ?? null,
     },
     {
       key: 'accountId',
       label: 'Account',
       get: (deal) => deal.account?.name ?? null,
+      compare: (deal) => deal.accountId ?? null,
     },
     {
       key: 'contactId',
@@ -44,6 +49,7 @@ export const DEAL_HISTORY_FIELDS: readonly HistoryField<DealHistoryRecord>[] =
         deal.contact
           ? fullName(deal.contact.firstName, deal.contact.lastName)
           : null,
+      compare: (deal) => deal.contactId ?? null,
     },
     { key: 'title', label: 'Deal title', get: (deal) => deal.title },
     {

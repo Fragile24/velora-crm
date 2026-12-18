@@ -78,6 +78,8 @@ export interface OrganizationInvitation {
   acceptedAt: string | null;
   revokedAt: string | null;
   createdAt: string;
+  emailSent?: boolean;
+  emailError?: string | null;
 }
 
 export interface PublicInvitationPreview {

@@ -1,3 +1,5 @@
+export const instant = false;
+
 import { Suspense } from "react";
 import { CrmShell } from "@/components/crm/crm-shell";
 import { LocalizedFallback } from "@/components/crm/localized-fallback";

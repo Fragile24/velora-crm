@@ -151,19 +151,32 @@ export class AnalyticsService {
       this.entitlements?.assertFeature('dashboardRoleVisibility');
     }
     if (
+      validated.visibility === 'CUSTOM' &&
       validated.allowedRoleIds.length > 0 &&
       typeof this.repository.validateRoleIdsInTenant === 'function'
     ) {
       await this.repository.validateRoleIdsInTenant(validated.allowedRoleIds);
     }
     const slug = `${slugify(validated.name)}-${randomBytes(3).toString('hex')}`;
-    const persist = async () => {
-      await this.entitlements?.assertCustomDashboardCapacity();
-      return this.repository.createDashboard({
+    const persist = async (
+      tx?: import('../database/tenant-db.service.js').TenantTransactionClient,
+      tenantId?: string,
+    ) => {
+      if (tx) {
+        await this.entitlements?.assertCustomDashboardCapacity(undefined, tx);
+      } else {
+        await this.entitlements?.assertCustomDashboardCapacity();
+      }
+      const payload = {
         ...validated,
+        allowedRoleIds:
+          validated.visibility === 'CUSTOM' ? validated.allowedRoleIds : [],
         slug,
         createdById: actor.userId,
-      });
+      };
+      return tx && tenantId
+        ? this.repository.createDashboard(payload, tx, tenantId)
+        : this.repository.createDashboard(payload);
     };
     const created =
       typeof this.entitlements?.runWithQuotaLock === 'function'
@@ -225,12 +238,6 @@ export class AnalyticsService {
     if (raw.allowedRoleIds !== undefined && !existing.isSystem) {
       const cleanedRoles = validateAllowedRoleIds(raw.allowedRoleIds);
       if (
-        nextVisibility === 'CUSTOM' &&
-        (cleanedRoles.length > 0 || raw.visibility === 'CUSTOM')
-      ) {
-        this.entitlements?.assertFeature('dashboardRoleVisibility');
-      }
-      if (
         cleanedRoles.length > 0 &&
         typeof this.repository.validateRoleIdsInTenant === 'function'
       ) {
@@ -238,7 +245,31 @@ export class AnalyticsService {
       }
       update.allowedRoleIds = nextVisibility === 'CUSTOM' ? cleanedRoles : [];
     }
+    if (nextVisibility === 'CUSTOM' && !existing.isSystem) {
+      this.entitlements?.assertFeature('dashboardRoleVisibility');
+      if (update.allowedRoleIds === undefined) {
+        update.allowedRoleIds = existing.allowedRoleIds;
+      }
+    }
+    if (nextVisibility !== 'CUSTOM' && !existing.isSystem) {
+      update.allowedRoleIds = [];
+    }
     if (raw.isDefault !== undefined) {
+      if (raw.isDefault) {
+        if (
+          actor.baseRole !== 'OWNER' &&
+          actor.baseRole !== 'ADMIN'
+        ) {
+          throw new ForbiddenException(
+            'Only workspace Owners and Admins can set the default dashboard',
+          );
+        }
+        if (nextVisibility !== 'ALL_USERS') {
+          throw new ForbiddenException(
+            'Only dashboards shared with all users can be set as the default',
+          );
+        }
+      }
       update.isDefault = Boolean(raw.isDefault);
     }
 
@@ -314,21 +345,29 @@ export class AnalyticsService {
       (typeof customName === 'string' ? customName.trim() : '') ||
       `${source.name} (Copy)`;
     const slug = `${slugify(name)}-${randomBytes(3).toString('hex')}`;
-    const persist = async () => {
-      await this.entitlements?.assertCustomDashboardCapacity();
-      return this.repository.cloneDashboard(
-        {
-          ...source,
-          widgets: source.widgets.filter((widget) =>
-            this.canReadModule(widget.module, actor),
-          ),
-        },
-        {
-          name: name.slice(0, 100),
-          slug,
-          createdById: actor.userId,
-        },
-      );
+    const persist = async (
+      tx?: import('../database/tenant-db.service.js').TenantTransactionClient,
+      tenantId?: string,
+    ) => {
+      if (tx) {
+        await this.entitlements?.assertCustomDashboardCapacity(undefined, tx);
+      } else {
+        await this.entitlements?.assertCustomDashboardCapacity();
+      }
+      const sourcePayload = {
+        ...source,
+        widgets: source.widgets.filter((widget) =>
+          this.canReadModule(widget.module, actor),
+        ),
+      };
+      const target = {
+        name: name.slice(0, 100),
+        slug,
+        createdById: actor.userId,
+      };
+      return tx && tenantId
+        ? this.repository.cloneDashboard(sourcePayload, target, tx, tenantId)
+        : this.repository.cloneDashboard(sourcePayload, target);
     };
     const cloned =
       typeof this.entitlements?.runWithQuotaLock === 'function'
@@ -716,6 +755,10 @@ export class AnalyticsService {
       createdAt: dashboard.createdAt.toISOString(),
       updatedAt: dashboard.updatedAt.toISOString(),
       filters,
+      ...((computedMap as Map<string, unknown> & { truncated?: boolean })
+        .truncated
+        ? { truncated: true }
+        : {}),
       widgets: visibleWidgets.map((widget) => ({
         id: widget.id,
         dashboardId: widget.dashboardId,

@@ -197,13 +197,13 @@ export function AnalyticsWorkspace() {
         setRoles(orgRoles);
         setError(null);
         setSelectedId((prev) => {
-          if (prev && list.some((d) => d.id === prev)) return prev;
           if (initialSlugParam) {
             const bySlug = list.find(
               (d) => d.slug === initialSlugParam || d.id === initialSlugParam,
             );
             if (bySlug) return bySlug.id;
           }
+          if (prev && list.some((d) => d.id === prev)) return prev;
           return list.find((d) => d.isDefault)?.id ?? list[0]?.id ?? null;
         });
       })
@@ -548,6 +548,17 @@ export function AnalyticsWorkspace() {
             className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
           >
             {resolvedError}
+          </div>
+        ) : null}
+        {activeDashboard?.truncated ? (
+          <div
+            role="status"
+            className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          >
+            {tr(
+              "This workspace has more than 5,000 matching records per module. Charts use the newest 5,000 records.",
+              "Không gian làm việc này có hơn 5.000 bản ghi khớp cho mỗi phân hệ. Biểu đồ đang dùng 5.000 bản ghi mới nhất.",
+            )}
           </div>
         ) : null}
 

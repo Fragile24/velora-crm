@@ -66,7 +66,7 @@ export function LeadsTable({
   onResetFilters,
   topBar,
 }: LeadsTableProps) {
-  const { tr, locale, formatDate } = useI18n();
+  const { tr, locale, formatDate, currency } = useI18n();
 
   const columns = useMemo<DataTableColumn<LeadRecord>[]>(
     () => [
@@ -183,7 +183,7 @@ export function LeadsTable({
         align: "right",
         renderCell: (lead) => (
           <span className="whitespace-nowrap font-mono text-xs text-slate-800">
-            {formatCurrency(lead.annualRevenue)}
+            {formatCurrency(lead.annualRevenue, currency)}
           </span>
         ),
       },
@@ -210,7 +210,7 @@ export function LeadsTable({
         ),
       },
     ],
-    [formatDate, locale, tr],
+    [currency, formatDate, locale, tr],
   );
 
   return (

@@ -3,7 +3,6 @@
 import { Button } from "@ui-sdk/react/button";
 import { ArrowLeftIcon, PrinterIcon } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 const emptySubscribe = () => () => {};
@@ -11,6 +10,7 @@ import { fetchPrintRecords } from "@/lib/print-records";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
+  formatActivityDate,
   getActivityPriorityLabel,
   getActivityStatusLabel,
   getCallDirectionLabel,
@@ -26,9 +26,8 @@ export function ActivitiesPrintView({
 }: {
   moduleType: ActivityModuleType;
 }) {
-  const searchParams = useSearchParams();
-  const { tenantSlug, activeTenant } = useTenant();
-  const { tr, locale, formatDate, formatDateTime } = useI18n();
+  const { tenantSlug, activeTenant, sessionChecked, currentActor } = useTenant();
+  const { tr, locale, formatDateTime } = useI18n();
   const config = useMemo(
     () => getLocalizedActivityModuleConfig(moduleType, locale),
     [moduleType, locale],
@@ -43,10 +42,11 @@ export function ActivitiesPrintView({
   );
   const [printedAt] = useState(() => new Date());
 
-  const idsParam = searchParams.get("ids") ?? "";
-  const queryString = searchParams.toString();
-
   useEffect(() => {
+    if (!sessionChecked || !currentActor) return;
+    const searchParams = new URLSearchParams(window.location.search);
+    const idsParam = searchParams.get("ids") ?? "";
+    const queryString = searchParams.toString();
     const controller = new AbortController();
     fetchPrintRecords<ActivityRecord>({
       basePath: config.basePath,
@@ -67,7 +67,7 @@ export function ActivitiesPrintView({
       });
 
     return () => controller.abort();
-  }, [config.basePath, idsParam, queryString, tenantSlug]);
+  }, [config.basePath, tenantSlug, sessionChecked, currentActor]);
 
   const resolvedError =
     error === "__load_printable_failed__"
@@ -201,7 +201,7 @@ export function ActivitiesPrintView({
                 </td>
                 {moduleType === "TASK" ? (
                   <td className="p-2">
-                    {activity.dueAt ? formatDate(activity.dueAt) : "—"}
+                    {activity.dueAt ? formatActivityDate(activity.dueAt, locale) : "-"}
                   </td>
                 ) : null}
                 {moduleType === "MEETING" ? (

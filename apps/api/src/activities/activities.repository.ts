@@ -185,33 +185,33 @@ export class ActivitiesRepository {
         await this.ensureOwnerInTenant(tx, tenantId, ownerIdToVerify);
       }
       const where = this.buildBulkWhereClause(tenantId, moduleType, target);
-      const before = await tx.activity.findMany({
-        where,
-        include: RELATIONS_INCLUDE,
-      });
-      if (before.length === 0) {
-        return { updatedCount: 0 };
-      }
-      if (data.startAt instanceof Date) {
-        const invalid = before.some(
-          (activity) =>
-            activity.endAt !== null &&
-            activity.endAt !== undefined &&
-            data.startAt instanceof Date &&
-            activity.endAt.getTime() <= data.startAt.getTime(),
-        );
-        if (invalid) {
-          throw new BadRequestException('End must be after Start');
-        }
-      }
-
+      const startAtDate = data.startAt instanceof Date ? data.startAt : null;
       let updatedCount = 0;
-      for (
-        let index = 0;
-        index < before.length;
-        index += MASS_UPDATE_BATCH_SIZE
-      ) {
-        const batch = before.slice(index, index + MASS_UPDATE_BATCH_SIZE);
+      let lastId: string | null = null;
+      while (true) {
+        const batch: Prisma.ActivityGetPayload<{
+          include: typeof RELATIONS_INCLUDE;
+        }>[] = await tx.activity.findMany({
+          where: lastId
+            ? { AND: [where, { id: { gt: lastId } }] }
+            : where,
+          include: RELATIONS_INCLUDE,
+          orderBy: { id: 'asc' },
+          take: MASS_UPDATE_BATCH_SIZE,
+        });
+        if (batch.length === 0) break;
+        lastId = batch[batch.length - 1].id;
+        if (startAtDate) {
+          const invalid = batch.some(
+            (activity) =>
+              activity.endAt !== null &&
+              activity.endAt !== undefined &&
+              activity.endAt.getTime() <= startAtDate.getTime(),
+          );
+          if (invalid) {
+            throw new BadRequestException('End must be after Start');
+          }
+        }
         const batchIds = batch.map((activity) => activity.id);
         if (data.status === 'COMPLETED' && data.completedAt instanceof Date) {
           const { completedAt: _completedAt, ...dataWithoutCompletedAt } = data;
@@ -271,6 +271,7 @@ export class ActivitiesRepository {
           ACTIVITY_HISTORY_FIELDS,
           { isBulk: true },
         );
+        if (batch.length < MASS_UPDATE_BATCH_SIZE) break;
       }
 
       return { updatedCount };
@@ -280,36 +281,45 @@ export class ActivitiesRepository {
   massDelete(moduleType: ActivityModuleType, target: ResolvedBulkTarget) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       const where = this.buildBulkWhereClause(tenantId, moduleType, target);
-      const deleted = await tx.activity.findMany({
-        where,
-        select: { id: true },
-      });
-      if (deleted.length === 0) {
-        return { deletedCount: 0 };
+      let deletedCount = 0;
+      let lastId: string | null = null;
+      while (true) {
+        const rows: { id: string }[] = await tx.activity.findMany({
+          where: lastId
+            ? { AND: [where, { id: { gt: lastId } }] }
+            : where,
+          select: { id: true },
+          orderBy: { id: 'asc' },
+          take: MASS_UPDATE_BATCH_SIZE,
+        });
+        if (rows.length === 0) break;
+        lastId = rows[rows.length - 1].id;
+        const deletedIds = rows.map((activity) => activity.id);
+        const result = await tx.activity.deleteMany({
+          where: { tenantId, type: moduleType, id: { in: deletedIds } },
+        });
+        deletedCount += result.count;
+        await tx.note.deleteMany({
+          where: {
+            tenantId,
+            entityType: 'ACTIVITY',
+            entityId: { in: deletedIds },
+          },
+        });
+        await tx.document.deleteMany({
+          where: {
+            tenantId,
+            entityType: 'ACTIVITY',
+            entityId: { in: deletedIds },
+          },
+        });
+        await this.history.recordDeletes(tx, tenantId, 'ACTIVITY', deletedIds, {
+          isBulk: true,
+        });
+        if (rows.length < MASS_UPDATE_BATCH_SIZE) break;
       }
-      const deletedIds = deleted.map((activity) => activity.id);
-      const result = await tx.activity.deleteMany({
-        where: { tenantId, type: moduleType, id: { in: deletedIds } },
-      });
-      await tx.note.deleteMany({
-        where: {
-          tenantId,
-          entityType: 'ACTIVITY',
-          entityId: { in: deletedIds },
-        },
-      });
-      await tx.document.deleteMany({
-        where: {
-          tenantId,
-          entityType: 'ACTIVITY',
-          entityId: { in: deletedIds },
-        },
-      });
-      await this.history.recordDeletes(tx, tenantId, 'ACTIVITY', deletedIds, {
-        isBulk: true,
-      });
-      return { deletedCount: result.count };
-    });
+      return { deletedCount };
+    }, { timeout: 30_000 });
   }
 
   findForExport(

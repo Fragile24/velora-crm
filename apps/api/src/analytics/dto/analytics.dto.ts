@@ -73,6 +73,7 @@ export interface KpiWidgetData {
   deltaPercent: number | null;
   unit: 'number' | 'currency' | 'percent';
   recordCount: number;
+  currency?: string;
   rankings?: { label: string; value: number; count: number }[];
 }
 
@@ -80,6 +81,7 @@ export interface ChartWidgetData {
   kind: 'CHART';
   unit: 'number' | 'currency' | 'percent';
   total: number;
+  currency?: string;
   series: { key: string; label: string; value: number; count: number }[];
 }
 
@@ -91,11 +93,13 @@ export interface TargetMeterWidgetData {
   remaining: number;
   status: 'ON_TRACK' | 'AT_RISK' | 'BEHIND';
   unit: 'number' | 'currency' | 'percent';
+  currency?: string;
 }
 
 export interface FunnelWidgetData {
   kind: 'FUNNEL';
   unit: 'number' | 'currency' | 'percent';
+  currency?: string;
   overallConversionPercent: number;
   stages: {
     key: string;
@@ -110,6 +114,7 @@ export interface FunnelWidgetData {
 export interface ComparatorWidgetData {
   kind: 'COMPARATOR';
   unit: 'number' | 'currency' | 'percent';
+  currency?: string;
   primaryLabel: string;
   secondaryLabel: string;
   rows: {
@@ -124,6 +129,7 @@ export interface ComparatorWidgetData {
 
 export interface CohortWidgetData {
   kind: 'COHORT';
+  currency?: string;
   columns: { key: string; label: string }[];
   rows: {
     cohort: string;
@@ -138,6 +144,7 @@ export interface QuadrantWidgetData {
   yLabel: string;
   xUnit: 'number' | 'currency';
   yUnit: 'number' | 'currency';
+  currency?: string;
   benchmarkX: number;
   benchmarkY: number;
   points: {
@@ -192,9 +199,11 @@ export interface AnalyticsDashboardDetailDto
   extends AnalyticsDashboardSummaryDto {
   filters: AnalyticsFilterInput;
   widgets: AnalyticsWidgetDto[];
+  truncated?: boolean;
 }
 
 export interface HomeAnalyticsDto {
+  currency: string;
   kpis: {
     openPipelineValue: number;
     closedWonValue: number;

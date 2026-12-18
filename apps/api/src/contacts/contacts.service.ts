@@ -7,7 +7,11 @@ import {
 } from '@nestjs/common';
 import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import { MailService } from '../mail/mail.service.js';
-import { renderMassEmail, type MassEmailRecipient } from '../mail/mail-merge.js';
+import {
+  MAX_MASS_EMAIL_RECIPIENTS,
+  renderMassEmail,
+  type MassEmailRecipient,
+} from '../mail/mail-merge.js';
 import {
   buildPaginatedResponse,
   type PaginatedResponse,
@@ -83,9 +87,22 @@ export class ContactsService {
 
   async create(input: CreateContactDto): Promise<ContactResponseDto> {
     const normalized = this.normalizeContactPayload(input, true);
-    const run = async () => {
-      await this.entitlements?.assertRecordCapacity(1);
-      return this.contactsRepository.create(normalized as CreateContactDto);
+    const run = async (
+      tx?: import('../database/tenant-db.service.js').TenantTransactionClient,
+      tenantId?: string,
+    ) => {
+      if (tx) {
+        await this.entitlements?.assertRecordCapacity(1, undefined, tx);
+      } else {
+        await this.entitlements?.assertRecordCapacity(1);
+      }
+      return tx
+        ? this.contactsRepository.create(
+            normalized as CreateContactDto,
+            tx,
+            tenantId,
+          )
+        : this.contactsRepository.create(normalized as CreateContactDto);
     };
     const contact =
       typeof this.entitlements?.runWithQuotaLock === 'function'
@@ -209,22 +226,72 @@ export class ContactsService {
     ) {
       throw new ServiceUnavailableException('Email delivery is not configured.');
     }
-    const log = await this.contactsRepository.findForMassEmailAndRecordLog(
+    const prepared = await this.contactsRepository.findForMassEmailAndRecordLog(
       target,
       subject,
       body,
       actor?.userId,
     );
-    const recipients = ((log as { recipients?: MassEmailRecipient[] }).recipients ??
+    const recipients = ((prepared as { recipients?: MassEmailRecipient[] }).recipients ??
       []) as MassEmailRecipient[];
+    if (recipients.length > MAX_MASS_EMAIL_RECIPIENTS) {
+      throw new BadRequestException(
+        `You can email at most ${MAX_MASS_EMAIL_RECIPIENTS} recipients at once. Narrow the selection and try again.`,
+      );
+    }
+
+    const sentRecipients: MassEmailRecipient[] = [];
+    let sendError: unknown = null;
     if (this.mailService && recipients.length > 0) {
-      for (const recipient of recipients) {
-        await this.mailService.sendMassEmail({
-          to: recipient.email,
-          subject: renderMassEmail(subject, recipient),
-          text: renderMassEmail(body, recipient),
-        });
+      try {
+        for (const recipient of recipients) {
+          const renderedSubject = renderMassEmail(subject, recipient)
+            .replace(/[\r\n]+/g, ' ')
+            .trim();
+          await this.mailService.sendMassEmail({
+            to: recipient.email,
+            subject: renderedSubject,
+            text: renderMassEmail(body, recipient),
+          });
+          sentRecipients.push(recipient);
+        }
+      } catch (error) {
+        sendError = error;
       }
+    } else {
+      sentRecipients.push(...recipients);
+    }
+
+    const preparedLog = prepared as {
+      id?: string;
+      recipientCount?: number;
+      subject?: string;
+      skippedOptOutCount?: number;
+      skippedNoEmailCount?: number;
+      createdAt?: Date;
+    };
+    const log =
+      typeof this.contactsRepository.recordMassEmailLog === 'function'
+        ? await this.contactsRepository.recordMassEmailLog({
+            subject,
+            body,
+            recipientIds: sentRecipients.map((recipient) => recipient.id),
+            skippedOptOutCount: preparedLog.skippedOptOutCount ?? 0,
+            skippedNoEmailCount: preparedLog.skippedNoEmailCount ?? 0,
+            sentById: actor?.userId ?? null,
+          })
+        : {
+            id: preparedLog.id ?? '',
+            subject: preparedLog.subject ?? subject,
+            recipientCount:
+              preparedLog.recipientCount ?? sentRecipients.length,
+            skippedOptOutCount: preparedLog.skippedOptOutCount ?? 0,
+            skippedNoEmailCount: preparedLog.skippedNoEmailCount ?? 0,
+            createdAt: preparedLog.createdAt ?? new Date(),
+          };
+
+    if (sendError) {
+      throw sendError;
     }
 
     return {

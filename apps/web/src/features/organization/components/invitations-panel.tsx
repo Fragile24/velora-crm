@@ -133,13 +133,22 @@ export function InvitationsPanel({
 
   const handleResend = async (invitation: OrganizationInvitation) => {
     try {
-      await resendOrganizationInvitation(tenantSlug, invitation.id);
-      toast.success(
-        tr(
-          `Rotated invite link and extended expiry for ${invitation.email}`,
-          `Đã tạo liên kết mới và gia hạn lời mời cho ${invitation.email}`,
-        ),
-      );
+      const updated = await resendOrganizationInvitation(tenantSlug, invitation.id);
+      if (updated.emailSent === false) {
+        toast.info(
+          tr(
+            `New invite link generated for ${invitation.email}, but the email could not be sent. Copy the link from the list.`,
+            `Đã tạo liên kết mới cho ${invitation.email} nhưng chưa gửi được email. Hãy sao chép liên kết trong danh sách.`,
+          ),
+        );
+      } else {
+        toast.success(
+          tr(
+            `Rotated invite link and extended expiry for ${invitation.email}`,
+            `Đã tạo liên kết mới và gia hạn lời mời cho ${invitation.email}`,
+          ),
+        );
+      }
       await load();
       onDataChanged();
     } catch (err) {

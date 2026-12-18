@@ -5,7 +5,7 @@ import {
 } from './cookies.util.js';
 
 describe('OAuth state cookies', () => {
-  it('round-trips a valid state payload', () => {
+  it('round-trips a valid signed state payload with an expiry', () => {
     const payload = {
       state: 'nonce-123',
       provider: 'google' as const,
@@ -13,7 +13,10 @@ describe('OAuth state cookies', () => {
       redirectPath: '/leads',
     };
 
-    expect(parseOAuthState(encodeOAuthState(payload))).toEqual(payload);
+    const parsed = parseOAuthState(encodeOAuthState(payload));
+    expect(parsed).toMatchObject(payload);
+    expect(typeof parsed?.exp).toBe('number');
+    expect(parsed?.exp ?? 0).toBeGreaterThan(Date.now());
   });
 
   it('rejects invalid, tampered, or open-redirect payloads', () => {
@@ -27,12 +30,35 @@ describe('OAuth state cookies', () => {
       redirectPath: '//evil.example.com',
     };
     expect(parseOAuthState(encodeOAuthState(payload))).toBeNull();
+
+    const signed = encodeOAuthState({
+      state: 'nonce-123',
+      provider: 'google',
+      tenantSlug: null,
+      redirectPath: '/leads',
+    });
+    expect(parseOAuthState(`${signed}x`)).toBeNull();
+    expect(
+      parseOAuthState(
+        Buffer.from(
+          JSON.stringify({
+            state: 'nonce-123',
+            provider: 'google',
+            tenantSlug: null,
+            redirectPath: '/leads',
+            exp: Date.now() + 60_000,
+          }),
+        ).toString('base64url'),
+      ),
+    ).toBeNull();
   });
 
   it('sanitizes redirect paths', () => {
     expect(sanitizeRedirectPath('/leads/123')).toBe('/leads/123');
     expect(sanitizeRedirectPath('//evil.example.com')).toBe('/');
     expect(sanitizeRedirectPath('https://evil.example.com')).toBe('/');
+    expect(sanitizeRedirectPath('/leads\r\nSet-Cookie: x')).toBe('/');
+    expect(sanitizeRedirectPath('/leads\\evil')).toBe('/');
     expect(sanitizeRedirectPath(undefined)).toBe('/');
   });
 });

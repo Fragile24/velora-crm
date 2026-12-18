@@ -10,7 +10,6 @@ import {
   CheckIcon,
   CreditCardIcon,
   LandmarkIcon,
-  SmartphoneIcon,
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import {
@@ -56,7 +55,6 @@ const METHODS: readonly {
   icon: typeof CreditCardIcon;
 }[] = [
   { provider: "STRIPE", icon: CreditCardIcon },
-  { provider: "MOMO", icon: SmartphoneIcon },
   { provider: "BANK", icon: LandmarkIcon },
 ];
 
@@ -77,15 +75,6 @@ function getMethodLabel(
       return tr("Switch to card billing", "Chuyển sang thanh toán thẻ");
     }
     return tr("Switch by card", "Đổi gói bằng thẻ");
-  }
-  if (provider === "MOMO") {
-    if (direction === "upgrade") {
-      return tr("Upgrade with MoMo", "Nâng cấp qua MoMo");
-    }
-    if (direction === "same") {
-      return tr("Extend with MoMo", "Gia hạn qua MoMo");
-    }
-    return tr("Switch with MoMo", "Đổi gói qua MoMo");
   }
   if (direction === "upgrade") {
     return tr("Upgrade via bank transfer", "Nâng cấp qua chuyển khoản");
@@ -141,17 +130,13 @@ export function BillingPlanGrid({
   const activeLocale = locale ?? ctxLocale;
   const numLocale = activeLocale === "vi" ? "vi-VN" : "en-US";
   const anyDisabledProvider =
-    !providers.stripe.enabled ||
-    !providers.momo.enabled ||
-    !providers.bank.enabled;
+    !providers.stripe.enabled || !providers.bank.enabled;
 
   const firstEnabledProvider =
     METHODS.find((m) =>
       m.provider === "STRIPE"
         ? providers.stripe.enabled
-        : m.provider === "MOMO"
-          ? providers.momo.enabled
-          : providers.bank.enabled,
+        : providers.bank.enabled,
     )?.provider ?? null;
 
   return (
@@ -339,9 +324,7 @@ export function BillingPlanGrid({
                     const provider =
                       method.provider === "STRIPE"
                         ? providers.stripe
-                        : method.provider === "MOMO"
-                          ? providers.momo
-                          : providers.bank;
+                        : providers.bank;
                     const useCardPortal =
                       method.provider === "STRIPE" && hasActiveCardSubscription;
                     const price = plan.prices[provider.currency][interval];

@@ -48,6 +48,7 @@ export class DocumentsController {
   @RequirePermissions(PERMISSIONS.DOCUMENTS_CREATE)
   @UseInterceptors(
     FileInterceptor('file', {
+      defParamCharset: 'utf8',
       limits: {
         fileSize: MAX_DOCUMENT_BYTES,
         files: 1,

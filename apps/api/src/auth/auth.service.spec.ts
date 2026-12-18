@@ -306,7 +306,7 @@ describe('AuthService signUp', () => {
             },
             REQUEST_META,
           ),
-        ).rejects.toThrow(ForbiddenException);
+        ).rejects.toThrow(ConflictException);
       }
       expect(createAccountWithWorkspace).not.toHaveBeenCalled();
     } finally {

@@ -55,6 +55,7 @@ export interface KpiWidgetData {
   previousValue: number;
   deltaPercent: number | null;
   unit: "number" | "currency" | "percent";
+  currency?: string;
   recordCount: number;
   rankings?: { label: string; value: number; count: number }[];
 }
@@ -62,6 +63,7 @@ export interface KpiWidgetData {
 export interface ChartWidgetData {
   kind: "CHART";
   unit: "number" | "currency" | "percent";
+  currency?: string;
   total: number;
   series: { key: string; label: string; value: number; count: number }[];
 }
@@ -74,11 +76,13 @@ export interface TargetMeterWidgetData {
   remaining: number;
   status: "ON_TRACK" | "AT_RISK" | "BEHIND";
   unit: "number" | "currency" | "percent";
+  currency?: string;
 }
 
 export interface FunnelWidgetData {
   kind: "FUNNEL";
   unit: "number" | "currency" | "percent";
+  currency?: string;
   overallConversionPercent: number;
   stages: {
     key: string;
@@ -93,6 +97,7 @@ export interface FunnelWidgetData {
 export interface ComparatorWidgetData {
   kind: "COMPARATOR";
   unit: "number" | "currency" | "percent";
+  currency?: string;
   primaryLabel: string;
   secondaryLabel: string;
   rows: {
@@ -107,6 +112,7 @@ export interface ComparatorWidgetData {
 
 export interface CohortWidgetData {
   kind: "COHORT";
+  currency?: string;
   columns: { key: string; label: string }[];
   rows: {
     cohort: string;
@@ -121,6 +127,7 @@ export interface QuadrantWidgetData {
   yLabel: string;
   xUnit: "number" | "currency";
   yUnit: "number" | "currency";
+  currency?: string;
   benchmarkX: number;
   benchmarkY: number;
   points: {
@@ -166,6 +173,7 @@ export interface AnalyticsDashboardSummary {
   allowedRoleIds: string[];
   starred: boolean;
   widgetCount: number;
+  currency?: string;
   createdById: string | null;
   createdAt: string;
   updatedAt: string;
@@ -177,6 +185,7 @@ export interface AnalyticsDashboardDetail extends AnalyticsDashboardSummary {
     ownerId?: string;
   };
   widgets: AnalyticsWidgetRecord[];
+  truncated?: boolean;
 }
 
 export interface AnalyticsCatalog {
@@ -201,6 +210,7 @@ export interface AnalyticsCatalog {
 }
 
 export interface HomeAnalyticsData {
+  currency?: string;
   kpis: {
     openPipelineValue: number;
     closedWonValue: number;

@@ -269,27 +269,21 @@ export const TYPE_BADGE_CLASSES: Record<AccountType, string> = {
   OTHER: "bg-slate-100 text-slate-700 border-slate-200",
 };
 
-const revenueFormatters: Record<LocaleCode, Intl.NumberFormat> = {
-  en: new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }),
-  vi: new Intl.NumberFormat("vi-VN", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }),
-};
-
 export function formatAccountRevenue(
   value: number | null,
   locale: LocaleCode = "en",
+  currency = "USD",
 ): string {
   if (value === null || Number.isNaN(value)) return "—";
-  return revenueFormatters[locale].format(value);
+  const normalized = (currency || "USD").toUpperCase();
+  return new Intl.NumberFormat(locale === "vi" ? "vi-VN" : "en-US", {
+    style: "currency",
+    currency: normalized,
+    minimumFractionDigits:
+      normalized === "VND" || normalized === "JPY" ? 0 : 2,
+    maximumFractionDigits:
+      normalized === "VND" || normalized === "JPY" ? 0 : 2,
+  }).format(value);
 }
 
 export function countActiveFilters(filters: AccountFilters): number {

@@ -1,3 +1,5 @@
+export const instant = false;
+
 import { CrmShell } from "@/components/crm/crm-shell";
 import { DealForm } from "@/features/deals/components/deal-form";
 

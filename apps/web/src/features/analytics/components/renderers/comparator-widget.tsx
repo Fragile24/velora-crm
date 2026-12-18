@@ -10,7 +10,8 @@ interface ComparatorWidgetProps {
 }
 
 export function ComparatorWidget({ style, data }: ComparatorWidgetProps) {
-  const { tr, locale, currency } = useI18n();
+  const { tr, locale, currency: workspaceCurrency } = useI18n();
+  const currency = data.currency ?? workspaceCurrency;
 
   if (data.rows.length === 0) {
     return (

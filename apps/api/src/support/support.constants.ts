@@ -1,4 +1,4 @@
-export const DEFAULT_SUPPORT_EMAIL = 'huynhminhthang246@gmail.com';
+export const DEFAULT_SUPPORT_EMAIL = 'support@veloracrm.com';
 export const MAX_SUPPORT_NAME_LENGTH = 120;
 export const MAX_SUPPORT_EMAIL_LENGTH = 254;
 export const MAX_SUPPORT_SUBJECT_LENGTH = 160;

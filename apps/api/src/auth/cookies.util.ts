@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Response } from 'express';
 import {
   OAUTH_STATE_COOKIE_NAME,
@@ -16,6 +17,22 @@ export interface OAuthStatePayload {
   tenantSlug: string | null;
   redirectPath: string;
   codeVerifier?: string;
+  exp?: number;
+}
+
+function oauthStateSecret(): string {
+  return (
+    process.env.OAUTH_STATE_SECRET?.trim() ||
+    process.env.GOOGLE_CLIENT_SECRET?.trim() ||
+    process.env.MICROSOFT_CLIENT_SECRET?.trim() ||
+    'velora-oauth-state-development-secret'
+  );
+}
+
+function signOAuthState(encodedPayload: string): string {
+  return createHmac('sha256', oauthStateSecret())
+    .update(encodedPayload)
+    .digest('base64url');
 }
 
 export function readCookieValue(
@@ -69,14 +86,37 @@ export function clearSessionCookie(response: Response): void {
 }
 
 export function encodeOAuthState(payload: OAuthStatePayload): string {
-  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const withExpiry: OAuthStatePayload = {
+    ...payload,
+    exp: payload.exp ?? Date.now() + OAUTH_STATE_TTL_MS,
+  };
+  const encodedPayload = Buffer.from(
+    JSON.stringify(withExpiry),
+    'utf8',
+  ).toString('base64url');
+  const signature = signOAuthState(encodedPayload);
+  return `${encodedPayload}.${signature}`;
 }
 
 export function parseOAuthState(raw: string | null): OAuthStatePayload | null {
   if (!raw) return null;
   try {
+    const separator = raw.lastIndexOf('.');
+    if (separator <= 0) return null;
+    const encodedPayload = raw.slice(0, separator);
+    const signature = raw.slice(separator + 1);
+    if (!signature) return null;
+    const expected = signOAuthState(encodedPayload);
+    const providedBuffer = Buffer.from(signature, 'utf8');
+    const expectedBuffer = Buffer.from(expected, 'utf8');
+    if (
+      providedBuffer.length !== expectedBuffer.length ||
+      !timingSafeEqual(providedBuffer, expectedBuffer)
+    ) {
+      return null;
+    }
     const parsed = JSON.parse(
-      Buffer.from(raw, 'base64url').toString('utf8'),
+      Buffer.from(encodedPayload, 'base64url').toString('utf8'),
     ) as Partial<OAuthStatePayload>;
 
     if (
@@ -85,8 +125,9 @@ export function parseOAuthState(raw: string | null): OAuthStatePayload | null {
       (parsed.provider !== 'google' && parsed.provider !== 'microsoft') ||
       (parsed.tenantSlug !== null && typeof parsed.tenantSlug !== 'string') ||
       typeof parsed.redirectPath !== 'string' ||
-      !parsed.redirectPath.startsWith('/') ||
-      parsed.redirectPath.startsWith('//')
+      typeof parsed.exp !== 'number' ||
+      parsed.exp <= Date.now() ||
+      !isSafeRedirectPath(parsed.redirectPath)
     ) {
       return null;
     }
@@ -96,6 +137,7 @@ export function parseOAuthState(raw: string | null): OAuthStatePayload | null {
       provider: parsed.provider,
       tenantSlug: parsed.tenantSlug ?? null,
       redirectPath: parsed.redirectPath.slice(0, 500),
+      exp: parsed.exp,
       ...(typeof parsed.codeVerifier === 'string' && parsed.codeVerifier
         ? { codeVerifier: parsed.codeVerifier }
         : {}),
@@ -127,9 +169,19 @@ export function clearOAuthStateCookie(response: Response): void {
   });
 }
 
+function isSafeRedirectPath(raw: string): boolean {
+  if (!raw.startsWith('/') || raw.startsWith('//')) return false;
+  if (raw.includes('\\')) return false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
 export function sanitizeRedirectPath(raw: unknown): string {
   if (typeof raw !== 'string') return '/';
   const value = raw.trim();
-  if (!value.startsWith('/') || value.startsWith('//')) return '/';
+  if (!isSafeRedirectPath(value)) return '/';
   return value.slice(0, 500);
 }

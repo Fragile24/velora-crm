@@ -5,7 +5,10 @@ import type {
   Prisma,
 } from '../generated/prisma/client.js';
 import { isPrismaUniqueConstraintError } from '../database/prisma-errors.js';
-import { TenantDbService } from '../database/tenant-db.service.js';
+import {
+  TenantDbService,
+  type TenantTransactionClient,
+} from '../database/tenant-db.service.js';
 import { SYSTEM_DASHBOARD_BLUEPRINTS } from './analytics.constants.js';
 
 export type DashboardWithWidgets = AnalyticsDashboard & {
@@ -109,15 +112,19 @@ export class AnalyticsRepository {
     );
   }
 
-  createDashboard(data: {
-    name: string;
-    slug: string;
-    description: string | null;
-    visibility: AnalyticsDashboard['visibility'];
-    allowedRoleIds: string[];
-    createdById: string | null;
-  }): Promise<DashboardWithWidgets> {
-    return this.tenantDb.withTenant((tx, tenantId) =>
+  createDashboard(
+    data: {
+      name: string;
+      slug: string;
+      description: string | null;
+      visibility: AnalyticsDashboard['visibility'];
+      allowedRoleIds: string[];
+      createdById: string | null;
+    },
+    outerTx?: TenantTransactionClient,
+    outerTenantId?: string,
+  ): Promise<DashboardWithWidgets> {
+    const run = (tx: TenantTransactionClient, tenantId: string) =>
       tx.analyticsDashboard.create({
         data: {
           tenantId,
@@ -131,8 +138,10 @@ export class AnalyticsRepository {
           isDefault: false,
         },
         include: { widgets: true },
-      }),
-    );
+      });
+    return outerTx && outerTenantId
+      ? run(outerTx, outerTenantId)
+      : this.tenantDb.withTenant(run);
   }
 
   async validateRoleIdsInTenant(roleIds: string[]): Promise<void> {
@@ -212,8 +221,10 @@ export class AnalyticsRepository {
       slug: string;
       createdById: string | null;
     },
+    outerTx?: TenantTransactionClient,
+    outerTenantId?: string,
   ): Promise<DashboardWithWidgets> {
-    return this.tenantDb.withTenant(async (tx, tenantId) => {
+    const run = async (tx: TenantTransactionClient, tenantId: string) => {
       const created = await tx.analyticsDashboard.create({
         data: {
           tenantId,
@@ -244,14 +255,16 @@ export class AnalyticsRepository {
         });
       }
 
-      const full = await tx.analyticsDashboard.findUniqueOrThrow({
+      return tx.analyticsDashboard.findUniqueOrThrow({
         where: { id: created.id },
         include: {
           widgets: { orderBy: [{ position: 'asc' }, { createdAt: 'asc' }] },
         },
       });
-      return full;
-    });
+    };
+    return outerTx && outerTenantId
+      ? run(outerTx, outerTenantId)
+      : this.tenantDb.withTenant(run);
   }
 
   addWidget(

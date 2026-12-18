@@ -4,7 +4,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { TenantDbService } from '../database/tenant-db.service.js';
+import { TenantDbService, type TenantTransactionClient } from '../database/tenant-db.service.js';
 import type { TenantPlan } from '../generated/prisma/client.js';
 import { TenantContextService } from '../tenancy/tenant-context.service.js';
 import {
@@ -48,12 +48,12 @@ export class PlanEntitlementsService {
    */
   async runWithQuotaLock<T>(
     quotaKey: QuotaLockKey,
-    work: () => Promise<T>,
+    work: (tx: TenantTransactionClient, tenantId: string) => Promise<T>,
     explicitTenantId?: string,
   ): Promise<T> {
     const tenantId = explicitTenantId ?? this.tenantContext.get()?.tenantId;
     if (!tenantId) {
-      return work();
+      return work(undefined as unknown as TenantTransactionClient, '');
     }
 
     const lockKey = `${tenantId}:${quotaKey}`;
@@ -73,8 +73,9 @@ export class PlanEntitlementsService {
           if (typeof tx.$executeRaw === 'function') {
             await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`quota_lock:${quotaKey}:${tenantId}`}))`;
           }
-          return work();
+          return work(tx, tenantId);
         },
+        { maxWait: 10_000, timeout: 30_000 },
       );
     } finally {
       releaseLock();
@@ -167,6 +168,7 @@ export class PlanEntitlementsService {
   async assertMemberCapacity(
     additional = 1,
     explicit?: { tenantId: string; plan: TenantPlan },
+    tx?: TenantTransactionClient,
   ): Promise<void> {
     if (!Number.isFinite(additional) || additional <= 0) {
       throw new BadRequestException('Invalid member capacity increment');
@@ -176,25 +178,28 @@ export class PlanEntitlementsService {
     const limit = getPlanDefinition(scope.plan).limits.maxMembers;
     if (limit === null) return;
 
-    const current = await this.tenantDb.withExplicitTenant(
-      scope.tenantId,
-      async (tx, activeId) => {
-        const now = new Date();
-        const [activeMembers, pendingInvitations] = await Promise.all([
-          tx.tenantMember.count({
-            where: { tenantId: activeId, status: 'ACTIVE' },
-          }),
-          tx.organizationInvitation.count({
-            where: {
-              tenantId: activeId,
-              status: 'PENDING',
-              expiresAt: { gt: now },
-            },
-          }),
-        ]);
-        return activeMembers + pendingInvitations;
-      },
-    );
+    const readCount = async (
+      client: TenantTransactionClient,
+      activeId: string,
+    ) => {
+      const now = new Date();
+      const [activeMembers, pendingInvitations] = await Promise.all([
+        client.tenantMember.count({
+          where: { tenantId: activeId, status: 'ACTIVE' },
+        }),
+        client.organizationInvitation.count({
+          where: {
+            tenantId: activeId,
+            status: 'PENDING',
+            expiresAt: { gt: now },
+          },
+        }),
+      ]);
+      return activeMembers + pendingInvitations;
+    };
+    const current = tx
+      ? await readCount(tx, scope.tenantId)
+      : await this.tenantDb.withExplicitTenant(scope.tenantId, readCount);
 
     if (current + additional > limit) {
       this.throwLimitReached({
@@ -210,6 +215,7 @@ export class PlanEntitlementsService {
   async assertRecordCapacity(
     additional = 1,
     explicit?: { tenantId: string; plan: TenantPlan },
+    tx?: TenantTransactionClient,
   ): Promise<void> {
     if (!Number.isFinite(additional) || additional <= 0) {
       throw new BadRequestException('Invalid record capacity increment');
@@ -219,18 +225,21 @@ export class PlanEntitlementsService {
     const limit = getPlanDefinition(scope.plan).limits.maxRecords;
     if (limit === null) return;
 
-    const current = await this.tenantDb.withExplicitTenant(
-      scope.tenantId,
-      async (tx, activeId) => {
-        const [leads, contacts, accounts, deals] = await Promise.all([
-          tx.lead.count({ where: { tenantId: activeId } }),
-          tx.contact.count({ where: { tenantId: activeId } }),
-          tx.account.count({ where: { tenantId: activeId } }),
-          tx.deal.count({ where: { tenantId: activeId } }),
-        ]);
-        return leads + contacts + accounts + deals;
-      },
-    );
+    const readCount = async (
+      client: TenantTransactionClient,
+      activeId: string,
+    ) => {
+      const [leads, contacts, accounts, deals] = await Promise.all([
+        client.lead.count({ where: { tenantId: activeId } }),
+        client.contact.count({ where: { tenantId: activeId } }),
+        client.account.count({ where: { tenantId: activeId } }),
+        client.deal.count({ where: { tenantId: activeId } }),
+      ]);
+      return leads + contacts + accounts + deals;
+    };
+    const current = tx
+      ? await readCount(tx, scope.tenantId)
+      : await this.tenantDb.withExplicitTenant(scope.tenantId, readCount);
 
     if (current + additional > limit) {
       this.throwLimitReached({
@@ -246,6 +255,7 @@ export class PlanEntitlementsService {
   async assertStorageCapacity(
     additionalBytes: number,
     explicit?: { tenantId: string; plan: TenantPlan },
+    tx?: TenantTransactionClient,
   ): Promise<void> {
     if (!Number.isFinite(additionalBytes) || additionalBytes <= 0) {
       throw new BadRequestException('Invalid file size');
@@ -255,16 +265,19 @@ export class PlanEntitlementsService {
     const limit = getPlanDefinition(scope.plan).limits.maxStorageBytes;
     if (limit === null) return;
 
-    const current = await this.tenantDb.withExplicitTenant(
-      scope.tenantId,
-      async (tx, activeId) => {
-        const agg = await tx.document.aggregate({
-          where: { tenantId: activeId },
-          _sum: { sizeBytes: true },
-        });
-        return agg._sum.sizeBytes ?? 0;
-      },
-    );
+    const readUsage = async (
+      client: TenantTransactionClient,
+      activeId: string,
+    ) => {
+      const agg = await client.document.aggregate({
+        where: { tenantId: activeId },
+        _sum: { sizeBytes: true },
+      });
+      return agg._sum.sizeBytes ?? 0;
+    };
+    const current = tx
+      ? await readUsage(tx, scope.tenantId)
+      : await this.tenantDb.withExplicitTenant(scope.tenantId, readUsage);
 
     if (current + additionalBytes > limit) {
       this.throwLimitReached({
@@ -279,6 +292,7 @@ export class PlanEntitlementsService {
 
   async assertCustomDashboardCapacity(
     explicit?: { tenantId: string; plan: TenantPlan },
+    tx?: TenantTransactionClient,
   ): Promise<void> {
     const scope = this.resolveScope(explicit);
 
@@ -287,13 +301,16 @@ export class PlanEntitlementsService {
     const limit = getPlanDefinition(scope.plan).limits.maxCustomDashboards;
     if (limit === null) return;
 
-    const current = await this.tenantDb.withExplicitTenant(
-      scope.tenantId,
-      (tx, activeId) =>
-        tx.analyticsDashboard.count({
-          where: { tenantId: activeId, isSystem: false },
-        }),
-    );
+    const readCount = (
+      client: TenantTransactionClient,
+      activeId: string,
+    ) =>
+      client.analyticsDashboard.count({
+        where: { tenantId: activeId, isSystem: false },
+      });
+    const current = tx
+      ? await readCount(tx, scope.tenantId)
+      : await this.tenantDb.withExplicitTenant(scope.tenantId, readCount);
 
     if (current + 1 > limit) {
       this.throwLimitReached({

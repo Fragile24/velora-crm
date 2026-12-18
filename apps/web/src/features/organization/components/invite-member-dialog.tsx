@@ -117,12 +117,21 @@ export function InviteMemberDialog({
           ...basePayload,
           email: email.trim(),
         });
-        toast.success(
-          tr(
-            `Invitation created for ${created.email}`,
-            `Đã tạo lời mời cho ${created.email}`,
-          ),
-        );
+        if (created.emailSent === false) {
+          toast.info(
+            tr(
+              `Invitation created for ${created.email}, but the email could not be sent. Copy the invite link from the list below.`,
+              `Đã tạo lời mời cho ${created.email} nhưng chưa gửi được email. Hãy sao chép liên kết trong danh sách bên dưới.`,
+            ),
+          );
+        } else {
+          toast.success(
+            tr(
+              `Invitation created for ${created.email}`,
+              `Đã tạo lời mời cho ${created.email}`,
+            ),
+          );
+        }
         setEmail("");
       } else {
         const emails = bulkEmails
@@ -134,17 +143,29 @@ export function InviteMemberDialog({
           emails,
         });
         if (result.created.length > 0) {
-          toast.success(
-            result.skipped.length > 0
-              ? tr(
-                  `Sent ${result.created.length} invitation(s), skipped ${result.skipped.length}`,
-                  `Đã gửi ${result.created.length} lời mời, bỏ qua ${result.skipped.length}`,
-                )
-              : tr(
-                  `Sent ${result.created.length} invitation(s)`,
-                  `Đã gửi ${result.created.length} lời mời`,
-                ),
-          );
+          const emailFailedCount = result.created.filter(
+            (invite) => invite.emailSent === false,
+          ).length;
+          if (emailFailedCount > 0) {
+            toast.info(
+              tr(
+                `Created ${result.created.length} invitation(s), but ${emailFailedCount} email(s) could not be sent. Copy those invite links from the list.`,
+                `Đã tạo ${result.created.length} lời mời nhưng không gửi được ${emailFailedCount} email. Hãy sao chép liên kết của các lời mời đó trong danh sách.`,
+              ),
+            );
+          } else {
+            toast.success(
+              result.skipped.length > 0
+                ? tr(
+                    `Sent ${result.created.length} invitation(s), skipped ${result.skipped.length}`,
+                    `Đã gửi ${result.created.length} lời mời, bỏ qua ${result.skipped.length}`,
+                  )
+                : tr(
+                    `Sent ${result.created.length} invitation(s)`,
+                    `Đã gửi ${result.created.length} lời mời`,
+                  ),
+            );
+          }
         }
         if (result.skipped.length > 0 && result.created.length === 0) {
           setError(

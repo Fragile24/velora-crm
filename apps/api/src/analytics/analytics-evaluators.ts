@@ -102,6 +102,35 @@ function formatGroupLabel(groupBy: string, key: string): string {
   return formatEnumLabel(key);
 }
 
+function groupKey(row: NormalizedRecord, groupBy: string): string {
+  if (groupBy === 'owner') {
+    return row.ownerId ?? 'unassigned';
+  }
+  return String(row.fields[groupBy] ?? 'Unspecified');
+}
+
+function bucketLabel(
+  groupBy: string,
+  key: string,
+  bucket?: NormalizedRecord[],
+): string {
+  if (groupBy === 'owner') {
+    return bucket?.[0]?.ownerName ?? 'Unassigned';
+  }
+  return formatGroupLabel(groupBy, key);
+}
+
+const CURRENCY_FIELDS = new Set([
+  'valueCents',
+  'annualRevenue',
+  'budget',
+  'expectedRevenue',
+]);
+
+function isCurrencyField(field: string | undefined): boolean {
+  return Boolean(field && CURRENCY_FIELDS.has(field));
+}
+
 export function applyWidgetFilter(
   rows: NormalizedRecord[],
   config: WidgetConfig,
@@ -162,14 +191,14 @@ function computeKpi(
     const groupBy = config.groupBy ?? 'owner';
     const buckets = new Map<string, NormalizedRecord[]>();
     for (const row of currentRows) {
-      const key = String(row.fields[groupBy] ?? 'Unspecified');
+      const key = groupKey(row, groupBy);
       const list = buckets.get(key) ?? [];
       list.push(row);
       buckets.set(key, list);
     }
     rankings = Array.from(buckets.entries())
       .map(([key, bucket]) => ({
-        label: formatGroupLabel(groupBy, key),
+        label: bucketLabel(groupBy, key, bucket),
         value: aggregate(bucket, config),
         count: bucket.length,
       }))
@@ -204,7 +233,7 @@ function computeChart(
           : 'status');
   const buckets = new Map<string, NormalizedRecord[]>();
   for (const row of rows) {
-    const key = String(row.fields[groupBy] ?? 'Unspecified');
+    const key = groupKey(row, groupBy);
     const list = buckets.get(key) ?? [];
     list.push(row);
     buckets.set(key, list);
@@ -212,7 +241,7 @@ function computeChart(
 
   const series = Array.from(buckets.entries()).map(([key, bucket]) => ({
     key,
-    label: formatGroupLabel(groupBy, key),
+    label: bucketLabel(groupBy, key, bucket),
     value: aggregate(bucket, config),
     count: bucket.length,
   }));
@@ -226,7 +255,12 @@ function computeChart(
     series.sort((a, b) => b.value - a.value);
   }
 
-  const limited = config.limit ? series.slice(0, config.limit) : series;
+  const isChronological = groupBy === 'createdMonth' || groupBy === 'closeMonth';
+  const limited = config.limit
+    ? isChronological
+      ? series.slice(-config.limit)
+      : series.slice(0, config.limit)
+    : series;
   const total = aggregate(rows, config);
 
   return {
@@ -299,14 +333,20 @@ function computeFunnel(
   }
   for (const row of rows) {
     const key = String(row.fields[stageField] ?? '');
-    const entry = buckets.get(key);
-    if (!entry) continue;
+    if (!key) continue;
+    const entry = buckets.get(key) ?? { count: 0, value: 0 };
     entry.count += 1;
     entry.value +=
       measureField === 'id' ? 1 : toNumber(row.fields[measureField]);
+    buckets.set(key, entry);
   }
 
-  const rawStages = orderedKeys.map((key) => ({
+  const orderedKeysSet = new Set(orderedKeys);
+  const extraKeys = Array.from(buckets.keys())
+    .filter((key) => !orderedKeysSet.has(key))
+    .sort((a, b) => a.localeCompare(b));
+  const stageKeys = [...orderedKeys, ...extraKeys];
+  const rawStages = stageKeys.map((key) => ({
     key,
     label: formatEnumLabel(key),
     count: buckets.get(key)?.count ?? 0,
@@ -345,7 +385,7 @@ function computeComparator(
   const groupBy = config.groupBy ?? 'owner';
   const buckets = new Map<string, NormalizedRecord[]>();
   for (const row of rows) {
-    const key = String(row.fields[groupBy] ?? 'Unspecified');
+    const key = groupKey(row, groupBy);
     const list = buckets.get(key) ?? [];
     list.push(row);
     buckets.set(key, list);
@@ -355,19 +395,26 @@ function computeComparator(
     typeof config.measureField === 'string' &&
     config.measureField.length > 0 &&
     config.measureField !== 'id';
+  const usesCountAggregation =
+    config.aggregation === 'COUNT' || config.measureField === 'id';
   let primaryLabel = config.measureField
     ? formatEnumLabel(config.measureField)
     : 'Metric A';
   let secondaryLabel = config.secondaryMeasureField
     ? formatEnumLabel(config.secondaryMeasureField)
     : 'Count';
-  const useDealsComparison = module === 'DEALS';
+  const useDealsComparison =
+    module === 'DEALS' &&
+    (!config.measureField || config.measureField === 'valueCents') &&
+    (!config.aggregation || config.aggregation === 'SUM');
   const useCampaignsComparison =
     module === 'CAMPAIGNS' &&
-    (!config.measureField || config.measureField === 'expectedRevenue');
+    (!config.measureField || config.measureField === 'expectedRevenue') &&
+    config.aggregation !== 'COUNT';
   const useActivitiesComparison =
-    module === 'ACTIVITIES' && !hasExplicitMeasure;
-  const useLeadsComparison = module === 'LEADS' && !hasExplicitMeasure;
+    module === 'ACTIVITIES' && !hasExplicitMeasure && !usesCountAggregation;
+  const useLeadsComparison =
+    module === 'LEADS' && !hasExplicitMeasure && !usesCountAggregation;
   if (useDealsComparison) {
     primaryLabel = 'Closed Won';
     secondaryLabel = 'Open Pipeline';
@@ -443,7 +490,7 @@ function computeComparator(
 
     return {
       key,
-      label: formatGroupLabel(groupBy, key),
+      label: bucketLabel(groupBy, key, bucket),
       primaryValue: Math.round(primaryValue * 100) / 100,
       secondaryValue: Math.round(secondaryValue * 100) / 100,
       count: bucket.length,
@@ -513,13 +560,24 @@ function computeCohort(
   const cohortMap = new Map<string, Map<string, number>>();
   const cohortTotals = new Map<string, number>();
 
+  const cohortLabels = new Map<string, string>();
   for (const row of rows) {
     const cohortKey = useMonthCohort
       ? toMonthKey(row.anchorDate)
-      : formatGroupLabel(
-          fallbackCohortField,
-          String(row.fields[fallbackCohortField] ?? 'Unspecified'),
-        );
+      : fallbackCohortField === 'owner'
+        ? groupKey(row, 'owner')
+        : formatGroupLabel(
+            fallbackCohortField,
+            String(row.fields[fallbackCohortField] ?? 'Unspecified'),
+          );
+    if (!cohortLabels.has(cohortKey)) {
+      cohortLabels.set(
+        cohortKey,
+        fallbackCohortField === 'owner'
+          ? (row.ownerName ?? 'Unassigned')
+          : cohortKey,
+      );
+    }
     const colKey = String(row.fields[colField] ?? 'OTHER');
     colSet.add(colKey);
 
@@ -547,10 +605,10 @@ function computeCohort(
     .slice(0, 6);
 
   const cohortRows = Array.from(cohortMap.entries())
-    .map(([cohort, cellMap]) => {
-      const total = cohortTotals.get(cohort) ?? 0;
+    .map(([cohortKey, cellMap]) => {
+      const total = cohortTotals.get(cohortKey) ?? 0;
       return {
-        cohort,
+        cohort: cohortLabels.get(cohortKey) ?? cohortKey,
         total,
         cells: columnKeys.map((key) => {
           const count = cellMap.get(key) ?? 0;
@@ -564,8 +622,10 @@ function computeCohort(
     })
     .sort((a, b) =>
       useMonthCohort ? a.cohort.localeCompare(b.cohort) : b.total - a.total,
-    )
-    .slice(0, 7);
+    );
+  const limitedCohortRows = useMonthCohort
+    ? cohortRows.slice(-7)
+    : cohortRows.slice(0, 7);
 
   return {
     kind: 'COHORT',
@@ -573,7 +633,7 @@ function computeCohort(
       key,
       label: formatGroupLabel(colField, key),
     })),
-    rows: cohortRows,
+    rows: limitedCohortRows,
   };
 }
 
@@ -599,7 +659,7 @@ function computeQuadrant(
 
   const buckets = new Map<string, NormalizedRecord[]>();
   for (const row of rows) {
-    const key = String(row.fields[groupBy] ?? 'Unspecified');
+    const key = groupKey(row, groupBy);
     const list = buckets.get(key) ?? [];
     list.push(row);
     buckets.set(key, list);
@@ -612,7 +672,7 @@ function computeQuadrant(
     const y = bucket.reduce((acc, row) => acc + toNumber(row.fields[yField]), 0);
     return {
       key,
-      label: formatGroupLabel(groupBy, key),
+      label: bucketLabel(groupBy, key, bucket),
       x: Math.round(x * 100) / 100,
       y: Math.round(y * 100) / 100,
     };
@@ -636,12 +696,18 @@ function computeQuadrant(
       ? config.benchmarkY
       : Math.round(avgY * 100) / 100;
 
+  const resolveUnit = (field: string | undefined): 'number' | 'currency' => {
+    if (config.unit === 'number' || config.unit === 'percent') return 'number';
+    if (config.unit === 'currency') return 'currency';
+    return isCurrencyField(field) ? 'currency' : 'number';
+  };
+
   return {
     kind: 'QUADRANT',
     xLabel: config.xLabel ?? (xField ? formatEnumLabel(xField) : 'Record Count'),
     yLabel: config.yLabel ?? formatEnumLabel(yField),
-    xUnit: xField ? 'currency' : 'number',
-    yUnit: config.unit === 'number' || yField === 'id' ? 'number' : 'currency',
+    xUnit: xField ? resolveUnit(xField) : 'number',
+    yUnit: resolveUnit(yField),
     benchmarkX,
     benchmarkY,
     points: rawPoints.map((point) => ({

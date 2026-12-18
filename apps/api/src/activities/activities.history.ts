@@ -2,6 +2,10 @@ import { enumLabel, fullName } from '../history/history.constants.js';
 import type { HistoryField } from '../history/history.types.js';
 
 export interface ActivityHistoryRecord {
+  ownerId: string | null;
+  accountId: string | null;
+  contactId: string | null;
+  dealId: string | null;
   owner: { name: string } | null;
   account: { name: string } | null;
   contact: { firstName: string; lastName: string } | null;
@@ -26,11 +30,13 @@ export const ACTIVITY_HISTORY_FIELDS: readonly HistoryField<ActivityHistoryRecor
       key: 'ownerId',
       label: 'Assigned to',
       get: (activity) => activity.owner?.name ?? null,
+      compare: (activity) => activity.ownerId ?? null,
     },
     {
       key: 'accountId',
       label: 'Account',
       get: (activity) => activity.account?.name ?? null,
+      compare: (activity) => activity.accountId ?? null,
     },
     {
       key: 'contactId',
@@ -39,11 +45,13 @@ export const ACTIVITY_HISTORY_FIELDS: readonly HistoryField<ActivityHistoryRecor
         activity.contact
           ? fullName(activity.contact.firstName, activity.contact.lastName)
           : null,
+      compare: (activity) => activity.contactId ?? null,
     },
     {
       key: 'dealId',
       label: 'Deal',
       get: (activity) => activity.deal?.title ?? null,
+      compare: (activity) => activity.dealId ?? null,
     },
     {
       key: 'subject',

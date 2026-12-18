@@ -286,6 +286,7 @@ export function RolesRbacPanel({
                   <div className="flex items-center gap-2">
                     {!selectedRole.isSystem &&
                     canManage &&
+                    customRolesEnabled &&
                     (isOwner || selectedRole.baseRole !== "ADMIN") ? (
                       <Button
                         type="button"

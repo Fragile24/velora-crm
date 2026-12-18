@@ -6,9 +6,18 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { STRIPE_PAST_DUE_GRACE_MS } from '../billing/billing.config.js';
+import { readSessionToken } from '../auth/session.util.js';
+import { SessionService } from '../auth/session.service.js';
+import {
+  STRIPE_PAST_DUE_GRACE_MS,
+  getStripeConfig,
+  isStripePastDueExpired,
+} from '../billing/billing.config.js';
+import { cancelStripeSubscription } from '../billing/providers/stripe.provider.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { TenantAwareRequest } from './current-tenant.decorator.js';
 import { PUBLIC_TENANT_KEY } from './public-tenant.decorator.js';
@@ -28,6 +37,7 @@ export class TenantGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
+    @Optional() private readonly sessionService?: SessionService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -41,6 +51,13 @@ export class TenantGuard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest<TenantAwareRequest>();
+    if (this.sessionService) {
+      const token = readSessionToken(request.headers);
+      if (!token) {
+        throw new UnauthorizedException('Sign in required');
+      }
+      await this.sessionService.resolveToken(token);
+    }
     const rawTenantId = this.readHeader(request, TENANT_ID_HEADER);
     const rawTenantSlug = this.readHeader(request, TENANT_SLUG_HEADER);
 
@@ -88,10 +105,23 @@ export class TenantGuard implements CanActivate {
           sub.provider === 'STRIPE' &&
           sub.stripeSubscriptionId &&
           sub.status === 'PAST_DUE' &&
-          sub.currentPeriodEnd &&
-          sub.currentPeriodEnd.getTime() + STRIPE_PAST_DUE_GRACE_MS <= nowMs,
+          isStripePastDueExpired(sub),
       );
       if (isExpiredNonStripe || isCanceledSub || isExpiredPastDueStripe) {
+        if (
+          sub?.stripeSubscriptionId &&
+          sub.status !== 'CANCELED' &&
+          getStripeConfig().enabled
+        ) {
+          try {
+            await cancelStripeSubscription(sub.stripeSubscriptionId);
+          } catch (error) {
+            this.logger.error(
+              `Failed to cancel Stripe subscription for tenant ${tenant.id}`,
+              error instanceof Error ? error.stack : undefined,
+            );
+          }
+        }
         await this.expireStalePlan(tenant.id);
         const refreshed = await this.prisma.tenant.findUnique({
           where: { id: tenant.id },
@@ -124,6 +154,7 @@ export class TenantGuard implements CanActivate {
             plan: true,
             status: true,
             provider: true,
+            currentPeriodStart: true,
             currentPeriodEnd: true,
             stripeSubscriptionId: true,
           },
@@ -141,7 +172,7 @@ export class TenantGuard implements CanActivate {
   private async expireStalePlan(tenantId: string): Promise<boolean> {
     if (typeof this.prisma.$transaction !== 'function') return false;
     const now = new Date();
-    const pastDueCutoff = new Date(now.getTime() - STRIPE_PAST_DUE_GRACE_MS);
+    const graceCutoff = new Date(now.getTime() - STRIPE_PAST_DUE_GRACE_MS);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -164,7 +195,14 @@ export class TenantGuard implements CanActivate {
                 provider: 'STRIPE',
                 stripeSubscriptionId: { not: null },
                 status: 'PAST_DUE',
-                currentPeriodEnd: { lte: pastDueCutoff },
+                currentPeriodStart: { lte: graceCutoff },
+              },
+              {
+                provider: 'STRIPE',
+                stripeSubscriptionId: { not: null },
+                status: 'PAST_DUE',
+                currentPeriodStart: null,
+                currentPeriodEnd: { lte: graceCutoff },
               },
             ],
           },
@@ -176,7 +214,24 @@ export class TenantGuard implements CanActivate {
           },
         });
 
-        if (updated.count === 0) {
+        let shouldReconcile = updated.count > 0;
+        if (!shouldReconcile) {
+          const currentSub = await tx.billingSubscription.findUnique({
+            where: { tenantId },
+            select: { plan: true, status: true },
+          });
+          if (
+            !currentSub ||
+            (currentSub.plan === 'FREE' && currentSub.status === 'CANCELED')
+          ) {
+            const tenantRow = await tx.tenant.findUnique({
+              where: { id: tenantId },
+              select: { plan: true },
+            });
+            shouldReconcile = Boolean(tenantRow && tenantRow.plan !== 'FREE');
+          }
+        }
+        if (!shouldReconcile) {
           return false;
         }
 

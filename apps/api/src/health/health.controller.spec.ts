@@ -34,7 +34,7 @@ describe('HealthController', () => {
     expect(result.service).toBe('velora-crm-api');
     expect(result.tenancy).toBe('row-level-isolation');
     expect(result.database).toBe('connected');
-    expect('rlsEnforced' in result).toBe(false);
+    expect(result.rlsEnforced).toBe(true);
   });
 
   it('reports degraded and sets 503 when connected as a superuser role', async () => {
@@ -46,7 +46,7 @@ describe('HealthController', () => {
     const result = await controller.getHealth({ status: statusMock } as never);
     expect(result.database).toBe('connected');
     expect(result.status).toBe('degraded');
-    expect('rlsEnforced' in result).toBe(false);
+    expect(result.rlsEnforced).toBe(false);
     expect(statusMock).toHaveBeenCalledWith(503);
   });
 

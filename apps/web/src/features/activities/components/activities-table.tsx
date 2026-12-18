@@ -23,6 +23,7 @@ import {
 } from "@/components/crm/data-table";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import {
+  formatActivityDate,
   getActivityPriorityLabel,
   getActivityStatusLabel,
   getCallDirectionLabel,
@@ -138,7 +139,7 @@ export function ActivitiesTable({
         sortKey: "dueAt",
         renderCell: (activity) => (
           <span className="whitespace-nowrap text-xs text-slate-600">
-            {activity.dueAt ? formatDate(activity.dueAt) : "—"}
+            {activity.dueAt ? formatActivityDate(activity.dueAt, locale) : "-"}
           </span>
         ),
       });

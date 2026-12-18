@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
@@ -101,6 +102,7 @@ interface TenantContextValue {
   members: TenantMember[];
   currentActor: CurrentActor | null;
   entitlements: WorkspaceEntitlements | null;
+  entitlementsStatus: "loading" | "ready" | "error";
   authStatus: AuthStatus;
   workspaceError: string | null;
   releaseStatus: PublicSiteReleaseStatus | null;
@@ -114,6 +116,7 @@ interface TenantContextValue {
   can: (permission: string) => boolean;
   hasAnyPermission: (permissions: readonly string[]) => boolean;
   hasFeature: (feature: PlanFeature) => boolean;
+  retryEntitlements: () => void;
   refreshWorkspace: (preferredSlug?: string) => Promise<void>;
   retryWorkspace: () => void;
   signIn: (email: string, password: string, targetTenantSlug?: string) => Promise<SignInResponse>;
@@ -142,13 +145,59 @@ function readStoredSlug(): string {
   }
 }
 
+let storedSlugSnapshot: string | null = null;
+const storedSlugListeners = new Set<() => void>();
+
+function subscribeStoredSlug(listener: () => void): () => void {
+  storedSlugListeners.add(listener);
+  return () => {
+    storedSlugListeners.delete(listener);
+  };
+}
+
+function getClientStoredSlug(): string {
+  if (storedSlugSnapshot === null) {
+    storedSlugSnapshot = readStoredSlug();
+  }
+  return storedSlugSnapshot;
+}
+
+function getServerStoredSlug(): string {
+  return DEFAULT_TENANT_SLUG;
+}
+
+function writeStoredSlug(slug: string): void {
+  storedSlugSnapshot = slug;
+  if (typeof window !== "undefined") {
+    try {
+      if (slug) {
+        window.localStorage.setItem(STORAGE_KEY, slug);
+      } else {
+        window.localStorage.removeItem(STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }
+  for (const listener of storedSlugListeners) {
+    listener();
+  }
+}
+
 export function TenantProvider({ children }: { children: ReactNode }) {
-  const [tenantSlug, setTenantSlugState] = useState<string>(readStoredSlug);
+  const tenantSlug = useSyncExternalStore(
+    subscribeStoredSlug,
+    getClientStoredSlug,
+    getServerStoredSlug,
+  );
   const [tenants, setTenants] = useState<TenantWorkspace[]>([]);
   const [members, setMembers] = useState<TenantMember[]>([]);
   const [currentActor, setCurrentActor] = useState<CurrentActor | null>(null);
   const [entitlements, setEntitlements] =
     useState<WorkspaceEntitlements | null>(null);
+  const [entitlementsStatus, setEntitlementsStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
   const [authStatus, setAuthStatus] = useState<AuthStatus>("loading");
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [releaseStatus, setReleaseStatus] =
@@ -165,6 +214,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     slug: string;
     promise: Promise<CurrentActor>;
   } | null>(null);
+  const entitlementsRequestRef = useRef(0);
 
   const setTenantSlug = useCallback((slug: string) => {
     setWorkspaceError(null);
@@ -174,18 +224,32 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       setMembers([]);
       setEntitlements(null);
     }
-    setTenantSlugState(slug);
-    if (typeof window !== "undefined") {
-      try {
-        if (slug) {
-          window.localStorage.setItem(STORAGE_KEY, slug);
-        } else {
-          window.localStorage.removeItem(STORAGE_KEY);
+    writeStoredSlug(slug);
+  }, []);
+
+  const loadEntitlements = useCallback((slug: string) => {
+    const requestId = ++entitlementsRequestRef.current;
+    setEntitlementsStatus("loading");
+    void fetchWorkspaceEntitlements(slug, { skipAuthRedirect: true })
+      .then((workspaceEntitlements) => {
+        if (
+          requestId !== entitlementsRequestRef.current ||
+          loadedWorkspaceSlugRef.current !== slug
+        ) {
+          return;
         }
-      } catch {
-        // Ignore storage errors in restricted contexts
-      }
-    }
+        setEntitlements(workspaceEntitlements);
+        setEntitlementsStatus("ready");
+      })
+      .catch(() => {
+        if (
+          requestId !== entitlementsRequestRef.current ||
+          loadedWorkspaceSlugRef.current !== slug
+        ) {
+          return;
+        }
+        setEntitlementsStatus("error");
+      });
   }, []);
 
   const loadActor = useCallback((slug: string) => {
@@ -233,14 +297,12 @@ export function TenantProvider({ children }: { children: ReactNode }) {
         .catch(() => undefined);
     }
 
-    void fetchWorkspaceEntitlements(slug, { skipAuthRedirect: true })
-      .then((workspaceEntitlements) => {
-        if (loadedWorkspaceSlugRef.current === slug) {
-          setEntitlements(workspaceEntitlements);
-        }
-      })
-      .catch(() => undefined);
-  }, []);
+    loadEntitlements(slug);
+  }, [loadEntitlements]);
+
+  const retryEntitlements = useCallback(() => {
+    if (tenantSlug) loadEntitlements(tenantSlug);
+  }, [loadEntitlements, tenantSlug]);
 
   useEffect(() => {
     let active = true;
@@ -253,7 +315,9 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {
         if (!active) return;
-        setReleaseStatus((prev) => prev ?? DEFAULT_PRELAUNCH_STATUS);
+        // Keep releaseStatus null on outage; only an explicit pre-launch
+        // response should put the app into Coming Soon mode.
+        setReleaseLoaded(true);
       })
       .finally(() => {
         if (active) setReleaseLoaded(true);
@@ -293,7 +357,8 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       .catch((error: unknown) => {
         if (!active) return;
         const status = (error as Partial<ApiError>)?.status;
-        if (status === 503) {
+        const code = (error as Partial<ApiError>)?.code;
+        if (status === 503 && code === "SITE_NOT_RELEASED") {
           loadedWorkspaceSlugRef.current = null;
           setWorkspaceError(null);
           setReleaseStatus((prev) => prev ?? DEFAULT_PRELAUNCH_STATUS);
@@ -305,6 +370,23 @@ export function TenantProvider({ children }: { children: ReactNode }) {
           setCurrentActor(null);
           setEntitlements(null);
           setAuthStatus("unauthenticated");
+          return;
+        }
+        if (status === 503) {
+          loadedWorkspaceSlugRef.current = null;
+          setWorkspaceError(
+            getErrorMessage(
+              error,
+              "The service is temporarily unavailable. Please try again shortly.",
+              "Dịch vụ tạm thời không khả dụng. Vui lòng thử lại sau ít phút.",
+            ),
+          );
+          setSessionUser(null);
+          setSession(null);
+          setTenants([]);
+          setMembers([]);
+          setCurrentActor(null);
+          setEntitlements(null);
           return;
         }
         if (status === 401) {
@@ -323,7 +405,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
             getErrorMessage(
               error,
               "You do not have access to this workspace. Choose another workspace or contact an administrator.",
-              "B?n kh?ng c? quy?n truy c?p kh?ng gian l?m vi?c n?y. H?y ch?n kh?ng gian kh?c ho?c li?n h? qu?n tr? vi?n.",
+              "Bạn không có quyền truy cập không gian làm việc này. Hãy chọn không gian khác hoặc liên hệ quản trị viên.",
             ),
           );
           setAuthStatus("authenticated");
@@ -358,6 +440,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       })
       .catch((error: unknown) => {
         if (!active) return;
+        if (error instanceof DOMException && error.name === "AbortError") return;
         const status = (error as Partial<ApiError>)?.status;
         if (status === 401) {
           loadedWorkspaceSlugRef.current = null;
@@ -368,9 +451,20 @@ export function TenantProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (status === 503) {
-          setWorkspaceError(null);
-          setReleaseStatus((prev) => prev ?? DEFAULT_PRELAUNCH_STATUS);
-          setReleaseLoaded(true);
+          const code = (error as Partial<ApiError>)?.code;
+          if (code === "SITE_NOT_RELEASED") {
+            setWorkspaceError(null);
+            setReleaseStatus((prev) => prev ?? DEFAULT_PRELAUNCH_STATUS);
+            setReleaseLoaded(true);
+          } else {
+            setWorkspaceError(
+              getErrorMessage(
+                error,
+                "The service is temporarily unavailable. Please try again shortly.",
+                "Dịch vụ tạm thời không khả dụng. Vui lòng thử lại sau ít phút.",
+              ),
+            );
+          }
           return;
         }
         if (status === 403 || status === 404) {
@@ -432,7 +526,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       const status = await fetchPublicReleaseStatus();
       setReleaseStatus(status);
     } catch {
-      setReleaseStatus((prev) => prev ?? DEFAULT_PRELAUNCH_STATUS);
+      // Leave releaseStatus unchanged on transient failures.
     } finally {
       setReleaseLoaded(true);
     }
@@ -458,6 +552,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       setCurrentActor(null);
       setMembers([]);
       setEntitlements(null);
+      setEntitlementsStatus("loading");
       loadedWorkspaceSlugRef.current = null;
       return;
     }
@@ -503,6 +598,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       setCurrentActor(null);
       setMembers([]);
       setEntitlements(null);
+      setEntitlementsStatus("loading");
       setAuthStatus("authenticated");
       setSessionChecked(true);
       return result;
@@ -539,6 +635,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       setCurrentActor(null);
       setMembers([]);
       setEntitlements(null);
+      setEntitlementsStatus("loading");
       setAuthStatus("authenticated");
       setSessionChecked(true);
       return result;
@@ -565,8 +662,15 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       setMembers([]);
       setCurrentActor(null);
       setEntitlements(null);
+      setEntitlementsStatus("loading");
+      setTenantSlug("");
+      try {
+        window.localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
     }
-  }, []);
+  }, [setTenantSlug]);
 
   const activeTenant = useMemo(
     () => tenants.find((tenant) => tenant.slug === tenantSlug) ?? null,
@@ -594,7 +698,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
 
   const hasFeature = useCallback(
     (feature: PlanFeature) => {
-      if (!entitlements) return false;
+      if (!entitlements) return true;
       return Boolean(entitlements.entitlements[feature]);
     },
     [entitlements],
@@ -608,6 +712,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       members,
       currentActor,
       entitlements,
+      entitlementsStatus,
       authStatus,
       workspaceError,
       releaseStatus,
@@ -621,6 +726,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       can,
       hasAnyPermission,
       hasFeature,
+      retryEntitlements,
       refreshWorkspace,
       retryWorkspace,
       signIn,
@@ -633,8 +739,10 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       can,
       currentActor,
       entitlements,
+      entitlementsStatus,
       hasAnyPermission,
       hasFeature,
+      retryEntitlements,
       members,
       refreshReleaseStatus,
       refreshWorkspace,

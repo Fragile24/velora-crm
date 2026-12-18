@@ -36,6 +36,7 @@ export class HealthService {
         database === 'connected' && rlsEnforced === true ? 'ok' : 'degraded',
       tenancy: 'row-level-isolation',
       database,
+      rlsEnforced,
       timestamp: new Date().toISOString(),
     };
   }

@@ -7,7 +7,6 @@ import {
   Injectable,
   NotFoundException,
   Optional,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { hashPasswordAsync, validatePassword } from '../auth/password.util.js';
 import { getWebAppUrl } from '../auth/oauth.config.js';
@@ -21,7 +20,10 @@ import type {
   MemberRole,
 } from '../generated/prisma/client.js';
 import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
-import { PlatformLaunchService } from '../platform-admin/platform-launch.service.js';
+import {
+  PlatformLaunchService,
+  siteNotReleasedException,
+} from '../platform-admin/platform-launch.service.js';
 import {
   PERMISSIONS,
   ROLE_RANK,
@@ -164,7 +166,10 @@ export class OrganizationInvitationsService {
     );
     const token = randomBytes(32).toString('hex');
 
-    const persistInvitation = async () => {
+    const persistInvitation = async (
+      tx?: import('../database/tenant-db.service.js').TenantTransactionClient,
+      tenantId?: string,
+    ) => {
       const activeInvite =
         await this.repository.findActivePendingInvitationByEmail(email);
       if (activeInvite) {
@@ -172,28 +177,33 @@ export class OrganizationInvitationsService {
           `An active invitation has already been sent to "${email}". Resend or revoke it first.`,
         );
       }
-      await this.entitlements?.assertMemberCapacity(1);
+      if (tx) {
+        await this.entitlements?.assertMemberCapacity(1, undefined, tx);
+      } else {
+        await this.entitlements?.assertMemberCapacity(1);
+      }
 
-      return this.repository.createInvitation(
-        {
-          email,
-          role: resolvedRole.role,
-          organizationRoleId: resolvedRole.organizationRoleId,
-          token,
-          message: input.message?.trim() || null,
-          invitedById: actor?.userId ?? null,
-          expiresAt,
+      const payload = {
+        email,
+        role: resolvedRole.role,
+        organizationRoleId: resolvedRole.organizationRoleId,
+        token,
+        message: input.message?.trim() || null,
+        invitedById: actor?.userId ?? null,
+        expiresAt,
+      };
+      const audit = {
+        actorId: actor?.userId ?? null,
+        action: AUDIT_ACTIONS.INVITATION_CREATED,
+        targetType: 'INVITATION' as const,
+        metadata: {
+          role: resolvedRole.roleName,
+          expiresInDays,
         },
-        {
-          actorId: actor?.userId ?? null,
-          action: AUDIT_ACTIONS.INVITATION_CREATED,
-          targetType: 'INVITATION',
-          metadata: {
-            role: resolvedRole.roleName,
-            expiresInDays,
-          },
-        },
-      );
+      };
+      return tx
+        ? this.repository.createInvitation(payload, audit, tx, tenantId)
+        : this.repository.createInvitation(payload, audit);
     };
 
     const created =
@@ -201,18 +211,49 @@ export class OrganizationInvitationsService {
         ? await this.entitlements.runWithQuotaLock('members', persistInvitation)
         : await persistInvitation();
 
-    if (this.mailService) {
-      await this.mailService.sendInvitation({
-        to: created.email,
-        roleName: resolvedRole.roleName,
-        invitedByName: actor?.name ?? null,
-        inviteUrl: `${getWebAppUrl()}/invite/${created.token}`,
-        message: created.message,
-        expiresAt: created.expiresAt,
-      });
-    }
+    const delivery = await this.sendInvitationEmailSafe({
+      to: created.email,
+      roleName: resolvedRole.roleName,
+      invitedByName: actor?.name ?? null,
+      inviteUrl: `${getWebAppUrl()}/invite/${created.token}`,
+      message: created.message,
+      expiresAt: created.expiresAt,
+    });
 
-    return this.toResponse(created, actor);
+    return {
+      ...this.toResponse(created, actor),
+      emailSent: delivery.sent,
+      emailError: delivery.error,
+    };
+  }
+
+  private async sendInvitationEmailSafe(input: {
+    to: string;
+    roleName: string;
+    invitedByName: string | null;
+    inviteUrl: string;
+    message: string | null;
+    expiresAt: Date;
+  }): Promise<{ sent: boolean; error: string | null }> {
+    if (!this.mailService) return { sent: false, error: null };
+    try {
+      if (
+        typeof this.mailService.isConfigured === 'function' &&
+        !this.mailService.isConfigured()
+      ) {
+        return { sent: false, error: 'Email delivery is not configured.' };
+      }
+      await this.mailService.sendInvitation(input);
+      return { sent: true, error: null };
+    } catch (error) {
+      return {
+        sent: false,
+        error:
+          error instanceof Error
+            ? error.message
+            : 'The invitation email could not be sent.',
+      };
+    }
   }
 
   async bulkCreateInvitations(
@@ -344,7 +385,10 @@ export class OrganizationInvitationsService {
       Date.now() + DEFAULT_INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
     );
 
-    const persistResend = async () => {
+    const persistResend = async (
+      tx?: import('../database/tenant-db.service.js').TenantTransactionClient,
+      tenantId?: string,
+    ) => {
       const activeInvite =
         await this.repository.findActivePendingInvitationByEmail(existing.email);
       if (activeInvite && activeInvite.id !== existing.id) {
@@ -353,27 +397,37 @@ export class OrganizationInvitationsService {
         );
       }
       if (needsNewSeat) {
-        await this.entitlements?.assertMemberCapacity(1);
+        if (tx) {
+          await this.entitlements?.assertMemberCapacity(1, undefined, tx);
+        } else {
+          await this.entitlements?.assertMemberCapacity(1);
+        }
       }
-      return this.repository.updateInvitation(
-        invitationId,
-        {
-          role: resolved.role,
-          organizationRoleId: resolved.organizationRoleId,
-          token: randomBytes(32).toString('hex'),
-          status: 'PENDING',
-          revokedAt: null,
-          expiresAt,
+      const updateData = {
+        role: resolved.role,
+        organizationRoleId: resolved.organizationRoleId,
+        token: randomBytes(32).toString('hex'),
+        status: 'PENDING' as const,
+        revokedAt: null,
+        expiresAt,
+      };
+      const audit = {
+        actorId: actor?.userId ?? null,
+        action: AUDIT_ACTIONS.INVITATION_RESENT,
+        targetType: 'INVITATION' as const,
+        metadata: {
+          role: existing.organizationRole?.name ?? existing.role,
         },
-        {
-          actorId: actor?.userId ?? null,
-          action: AUDIT_ACTIONS.INVITATION_RESENT,
-          targetType: 'INVITATION',
-          metadata: {
-            role: existing.organizationRole?.name ?? existing.role,
-          },
-        },
-      );
+      };
+      return tx
+        ? this.repository.updateInvitation(
+            invitationId,
+            updateData,
+            audit,
+            tx,
+            tenantId,
+          )
+        : this.repository.updateInvitation(invitationId, updateData, audit);
     };
 
     const updated =
@@ -381,18 +435,20 @@ export class OrganizationInvitationsService {
         ? await this.entitlements.runWithQuotaLock('members', persistResend)
         : await persistResend();
 
-    if (this.mailService) {
-      await this.mailService.sendInvitation({
-        to: updated.email,
-        roleName: resolved.roleName,
-        invitedByName: actor?.name ?? null,
-        inviteUrl: `${getWebAppUrl()}/invite/${updated.token}`,
-        message: updated.message,
-        expiresAt: updated.expiresAt,
-      });
-    }
+    const delivery = await this.sendInvitationEmailSafe({
+      to: updated.email,
+      roleName: resolved.roleName,
+      invitedByName: actor?.name ?? null,
+      inviteUrl: `${getWebAppUrl()}/invite/${updated.token}`,
+      message: updated.message,
+      expiresAt: updated.expiresAt,
+    });
 
-    return this.toResponse(updated, actor);
+    return {
+      ...this.toResponse(updated, actor),
+      emailSent: delivery.sent,
+      emailError: delivery.error,
+    };
   }
 
   async revokeInvitation(
@@ -448,9 +504,7 @@ export class OrganizationInvitationsService {
       (!authUser || !isPlatformAdmin(authUser.email)) &&
       !(await this.launchService.isSiteReleased())
     ) {
-      throw new ServiceUnavailableException(
-        'Velora CRM is launching soon. Check back shortly.',
-      );
+      throw siteNotReleasedException();
     }
 
     const found = await this.repository.findPublicInvitationByToken(trimmed);
@@ -518,9 +572,7 @@ export class OrganizationInvitationsService {
       (!authUser || !isPlatformAdmin(authUser.email)) &&
       !(await this.launchService.isSiteReleased())
     ) {
-      throw new ServiceUnavailableException(
-        'Velora CRM is launching soon. Check back shortly.',
-      );
+      throw siteNotReleasedException();
     }
 
     let preferredLocale: string | null | undefined = undefined;

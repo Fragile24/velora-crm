@@ -9,7 +9,11 @@ import { hashPasswordAsync, validatePassword } from '../auth/password.util.js';
 import { isBillingReviewer } from '../billing/billing.config.js';
 import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
-import type { MemberRole, MemberStatus } from '../generated/prisma/client.js';
+import type {
+  MemberRole,
+  MemberStatus,
+  Prisma,
+} from '../generated/prisma/client.js';
 import {
   ROLE_RANK,
   resolveEffectivePermissions,
@@ -182,28 +186,38 @@ export class OrganizationMembersService {
 
     this.assertCanAssignRole(actor, role, targetPermissions, 'create');
 
-    const createAccount = async () => {
-      await this.entitlements?.assertMemberCapacity(1);
+    const passwordHash = await hashPasswordAsync(input.password as string);
 
-      return this.repository.createMemberAccount(
-        {
-          name,
-          email,
-          passwordHash: await hashPasswordAsync(input.password as string),
-          role,
-          organizationRoleId,
-          jobTitle: input.jobTitle?.trim().slice(0, MAX_MEMBER_TEXT_LENGTH) || null,
-          department:
-            input.department?.trim().slice(0, MAX_MEMBER_TEXT_LENGTH) || null,
-          roleLabel,
-        },
-        {
-          actorId: actor.userId,
-          action: AUDIT_ACTIONS.MEMBER_CREATED,
-          targetType: 'MEMBER',
-          metadata: { role: roleLabel },
-        },
-      );
+    const createAccount = async (
+      tx?: import('../database/tenant-db.service.js').TenantTransactionClient,
+      tenantId?: string,
+    ) => {
+      if (tx) {
+        await this.entitlements?.assertMemberCapacity(1, undefined, tx);
+      } else {
+        await this.entitlements?.assertMemberCapacity(1);
+      }
+
+      const payload = {
+        name,
+        email,
+        passwordHash,
+        role,
+        organizationRoleId,
+        jobTitle: input.jobTitle?.trim().slice(0, MAX_MEMBER_TEXT_LENGTH) || null,
+        department:
+          input.department?.trim().slice(0, MAX_MEMBER_TEXT_LENGTH) || null,
+        roleLabel,
+      };
+      const audit = {
+        actorId: actor.userId,
+        action: AUDIT_ACTIONS.MEMBER_CREATED,
+        targetType: 'MEMBER' as const,
+        metadata: { role: roleLabel },
+      };
+      return tx
+        ? this.repository.createMemberAccount(payload, audit, tx, tenantId)
+        : this.repository.createMemberAccount(payload, audit);
     };
 
     const result =
@@ -377,42 +391,49 @@ export class OrganizationMembersService {
         ? AUDIT_ACTIONS.MEMBER_STATUS_UPDATED
         : AUDIT_ACTIONS.MEMBER_PROFILE_UPDATED;
 
-    const persistUpdate = async () => {
+    const persistUpdate = async (
+      tx?: import('../database/tenant-db.service.js').TenantTransactionClient,
+      tenantId?: string,
+    ) => {
       if (reactivating) {
-        await this.entitlements?.assertMemberCapacity(1);
+        if (tx) {
+          await this.entitlements?.assertMemberCapacity(1, undefined, tx);
+        } else {
+          await this.entitlements?.assertMemberCapacity(1);
+        }
       }
-      return this.repository.updateMember(
-        memberId,
-        {
-          ...(roleChanged
-            ? { role: nextRole, organizationRoleId: nextRoleId }
-            : {}),
+      const updateData: Prisma.TenantMemberUncheckedUpdateInput = {
+        ...(roleChanged
+          ? { role: nextRole, organizationRoleId: nextRoleId }
+          : {}),
+        ...(statusChanged ? { status: nextStatus } : {}),
+        ...(input.jobTitle !== undefined
+          ? {
+              jobTitle:
+                input.jobTitle?.trim().slice(0, MAX_MEMBER_TEXT_LENGTH) ||
+                null,
+            }
+          : {}),
+        ...(input.department !== undefined
+          ? {
+              department:
+                input.department?.trim().slice(0, MAX_MEMBER_TEXT_LENGTH) ||
+                null,
+            }
+          : {}),
+      };
+      const audit = {
+        actorId: actor?.userId ?? null,
+        action,
+        targetType: 'MEMBER' as const,
+        metadata: {
+          ...(roleChanged ? { role: nextRoleLabel } : {}),
           ...(statusChanged ? { status: nextStatus } : {}),
-          ...(input.jobTitle !== undefined
-            ? {
-                jobTitle:
-                  input.jobTitle?.trim().slice(0, MAX_MEMBER_TEXT_LENGTH) ||
-                  null,
-              }
-            : {}),
-          ...(input.department !== undefined
-            ? {
-                department:
-                  input.department?.trim().slice(0, MAX_MEMBER_TEXT_LENGTH) ||
-                  null,
-              }
-            : {}),
         },
-        {
-          actorId: actor?.userId ?? null,
-          action,
-          targetType: 'MEMBER',
-          metadata: {
-            ...(roleChanged ? { role: nextRoleLabel } : {}),
-            ...(statusChanged ? { status: nextStatus } : {}),
-          },
-        },
-      );
+      };
+      return tx
+        ? this.repository.updateMember(memberId, updateData, audit, tx, tenantId)
+        : this.repository.updateMember(memberId, updateData, audit);
     };
 
     const updated =

@@ -42,7 +42,9 @@ const ALLOWED_DEAL_FILTER_KEYS = new Set([
   'expectedCloseTo',
 ]);
 
-const MAX_DEAL_VALUE = 21_474_836.47;
+// Filter values are in major units. BigInt storage safely covers 2-decimal
+// amounts up to Number.MAX_SAFE_INTEGER / 100.
+const MAX_DEAL_VALUE = 90_071_992_547_409.9;
 
 function splitCsvValues(value?: string | string[]): string[] {
   if (!value) return [];

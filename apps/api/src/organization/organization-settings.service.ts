@@ -252,9 +252,11 @@ export class OrganizationSettingsService {
     action?: string;
     limit?: string;
   }): Promise<AuditLogListResponseDto> {
-    const parsedLimit = query.limit ? Number.parseInt(query.limit, 10) : 50;
+    const parsedLimit =
+      typeof query.limit === 'string' ? Number.parseInt(query.limit, 10) : 50;
     const limit = Number.isFinite(parsedLimit) ? parsedLimit : 50;
-    const action = query.action?.trim() || undefined;
+    const action =
+      typeof query.action === 'string' ? query.action.trim() || undefined : undefined;
 
     const { items, total } = await this.repository.listAuditLogs({
       action,

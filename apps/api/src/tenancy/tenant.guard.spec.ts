@@ -133,7 +133,7 @@ describe('TenantGuard', () => {
         findUnique: vi.fn().mockResolvedValue({
           plan: 'PRO',
           status: 'ACTIVE',
-          provider: 'MOMO',
+          provider: 'BANK',
           currentPeriodEnd: new Date(Date.now() - 60_000),
           stripeSubscriptionId: null,
         }),
@@ -178,7 +178,7 @@ describe('TenantGuard', () => {
         findUnique: vi.fn().mockResolvedValue({
           plan: 'PRO',
           status: 'ACTIVE',
-          provider: 'MOMO',
+          provider: 'BANK',
           currentPeriodEnd: new Date(Date.now() - 60_000),
           stripeSubscriptionId: null,
         }),

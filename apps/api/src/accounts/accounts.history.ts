@@ -2,6 +2,7 @@ import { avatarLabel, enumLabel } from '../history/history.constants.js';
 import type { HistoryField } from '../history/history.types.js';
 
 export interface AccountHistoryRecord {
+  ownerId: string | null;
   owner: { name: string } | null;
   name: string;
   avatarUrl: string | null;
@@ -30,6 +31,7 @@ export const ACCOUNT_HISTORY_FIELDS: readonly HistoryField<AccountHistoryRecord>
       key: 'ownerId',
       label: 'Account owner',
       get: (account) => account.owner?.name ?? null,
+      compare: (account) => account.ownerId ?? null,
     },
     { key: 'name', label: 'Account name', get: (account) => account.name },
     { key: 'domain', label: 'Domain', get: (account) => account.domain },

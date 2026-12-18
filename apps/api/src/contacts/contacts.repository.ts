@@ -62,29 +62,36 @@ export class ContactsRepository {
     );
   }
 
-  async create(data: CreateContactDto) {
-    try {
-      return await this.tenantDb.withTenant(async (tx, tenantId) => {
-        if (data.ownerId) {
-          await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
-        }
-        if (data.accountId) {
-          await this.ensureAccountInTenant(tx, tenantId, data.accountId);
-        }
+  async create(
+    data: CreateContactDto,
+    outerTx?: TenantTransactionClient,
+    outerTenantId?: string,
+  ) {
+    const run = async (tx: TenantTransactionClient, tenantId: string) => {
+      if (data.ownerId) {
+        await this.ensureOwnerInTenant(tx, tenantId, data.ownerId);
+      }
+      if (data.accountId) {
+        await this.ensureAccountInTenant(tx, tenantId, data.accountId);
+      }
 
-        const created = await tx.contact.create({
-          data: {
-            tenantId,
-            ...this.mapWriteData(data),
-            firstName: data.firstName,
-            lastName: data.lastName,
-            email: data.email,
-          },
-          include: RELATIONS_INCLUDE,
-        });
-        await this.history.recordCreate(tx, tenantId, 'CONTACT', created.id);
-        return created;
+      const created = await tx.contact.create({
+        data: {
+          tenantId,
+          ...this.mapWriteData(data),
+          firstName: data.firstName,
+          lastName: data.lastName,
+          email: data.email,
+        },
+        include: RELATIONS_INCLUDE,
       });
+      await this.history.recordCreate(tx, tenantId, 'CONTACT', created.id);
+      return created;
+    };
+    try {
+      return outerTx && outerTenantId
+        ? await run(outerTx, outerTenantId)
+        : await this.tenantDb.withTenant(run);
     } catch (error) {
       rethrowPrismaError(error, {
         conflict: 'A contact with that email already exists in this workspace',
@@ -161,21 +168,22 @@ export class ContactsRepository {
         await this.ensureOwnerInTenant(tx, tenantId, ownerIdToVerify);
       }
       const where = this.buildBulkWhereClause(tenantId, target);
-      const before = await tx.contact.findMany({
-        where,
-        include: RELATIONS_INCLUDE,
-      });
-      if (before.length === 0) {
-        return { updatedCount: 0 };
-      }
 
       let updatedCount = 0;
-      for (
-        let index = 0;
-        index < before.length;
-        index += MASS_UPDATE_BATCH_SIZE
-      ) {
-        const batch = before.slice(index, index + MASS_UPDATE_BATCH_SIZE);
+      let lastId: string | null = null;
+      while (true) {
+        const batch: Prisma.ContactGetPayload<{
+          include: typeof RELATIONS_INCLUDE;
+        }>[] = await tx.contact.findMany({
+          where: lastId
+            ? { AND: [where, { id: { gt: lastId } }] }
+            : where,
+          include: RELATIONS_INCLUDE,
+          orderBy: { id: 'asc' },
+          take: MASS_UPDATE_BATCH_SIZE,
+        });
+        if (batch.length === 0) break;
+        lastId = batch[batch.length - 1].id;
         const batchIds = batch.map((contact) => contact.id);
         const result = await tx.contact.updateMany({
           where: { tenantId, id: { in: batchIds } },
@@ -203,6 +211,7 @@ export class ContactsRepository {
           CONTACT_HISTORY_FIELDS,
           { isBulk: true },
         );
+        if (batch.length < MASS_UPDATE_BATCH_SIZE) break;
       }
 
       return { updatedCount };
@@ -212,35 +221,44 @@ export class ContactsRepository {
   massDelete(target: ResolvedBulkTarget) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       const where = this.buildBulkWhereClause(tenantId, target);
-      const deleted = await tx.contact.findMany({
-        where,
-        select: { id: true },
-      });
-      if (deleted.length === 0) {
-        return { deletedCount: 0 };
+      let deletedCount = 0;
+      let lastId: string | null = null;
+      while (true) {
+        const rows: { id: string }[] = await tx.contact.findMany({
+          where: lastId
+            ? { AND: [where, { id: { gt: lastId } }] }
+            : where,
+          select: { id: true },
+          orderBy: { id: 'asc' },
+          take: MASS_UPDATE_BATCH_SIZE,
+        });
+        if (rows.length === 0) break;
+        lastId = rows[rows.length - 1].id;
+        const batchIds = rows.map((contact) => contact.id);
+        const result = await tx.contact.deleteMany({
+          where: { tenantId, id: { in: batchIds } },
+        });
+        deletedCount += result.count;
+        await tx.note.deleteMany({
+          where: { tenantId, entityType: 'CONTACT', entityId: { in: batchIds } },
+        });
+        await tx.document.deleteMany({
+          where: { tenantId, entityType: 'CONTACT', entityId: { in: batchIds } },
+        });
+        await this.history.recordDeletes(tx, tenantId, 'CONTACT', batchIds, {
+          isBulk: true,
+        });
+        if (rows.length < MASS_UPDATE_BATCH_SIZE) break;
       }
-      const deletedIds = deleted.map((contact) => contact.id);
-      const result = await tx.contact.deleteMany({
-        where: { tenantId, id: { in: deletedIds } },
-      });
-      await tx.note.deleteMany({
-        where: { tenantId, entityType: 'CONTACT', entityId: { in: deletedIds } },
-      });
-      await tx.document.deleteMany({
-        where: { tenantId, entityType: 'CONTACT', entityId: { in: deletedIds } },
-      });
-      await this.history.recordDeletes(tx, tenantId, 'CONTACT', deletedIds, {
-        isBulk: true,
-      });
-      return { deletedCount: result.count };
-    });
+      return { deletedCount };
+    }, { timeout: 30_000 });
   }
 
   findForMassEmailAndRecordLog(
     target: ResolvedBulkTarget,
     subject: string,
     body: string,
-    sentById?: string,
+    _sentById?: string,
   ) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       const where = this.buildBulkWhereClause(tenantId, target);
@@ -265,6 +283,7 @@ export class ContactsRepository {
       }[] = [];
       let skippedOptOutCount = 0;
       let skippedNoEmailCount = 0;
+      const seenEmails = new Set<string>();
 
       for (const contact of candidates) {
         if (contact.emailOptOut) {
@@ -272,6 +291,9 @@ export class ContactsRepository {
         } else if (!contact.email) {
           skippedNoEmailCount += 1;
         } else {
+          const normalizedEmail = contact.email.trim().toLowerCase();
+          if (seenEmails.has(normalizedEmail)) continue;
+          seenEmails.add(normalizedEmail);
           deliverableIds.push(contact.id);
           recipients.push({
             id: contact.id,
@@ -284,22 +306,41 @@ export class ContactsRepository {
         }
       }
 
-      const log = await tx.massEmailLog.create({
+      return {
+        subject,
+        body,
+        recipientCount: deliverableIds.length,
+        skippedOptOutCount,
+        skippedNoEmailCount,
+        recipientIds: deliverableIds,
+        recipients,
+      };
+    });
+  }
+
+  recordMassEmailLog(input: {
+    subject: string;
+    body: string;
+    recipientIds: string[];
+    skippedOptOutCount: number;
+    skippedNoEmailCount: number;
+    sentById?: string | null;
+  }) {
+    return this.tenantDb.withTenant((tx, tenantId) =>
+      tx.massEmailLog.create({
         data: {
           tenantId,
           entityType: 'CONTACT',
-          subject,
-          body,
-          recipientCount: deliverableIds.length,
-          skippedOptOutCount,
-          skippedNoEmailCount,
-          recipientIds: deliverableIds,
-          sentById: sentById ?? null,
+          subject: input.subject,
+          body: input.body,
+          recipientCount: input.recipientIds.length,
+          skippedOptOutCount: input.skippedOptOutCount,
+          skippedNoEmailCount: input.skippedNoEmailCount,
+          recipientIds: input.recipientIds,
+          sentById: input.sentById ?? null,
         },
-      });
-
-      return { ...log, recipients };
-    });
+      }),
+    );
   }
 
   findForExport(

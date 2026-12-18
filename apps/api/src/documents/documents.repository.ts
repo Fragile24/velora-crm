@@ -77,8 +77,12 @@ export class DocumentsRepository {
     });
   }
 
-  async create(input: CreateDocumentRecordInput): Promise<DocumentMetadataRow> {
-    return this.tenantDb.withTenant(async (tx, tenantId) => {
+  async create(
+    input: CreateDocumentRecordInput,
+    outerTx?: TenantTransactionClient,
+    outerTenantId?: string,
+  ): Promise<DocumentMetadataRow> {
+    const run = async (tx: TenantTransactionClient, tenantId: string) => {
       const entityName = await this.assertEntityExists(
         tx,
         tenantId,
@@ -112,7 +116,10 @@ export class DocumentsRepository {
         createdAt: row.createdAt,
         entityName,
       };
-    });
+    };
+    return outerTx && outerTenantId
+      ? run(outerTx, outerTenantId)
+      : this.tenantDb.withTenant(run);
   }
 
   findForDownload(id: string) {

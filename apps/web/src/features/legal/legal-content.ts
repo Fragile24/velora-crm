@@ -149,7 +149,7 @@ const EN_DOCS: Record<LegalDocKey, LegalDocumentContent> = {
         id: "sharing",
         heading: "4. Third-party processors and cross-border transfers",
         paragraphs: [
-          "We share personal data only with vetted infrastructure and payment providers strictly necessary to run the service (such as cloud hosting, transactional email, MoMo, or Stripe). We do not sell personal data.",
+          "We share personal data only with vetted infrastructure and payment providers strictly necessary to run the service (such as cloud hosting, transactional email, or Stripe). We do not sell personal data.",
           "If cloud infrastructure or third-party payment processors store or process data outside Vietnam, cross-border transfers are protected by contractual security safeguards and documented in accordance with Vietnam's Personal Data Protection Law and Ministry of Public Security (MPS) impact assessment requirements.",
         ],
       },
@@ -189,7 +189,6 @@ const EN_DOCS: Record<LegalDocKey, LegalDocumentContent> = {
         heading: "2. Payment methods and transaction security",
         bullets: [
           "Bank transfer (VietQR / domestic VND transfer): transfer the exact amount with the generated reference code and mark the transfer sent; our billing team verifies receipt before activating the plan.",
-          "MoMo e-wallet: redirects to MoMo's encrypted gateway and activates automatically upon signed payment confirmation.",
           "International card (Stripe): processed over TLS on Stripe's PCI-DSS compliant checkout; Velora never sees or stores your card number or CVV.",
         ],
       },
@@ -198,7 +197,7 @@ const EN_DOCS: Record<LegalDocKey, LegalDocumentContent> = {
         heading: "3. Digital service delivery (provisioning)",
         bullets: [
           "Because Velora CRM is cloud-delivered software, no physical shipping applies.",
-          "MoMo and card subscriptions activate automatically within seconds of confirmed payment.",
+          "Card subscriptions activate automatically within seconds of confirmed payment.",
           "Domestic bank transfers are verified and activated within 1 business day (typically within 1–4 business hours during Vietnam business days, Monday–Friday).",
         ],
       },
@@ -355,7 +354,7 @@ const VI_DOCS: Record<LegalDocKey, LegalDocumentContent> = {
         id: "sharing",
         heading: "4. Chia sẻ với bên thứ ba và chuyển dữ liệu ra nước ngoài",
         paragraphs: [
-          "Chúng tôi chỉ chia sẻ dữ liệu với các nhà cung cấp hạ tầng đám mây, email giao dịch và cổng thanh toán (MoMo, Stripe) cần thiết để vận hành dịch vụ. Chúng tôi không bán dữ liệu cá nhân.",
+          "Chúng tôi chỉ chia sẻ dữ liệu với các nhà cung cấp hạ tầng đám mây, email giao dịch và cổng thanh toán (Stripe) cần thiết để vận hành dịch vụ. Chúng tôi không bán dữ liệu cá nhân.",
           "Trường hợp hạ tầng lưu trữ hoặc cổng thanh toán đặt ngoài lãnh thổ Việt Nam, việc chuyển dữ liệu ra nước ngoài tuân thủ các biện pháp bảo mật hợp đồng và nghĩa vụ đánh giá tác động theo Luật Bảo vệ dữ liệu cá nhân và hướng dẫn của Bộ Công an.",
         ],
       },
@@ -395,7 +394,6 @@ const VI_DOCS: Record<LegalDocKey, LegalDocumentContent> = {
         heading: "2. Phương thức thanh toán và bảo mật giao dịch",
         bullets: [
           "Chuyển khoản ngân hàng (VietQR / chuyển khoản VND): chuyển đúng số tiền cùng nội dung tham chiếu tự động; bộ phận thanh toán đối soát và kích hoạt gói dịch vụ.",
-          "Ví điện tử MoMo: thực hiện trực tiếp qua cổng mã hóa của MoMo và tự động kích hoạt ngay khi có xác nhận hợp lệ.",
           "Thẻ quốc tế (Stripe): xử lý qua cổng thanh toán đạt chuẩn PCI-DSS của Stripe; Velora không thu thập hay lưu trữ số thẻ hoặc mã bảo mật CVV.",
         ],
       },
@@ -404,7 +402,7 @@ const VI_DOCS: Record<LegalDocKey, LegalDocumentContent> = {
         heading: "3. Chính sách cung cấp dịch vụ (giao nhận dịch vụ số)",
         bullets: [
           "Velora CRM là phần mềm trực tuyến (SaaS), không phát sinh vận chuyển hàng hóa vật lý.",
-          "Giao dịch qua MoMo và thẻ quốc tế được kích hoạt tự động trong vài giây sau khi thanh toán thành công.",
+          "Giao dịch qua thẻ quốc tế được kích hoạt tự động trong vài giây sau khi thanh toán thành công.",
           "Giao dịch chuyển khoản ngân hàng được xác nhận và kích hoạt trong vòng 1 ngày làm việc (thường từ 1–4 giờ làm việc, Thứ Hai – Thứ Sáu).",
         ],
       },

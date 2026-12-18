@@ -71,9 +71,22 @@ export class DealsService {
 
   async create(input: CreateDealDto): Promise<DealResponseDto> {
     const normalized = this.normalizeDealPayload(input, true);
-    const run = async () => {
-      await this.entitlements?.assertRecordCapacity(1);
-      return this.dealsRepository.create(normalized as CreateDealDto);
+    const run = async (
+      tx?: import('../database/tenant-db.service.js').TenantTransactionClient,
+      tenantId?: string,
+    ) => {
+      if (tx) {
+        await this.entitlements?.assertRecordCapacity(1, undefined, tx);
+      } else {
+        await this.entitlements?.assertRecordCapacity(1);
+      }
+      return tx
+        ? this.dealsRepository.create(
+            normalized as CreateDealDto,
+            tx,
+            tenantId,
+          )
+        : this.dealsRepository.create(normalized as CreateDealDto);
     };
     const deal =
       typeof this.entitlements?.runWithQuotaLock === 'function'

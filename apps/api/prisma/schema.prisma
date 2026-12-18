@@ -21,7 +21,6 @@ enum TenantStatus {
 
 enum BillingProvider {
   STRIPE
-  MOMO
   BANK
 }
 
@@ -302,6 +301,7 @@ model User {
   passwordHash        String?                  @map("password_hash")
   avatarUrl           String?                  @map("avatar_url")
   preferredLocale     String?                  @map("preferred_locale")
+  emailVerifiedAt     DateTime?                @map("email_verified_at")
   onboardingCompletedAt DateTime?              @map("onboarding_completed_at")
   memberships         TenantMember[]
   sessions            UserSession[]

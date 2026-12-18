@@ -1,11 +1,21 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
-import { CurrentActor } from '../rbac/current-actor.decorator.js';
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Req,
+  UnauthorizedException,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import { AuthService } from '../auth/auth.service.js';
+import { readSessionToken } from '../auth/session.util.js';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import {
   RequirePermissions,
   SkipPermissions,
 } from '../rbac/require-permissions.decorator.js';
 import { CurrentTenant } from '../tenancy/current-tenant.decorator.js';
+import { PublicTenant } from '../tenancy/public-tenant.decorator.js';
 import type {
   ActiveActor,
   ActiveTenant,
@@ -15,21 +25,37 @@ import { TenantsService } from './tenants.service.js';
 
 @Controller('tenants')
 export class TenantsController {
-  constructor(private readonly tenantsService: TenantsService) {}
+  constructor(
+    private readonly tenantsService: TenantsService,
+    private readonly authService: AuthService,
+  ) {}
+
+  private async resolveUserId(request: Request): Promise<string> {
+    const token = readSessionToken(request.headers);
+    if (!token) {
+      throw new UnauthorizedException('Sign in required');
+    }
+    const session = await this.authService.getSession(token);
+    return session.user.id;
+  }
 
   @Get()
+  @PublicTenant()
   @SkipPermissions()
-  findAllActive(@CurrentActor() actor: ActiveActor) {
-    return this.tenantsService.findAllActiveForUser(actor.userId);
+  async findAllActive(@Req() request: Request) {
+    const userId = await this.resolveUserId(request);
+    return this.tenantsService.findAllActiveForUser(userId);
   }
 
   @Post()
+  @PublicTenant()
   @SkipPermissions()
-  create(
+  async create(
     @Body() body: CreateTenantDto,
-    @CurrentActor() actor: ActiveActor,
+    @Req() request: Request,
   ) {
-    return this.tenantsService.create(body, actor);
+    const userId = await this.resolveUserId(request);
+    return this.tenantsService.create(body, { userId } as ActiveActor);
   }
 
   @Get('current')

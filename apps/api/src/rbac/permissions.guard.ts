@@ -4,7 +4,6 @@ import {
   ForbiddenException,
   Injectable,
   Optional,
-  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -12,7 +11,10 @@ import { readSessionToken } from '../auth/session.util.js';
 import { SessionService } from '../auth/session.service.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
 import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
-import { PlatformLaunchService } from '../platform-admin/platform-launch.service.js';
+import {
+  PlatformLaunchService,
+  siteNotReleasedException,
+} from '../platform-admin/platform-launch.service.js';
 import type { TenantAwareRequest } from '../tenancy/current-tenant.decorator.js';
 import { PUBLIC_TENANT_KEY } from '../tenancy/public-tenant.decorator.js';
 import {
@@ -127,9 +129,7 @@ export class PermissionsGuard implements CanActivate {
       !isPlatformAdmin(actor.email) &&
       !(await this.launchService.isSiteReleased())
     ) {
-      throw new ServiceUnavailableException(
-        'Velora CRM is launching soon. Check back shortly.',
-      );
+      throw siteNotReleasedException();
     }
 
     request.actor = actor;

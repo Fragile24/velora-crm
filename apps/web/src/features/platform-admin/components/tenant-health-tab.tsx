@@ -70,7 +70,21 @@ export function TenantHealthTab({
     null,
   );
 
-  const activeMembers = detail.members.filter((m) => m.status === "ACTIVE");
+  const members = detail.members ?? [];
+  const diagnostics = detail.diagnostics ?? [];
+  const counts = detail.counts ?? {
+    leads: 0,
+    contacts: 0,
+    accounts: 0,
+    deals: 0,
+    activities: 0,
+    campaigns: 0,
+    notes: 0,
+    documents: 0,
+    dashboards: 0,
+    storageBytes: 0,
+  };
+  const activeMembers = members.filter((m) => m.status === "ACTIVE");
 
   const handleSaveProfile = async (event: FormEvent) => {
     event.preventDefault();
@@ -144,12 +158,12 @@ export function TenantHealthTab({
   };
 
   const totalRecords =
-    detail.counts.leads +
-    detail.counts.contacts +
-    detail.counts.accounts +
-    detail.counts.deals +
-    detail.counts.activities +
-    detail.counts.campaigns;
+    counts.leads +
+    counts.contacts +
+    counts.accounts +
+    counts.deals +
+    counts.activities +
+    counts.campaigns;
 
   return (
     <div className="space-y-6">
@@ -203,7 +217,7 @@ export function TenantHealthTab({
           </button>
         </div>
 
-        {detail.diagnostics.length === 0 ? (
+        {diagnostics.length === 0 ? (
           <div className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-3.5 py-3 text-sm text-[var(--text-secondary)]">
             <CheckCircle2Icon
               className="h-4 w-4 shrink-0 text-emerald-600"
@@ -217,7 +231,7 @@ export function TenantHealthTab({
           </div>
         ) : (
           <div className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)]">
-            {detail.diagnostics.map((issue) => (
+            {diagnostics.map((issue) => (
               <div
                 key={issue.code}
                 className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3"
@@ -315,7 +329,7 @@ export function TenantHealthTab({
               {isVi ? "Tài liệu / Dung lượng" : "Documents / Storage"}
             </dt>
             <dd className="mt-0.5 font-semibold tabular-nums text-[var(--text-primary)]">
-              {detail.counts.documents} · {formatBytes(detail.counts.storageBytes)}
+              {counts.documents} · {formatBytes(counts.storageBytes)}
             </dd>
           </div>
           <div>
@@ -323,7 +337,7 @@ export function TenantHealthTab({
               {isVi ? "Ghi chú" : "Notes"}
             </dt>
             <dd className="mt-0.5 font-semibold tabular-nums text-[var(--text-primary)]">
-              {detail.counts.notes.toLocaleString()}
+              {counts.notes.toLocaleString()}
             </dd>
           </div>
           <div>
@@ -331,7 +345,7 @@ export function TenantHealthTab({
               {isVi ? "Bảng phân tích" : "Dashboards"}
             </dt>
             <dd className="mt-0.5 font-semibold tabular-nums text-[var(--text-primary)]">
-              {detail.counts.dashboards.toLocaleString()}
+              {counts.dashboards.toLocaleString()}
             </dd>
           </div>
         </dl>

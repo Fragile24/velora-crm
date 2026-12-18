@@ -11,6 +11,13 @@ export function safeEqualHex(left: string, right: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+export function safeEqualText(left: string, right: string): boolean {
+  const a = Buffer.from(left, 'utf8');
+  const b = Buffer.from(right, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
 export interface StripeSignatureCheck {
   rawBody: string;
   header: string | undefined;

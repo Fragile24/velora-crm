@@ -15,10 +15,14 @@ describe('AuthRepository OAuth identities', () => {
     const tx = {
       userOAuthAccount: {
         findUnique: vi.fn().mockResolvedValue(null),
-        upsert: vi.fn().mockResolvedValue({ user }),
+        create: vi.fn().mockResolvedValue({ id: 'oauth_1' }),
+      },
+      userSession: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       user: {
         findUnique: vi.fn().mockResolvedValue(user),
+        update: vi.fn().mockResolvedValue({ ...user, emailVerifiedAt: new Date(), passwordHash: null }),
       },
     };
     const prisma = {
@@ -42,13 +46,23 @@ describe('AuthRepository OAuth identities', () => {
       where: { email: 'elena@northstar.io' },
       select: expect.any(Object),
     });
-    expect(tx.userOAuthAccount.upsert).toHaveBeenCalledWith(
+    expect(tx.userOAuthAccount.create).toHaveBeenCalledWith({
+      data: {
+        userId: 'user_1',
+        provider: 'GOOGLE',
+        providerAccountId: 'google-sub-1',
+        email: 'elena@northstar.io',
+      },
+    });
+    expect(tx.user.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        create: expect.objectContaining({
-          userId: 'user_1',
-          provider: 'GOOGLE',
-          providerAccountId: 'google-sub-1',
-        }),
+        where: { id: 'user_1' },
+        data: expect.objectContaining({ passwordHash: null }),
+      }),
+    );
+    expect(tx.userSession.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: 'user_1', revokedAt: null },
       }),
     );
   });
@@ -57,7 +71,8 @@ describe('AuthRepository OAuth identities', () => {
     const tx = {
       userOAuthAccount: {
         findUnique: vi.fn().mockResolvedValue(null),
-        upsert: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
       },
       user: {
         findUnique: vi.fn().mockResolvedValue({
@@ -83,14 +98,15 @@ describe('AuthRepository OAuth identities', () => {
         emailVerified: false,
       }),
     ).rejects.toThrow(ForbiddenException);
-    expect(tx.userOAuthAccount.upsert).not.toHaveBeenCalled();
+    expect(tx.userOAuthAccount.create).not.toHaveBeenCalled();
   });
 
   it('returns null when no Velora account uses the provider email', async () => {
     const tx = {
       userOAuthAccount: {
         findUnique: vi.fn().mockResolvedValue(null),
-        upsert: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
       },
       user: {
         findUnique: vi.fn().mockResolvedValue(null),
@@ -113,7 +129,7 @@ describe('AuthRepository OAuth identities', () => {
         emailVerified: true,
       }),
     ).resolves.toBeNull();
-    expect(tx.userOAuthAccount.upsert).not.toHaveBeenCalled();
+    expect(tx.userOAuthAccount.create).not.toHaveBeenCalled();
   });
 });
 

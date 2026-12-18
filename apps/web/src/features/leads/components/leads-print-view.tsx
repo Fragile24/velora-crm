@@ -3,7 +3,6 @@
 import { Button } from "@ui-sdk/react/button";
 import { ArrowLeftIcon, PrinterIcon } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 const emptySubscribe = () => () => {};
@@ -19,9 +18,8 @@ import {
 import type { LeadRecord } from "../leads.types";
 
 export function LeadsPrintView() {
-  const searchParams = useSearchParams();
-  const { tenantSlug, activeTenant } = useTenant();
-  const { tr, locale, formatDateTime } = useI18n();
+  const { tenantSlug, activeTenant, sessionChecked, currentActor } = useTenant();
+  const { tr, locale, formatDateTime, currency } = useI18n();
   const [leads, setLeads] = useState<LeadRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -32,10 +30,11 @@ export function LeadsPrintView() {
   );
   const [printedAt] = useState(() => new Date());
 
-  const idsParam = searchParams.get("ids") ?? "";
-  const queryString = searchParams.toString();
-
   useEffect(() => {
+    if (!sessionChecked || !currentActor) return;
+    const searchParams = new URLSearchParams(window.location.search);
+    const idsParam = searchParams.get("ids") ?? "";
+    const queryString = searchParams.toString();
     const controller = new AbortController();
     fetchPrintRecords<LeadRecord>({
       basePath: "/leads",
@@ -58,7 +57,7 @@ export function LeadsPrintView() {
       });
 
     return () => controller.abort();
-  }, [idsParam, queryString, tenantSlug, tr]);
+  }, [tenantSlug, tr, sessionChecked, currentActor]);
 
   return (
     <div className="mx-auto w-full max-w-6xl bg-white p-6 sm:p-8">
@@ -141,7 +140,7 @@ export function LeadsPrintView() {
                 <td className="p-2">{getSourceLabel(lead.leadSource, locale)}</td>
                 <td className="p-2">{getRatingLabel(lead.rating, locale)}</td>
                 <td className="p-2 text-right font-mono">
-                  {formatCurrency(lead.annualRevenue)}
+                  {formatCurrency(lead.annualRevenue, currency)}
                 </td>
                 <td className="p-2">
                   {[lead.city, lead.state, lead.country]

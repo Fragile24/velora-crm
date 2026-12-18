@@ -33,11 +33,13 @@ function formatMoney(amount: number, currency: string): string {
 
 interface TenantBillingTabProps {
   detail: PlatformTenantDetail;
+  canManagePlan?: boolean;
   onDetailUpdated: (next: PlatformTenantDetail) => void;
 }
 
 export function TenantBillingTab({
   detail,
+  canManagePlan = true,
   onDetailUpdated,
 }: TenantBillingTabProps) {
   const { locale } = useI18n();
@@ -156,6 +158,7 @@ export function TenantBillingTab({
         </div>
       ) : null}
 
+      {canManagePlan ? (
       <form onSubmit={handlePlanSubmit} className="space-y-4">
         <div>
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">
@@ -297,6 +300,7 @@ export function TenantBillingTab({
           </button>
         </div>
       </form>
+      ) : null}
 
       {/* Payments Table */}
       <section className="space-y-3 border-t border-[var(--border-subtle)] pt-5">
@@ -335,8 +339,9 @@ export function TenantBillingTab({
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {detail.payments.map((payment) => {
                   const canResolve =
-                    payment.status === "PENDING" ||
-                    payment.status === "AWAITING_REVIEW";
+                    payment.provider === "BANK" &&
+                    (payment.status === "PENDING" ||
+                      payment.status === "AWAITING_REVIEW");
                   const busy = resolvingId === payment.id;
                   return (
                     <tr key={payment.id}>

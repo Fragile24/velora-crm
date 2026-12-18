@@ -1,16 +1,15 @@
-# Plan Billing — Stripe, MoMo, and Bank Transfer
+# Plan Billing — Stripe and Bank Transfer
 
 Workspace plans are billed through three channels:
 
 | Channel | Type | Currency | Confirmation |
 | --- | --- | --- | --- |
 | Stripe Checkout | Recurring card subscription | `BILLING_STRIPE_CURRENCY` (default `usd`) | Stripe webhook |
-| MoMo | One-time period purchase | VND | MoMo IPN webhook |
-| Bank transfer | One-time period purchase | VND | Platform billing reviewer confirms |
+| Bank transfer | One-time period purchase | VND | Platform billing reviewer or phone-relay webhook |
 
-Stripe owns renewals for card subscriptions. MoMo and bank transfers activate
-or extend the plan for one period at a time; the workspace returns to Free when
-the paid period ends.
+Stripe owns renewals for card subscriptions. Bank transfers activate or extend
+the plan for one period at a time; the workspace returns to Free when the paid
+period ends.
 
 ## Configuration
 
@@ -26,19 +25,15 @@ BILLING_STRIPE_SECRET_KEY=
 BILLING_STRIPE_WEBHOOK_SECRET=
 BILLING_STRIPE_CURRENCY=usd
 
-BILLING_MOMO_PARTNER_CODE=
-BILLING_MOMO_ACCESS_KEY=
-BILLING_MOMO_SECRET_KEY=
-BILLING_MOMO_API_URL=https://test-payment.momo.vn
-
 BILLING_BANK_BIN=
 BILLING_BANK_NAME=
 BILLING_BANK_ACCOUNT_NUMBER=
 BILLING_BANK_ACCOUNT_NAME=
+BILLING_BANK_WEBHOOK_KEY=
 ```
 
 Prices are defined in `apps/api/src/billing/billing.constants.ts`. Card prices
-use the configured Stripe currency; MoMo and bank always charge the VND price.
+use the configured Stripe currency; bank transfers always charge the VND price.
 
 ## Stripe
 
@@ -58,22 +53,7 @@ Stripe dashboard first).
 
 If Stripe does not support the configured presentment currency for recurring
 prices, use `BILLING_STRIPE_CURRENCY=usd` (the default) and keep the VND prices
-for MoMo and bank transfer.
-
-## MoMo
-
-1. Register a MoMo business account and open the sandbox at
-   https://developers.momo.vn.
-2. Copy the partner code, access key, and secret key into the matching
-   `BILLING_MOMO_*` variables.
-3. Point the IPN URL at `${API_PUBLIC_URL}/api/billing/webhooks/momo`. MoMo
-   requires a public HTTPS address, so use a tunnel while developing.
-4. Keep `BILLING_MOMO_API_URL=https://test-payment.momo.vn` for sandbox and
-   switch it to `https://payment.momo.vn` in production.
-
-Payments use `requestType=captureWallet`. The IPN signature is verified with
-HMAC-SHA256 before any plan change, and repeated deliveries are ignored through
-the `billing_events` table.
+for bank transfer.
 
 ## Bank transfer (VietQR)
 
@@ -84,13 +64,47 @@ account name, and display name. Each payment gets a short reference such as
 The Billing tab shows a VietQR image (served by `img.vietqr.io`), the amount,
 account details, and the note. The customer sends the transfer and clicks
 "I've transferred". A configured billing reviewer (`BILLING_ADMIN_EMAILS` or
-`PLATFORM_ADMIN_EMAILS`) then confirms or rejects it (from the workspace's
+`PLATFORM_ADMIN_EMAILS`) can then confirm or reject it (from the workspace's
 Billing tab or `/platform-admin`). Confirming activates the plan immediately;
 rejecting closes the payment without changing the plan.
 
-Bank reconciliation is manual. To automate it, add a provider callback that
-matches the transfer note to `billing_payments.reference` and calls the same
-confirm path.
+### Automatic confirmation from phone notifications (DIY relay)
+
+For a single bank account on Android, a lightweight relay can forward Agribank
+transaction notifications to `POST /api/billing/webhooks/bank`:
+
+1. Set a random secret in `BILLING_BANK_WEBHOOK_KEY`, then restart the API.
+2. On an Android phone with the Agribank app, install MacroDroid and grant it
+   notification access. Keep the Agribank app signed in with balance-change
+   notifications enabled.
+3. Create a macro:
+   - Trigger: **Notification received** → Agribank app → message contains `VND`
+     (or `đ`).
+   - Action: **HTTP request** → `POST`
+     `https://<your-api-domain>/api/billing/webhooks/bank` (for local testing,
+     use a tunnel or your PC's LAN URL).
+   - Headers: `Content-Type: application/json` and
+     `X-Velora-Webhook-Key: <BILLING_BANK_WEBHOOK_KEY>`.
+   - Body (JSON):
+     ```json
+     {"accountNumber":"9704051028195496","text":"{notification_message}"}
+     ```
+     Optionally add `"transactionId"` for exact deduplication, or structured
+     `"amount"`, `"content"`, and `"transferType":"in"` fields.
+4. When a notification arrives, the endpoint checks the webhook key and account
+   number, extracts the amount (preferring a `+amount VND` match) and the `VL...`
+   reference from the notification text, rejects amount mismatches, deduplicates
+   by transaction id (or a hash of the notification), and activates the payment
+   atomically. Unrelated or outgoing notifications return `{"success": true}`
+   without changing any plan.
+
+This relay only runs for notifications delivered to that phone, so manual
+reviewer confirmation remains available as a fallback. iOS does not expose other
+apps' notifications to automations.
+
+Bank reconciliation without any relay is manual. To automate it differently, add
+a provider callback that matches the transfer note to
+`billing_payments.reference` and calls the same confirm path.
 
 ## Permissions and audit
 
@@ -107,8 +121,12 @@ organization audit log and shown in the Audit tab.
 - Prices and amounts are chosen on the server; the client only sends a plan,
   interval, and provider.
 - Stripe signatures are verified against the raw request body
-  (`rawBody: true` in `main.ts`), and MoMo signatures use the documented
-  canonical field order.
+  (`rawBody: true` in `main.ts`).
+- The bank relay webhook requires a constant-time checked API key header, verifies
+  the receiving account and exact VND amount, and ignores outgoing or unrelated
+  notifications.
+- A tenant-safe `SECURITY DEFINER` resolver maps a bank-transfer reference to a
+  payment without relaxing row-level security on `billing_payments`.
 - Webhook deliveries are deduplicated in `billing_events` and failed deliveries
   are retried by the provider.
 - Payment activation is claimed atomically, so repeated clicks or webhook
@@ -120,4 +138,6 @@ organization audit log and shown in the Audit tab.
 
 - Refunds and tax invoices are not implemented.
 - Paid periods automatically expire and revert to Starter both on workspace entry (`TenantGuard`) and when opening billing (`BillingRepository.expireIfNeeded`).
-- Bank transfers require a platform billing reviewer (`BILLING_ADMIN_EMAILS` or `PLATFORM_ADMIN_EMAILS`) to confirm the transfer.
+- Bank transfers without the phone relay or another provider callback require a
+  platform billing reviewer (`BILLING_ADMIN_EMAILS` or `PLATFORM_ADMIN_EMAILS`)
+  to confirm the transfer.

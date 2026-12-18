@@ -162,13 +162,20 @@ export class DocumentsService {
       throw new BadRequestException('Documents must be 5 MB or smaller');
     }
 
-    const createDocument = async () => {
-      await this.entitlements?.assertStorageCapacity(actualSize);
+    const createDocument = async (
+      tx?: import('../database/tenant-db.service.js').TenantTransactionClient,
+      tenantId?: string,
+    ) => {
+      if (tx) {
+        await this.entitlements?.assertStorageCapacity(actualSize, undefined, tx);
+      } else {
+        await this.entitlements?.assertStorageCapacity(actualSize);
+      }
 
       const data = new Uint8Array(file.buffer.byteLength);
       data.set(file.buffer);
 
-      return this.documentsRepository.create({
+      const input = {
         entityType,
         entityId,
         name: normalizeFileName(file.originalname),
@@ -176,7 +183,10 @@ export class DocumentsService {
         sizeBytes: actualSize,
         data,
         uploadedById: actor.userId,
-      });
+      };
+      return tx
+        ? this.documentsRepository.create(input, tx, tenantId)
+        : this.documentsRepository.create(input);
     };
 
     const document =

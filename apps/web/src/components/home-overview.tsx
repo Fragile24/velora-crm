@@ -224,6 +224,7 @@ export function HomeOverview() {
   const [refreshTick, setRefreshTick] = useState(0);
 
   const homeData = canReadAnalytics ? rawHomeData : null;
+  const displayCurrency = homeData?.currency ?? currency;
   const loading = canReadAnalytics && rawLoading;
   const loadError = canReadAnalytics ? rawLoadError : null;
 
@@ -339,7 +340,7 @@ export function HomeOverview() {
               </p>
               <p className="mt-2 text-3xl font-semibold text-slate-900 tabular-nums">
                 {homeData
-                  ? formatMetricValue(homeData.kpis.openPipelineValue, "currency", true, currency, locale)
+                  ? formatMetricValue(homeData.kpis.openPipelineValue, "currency", true, displayCurrency, locale)
                   : "—"}
               </p>
               <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
@@ -359,7 +360,7 @@ export function HomeOverview() {
               </p>
               <p className="mt-2 text-3xl font-semibold text-slate-900 tabular-nums">
                 {homeData
-                  ? formatMetricValue(homeData.kpis.closedWonValue, "currency", true, currency, locale)
+                  ? formatMetricValue(homeData.kpis.closedWonValue, "currency", true, displayCurrency, locale)
                   : "—"}
               </p>
               <p className="mt-1.5 text-xs text-emerald-700 tabular-nums">
@@ -465,7 +466,7 @@ export function HomeOverview() {
                             <span className="text-slate-500">({stage.count})</span>
                           </span>
                           <span className="font-semibold text-slate-900 tabular-nums">
-                            {formatMetricValue(stage.value, "currency", true, currency, locale)}
+                            {formatMetricValue(stage.value, "currency", true, displayCurrency, locale)}
                           </span>
                         </div>
                         <div className="h-2 overflow-hidden rounded-full bg-slate-100">
@@ -520,7 +521,7 @@ export function HomeOverview() {
                         </p>
                       </div>
                       <span className="shrink-0 text-sm font-semibold text-slate-900 tabular-nums">
-                        {formatMetricValue(deal.value, "currency", true, currency, locale)}
+                        {formatMetricValue(deal.value, "currency", true, displayCurrency, locale)}
                       </span>
                     </li>
                   ))}

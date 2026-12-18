@@ -101,7 +101,7 @@ export interface PlatformTenantRole {
 export interface PlatformTenantPayment {
   id: string;
   reference: string;
-  provider: "STRIPE" | "MOMO" | "BANK";
+  provider: "STRIPE" | "BANK";
   status: BillingPaymentStatusCode;
   plan: TenantPlanCode;
   interval: BillingIntervalCode;
@@ -145,7 +145,7 @@ export interface PlatformTenantDetail {
     id: string;
     plan: TenantPlanCode;
     status: BillingSubStatusCode;
-    provider: "STRIPE" | "MOMO" | "BANK" | null;
+    provider: "STRIPE" | "BANK" | null;
     interval: BillingIntervalCode | null;
     currentPeriodStart: string | null;
     currentPeriodEnd: string | null;
@@ -153,7 +153,7 @@ export interface PlatformTenantDetail {
     stripeCustomerId: string | null;
     stripeSubscriptionId: string | null;
   } | null;
-  counts: {
+  counts?: {
     leads: number;
     contacts: number;
     accounts: number;
@@ -165,12 +165,12 @@ export interface PlatformTenantDetail {
     dashboards: number;
     storageBytes: number;
   };
-  diagnostics: TenantDiagnosticIssue[];
-  roles: PlatformTenantRole[];
-  members: PlatformTenantMember[];
-  invitations: PlatformTenantInvitation[];
+  diagnostics?: TenantDiagnosticIssue[];
+  roles?: PlatformTenantRole[];
+  members?: PlatformTenantMember[];
+  invitations?: PlatformTenantInvitation[];
   payments: PlatformTenantPayment[];
-  auditLogs: PlatformTenantAudit[];
+  auditLogs?: PlatformTenantAudit[];
 }
 
 export interface PlatformUserListItem {
