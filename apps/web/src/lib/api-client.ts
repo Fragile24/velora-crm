@@ -155,6 +155,18 @@ function deriveInvalidationPrefixes(mutationPath: string): string[] | undefined 
     resource === "meetings" ||
     resource === "campaigns"
   ) {
+    const related = segments[3];
+    if (
+      resource === "leads" &&
+      (related === "campaigns" || related === "deals")
+    ) {
+      prefixes.push(`/api/${related}`);
+    } else if (
+      (resource === "campaigns" || resource === "deals") &&
+      related === "leads"
+    ) {
+      prefixes.push("/api/leads");
+    }
     prefixes.push("/api/analytics", "/api/billing", "/api/history");
   } else if (resource === "documents") {
     prefixes.push("/api/billing");

@@ -48,8 +48,10 @@ export function ActivityDetailView({
   activityId: string;
 }) {
   const router = useRouter();
-  const { tenantSlug } = useTenant();
+  const { tenantSlug, can } = useTenant();
   const { t, tr, locale, formatDate, formatDateTime } = useI18n();
+  const canUpdate = can("activities:update");
+  const canDelete = can("activities:delete");
   const config = useMemo(
     () => getLocalizedActivityModuleConfig(moduleType, locale),
     [moduleType, locale],
@@ -174,27 +176,31 @@ export function ActivityDetailView({
               <PrinterIcon className="h-4 w-4" aria-hidden="true" />
               <span>{tr("Print", "In")}</span>
             </Button>
-            <Button
-              render={
-                <Link href={`${config.basePath}/${activity.id}/edit`} />
-              }
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
-            >
-              <PencilIcon className="h-4 w-4" aria-hidden="true" />
-              <span>
-                {tr(
-                  `Edit ${config.singular}`,
-                  `Chỉnh sửa ${config.singular.toLowerCase()}`,
-                )}
-              </span>
-            </Button>
-            <Button
-              onClick={() => setDeleteOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-sm font-medium text-red-600 hover:bg-red-50"
-            >
-              <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-              <span>{tr("Delete", "Xóa")}</span>
-            </Button>
+            {canUpdate ? (
+              <Button
+                render={
+                  <Link href={`${config.basePath}/${activity.id}/edit`} />
+                }
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
+              >
+                <PencilIcon className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {tr(
+                    `Edit ${config.singular}`,
+                    `Chỉnh sửa ${config.singular.toLowerCase()}`,
+                  )}
+                </span>
+              </Button>
+            ) : null}
+            {canDelete ? (
+              <Button
+                onClick={() => setDeleteOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-sm font-medium text-red-600 hover:bg-red-50"
+              >
+                <Trash2Icon className="h-4 w-4" aria-hidden="true" />
+                <span>{tr("Delete", "Xóa")}</span>
+              </Button>
+            ) : null}
           </div>
         </div>
       </div>
@@ -339,20 +345,22 @@ export function ActivityDetailView({
         </DetailTabs>
       </div>
 
-      <ConfirmDeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        title={tr(`Delete ${activity.subject}?`, `Xóa ${activity.subject}?`)}
-        description={tr(
-          `This permanently deletes this ${config.singular.toLowerCase()} from the workspace.`,
-          `Thao tác này sẽ xóa vĩnh viễn ${config.singular.toLowerCase()} này khỏi không gian làm việc.`,
-        )}
-        confirmLabel={tr(
-          `Delete ${config.singular}`,
-          `Xóa ${config.singular.toLowerCase()}`,
-        )}
-        onConfirm={handleDelete}
-      />
+      {canDelete ? (
+        <ConfirmDeleteDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          title={tr(`Delete ${activity.subject}?`, `Xóa ${activity.subject}?`)}
+          description={tr(
+            `This permanently deletes this ${config.singular.toLowerCase()} from the workspace.`,
+            `Thao tác này sẽ xóa vĩnh viễn ${config.singular.toLowerCase()} này khỏi không gian làm việc.`,
+          )}
+          confirmLabel={tr(
+            `Delete ${config.singular}`,
+            `Xóa ${config.singular.toLowerCase()}`,
+          )}
+          onConfirm={handleDelete}
+        />
+      ) : null}
     </div>
   );
 }

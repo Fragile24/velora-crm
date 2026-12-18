@@ -2,6 +2,7 @@
 
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
+import { Input } from "@ui-sdk/react/input";
 import {
   Select,
   SelectContent,
@@ -92,10 +93,13 @@ export function LocalizationPanel({
     () => getLocalizedCurrencyOptions(locale),
     [locale],
   );
-  const timezoneItems = useMemo(
-    () => getLocalizedTimezoneOptions(locale),
-    [locale],
-  );
+  const timezoneItems = useMemo(() => {
+    const base = getLocalizedTimezoneOptions(locale);
+    if (timezone && !base.some((item) => item.value === timezone)) {
+      return [{ value: timezone, label: timezone }, ...base];
+    }
+    return base;
+  }, [locale, timezone]);
   const timeFormatItems = useMemo(
     () => getLocalizedTimeFormatOptions(locale),
     [locale],
@@ -139,7 +143,7 @@ export function LocalizationPanel({
     try {
       const updated = await updateOrganizationSettings(tenantSlug, {
         defaultLocale,
-        timezone,
+        timezone: timezone.trim(),
         defaultCurrency,
         dateFormat,
         timeFormat,
@@ -382,6 +386,14 @@ export function LocalizationPanel({
                   ))}
                 </SelectContent>
               </Select>
+              <Input
+                aria-label={tr("Custom IANA timezone", "Múi giờ IANA tùy chỉnh")}
+                value={timezone}
+                onValueChange={(next) => setTimezone(next)}
+                placeholder="Europe/Madrid"
+                disabled={!canEditOrg}
+                className="mt-2 h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 disabled:bg-slate-100"
+              />
               <FieldDescription className="text-xs text-slate-500">
                 {tr(
                   "Used for audit trails, invitation expiration dates, and meeting schedules.",

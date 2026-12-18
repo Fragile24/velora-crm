@@ -65,6 +65,7 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 interface BulkActionBarProps {
   selectedCount: number;
+  selectedOnPageCount?: number;
   pageCount: number;
   totalMatching: number;
   selectAllMatching: boolean;
@@ -76,6 +77,7 @@ interface BulkActionBarProps {
 
 export function BulkActionBar({
   selectedCount,
+  selectedOnPageCount,
   pageCount,
   totalMatching,
   selectAllMatching,
@@ -91,6 +93,7 @@ export function BulkActionBar({
 
   const isOpen = selectedCount > 0 || selectAllMatching;
   const effectiveCount = selectAllMatching ? totalMatching : selectedCount;
+  const pageSelectedCount = selectedOnPageCount ?? selectedCount;
 
   const [lastVisibleCount, setLastVisibleCount] = useState(effectiveCount);
   if (effectiveCount > 0 && effectiveCount !== lastVisibleCount) {
@@ -115,7 +118,8 @@ export function BulkActionBar({
     isOpen &&
     bulkActionsEnabled &&
     !selectAllMatching &&
-    selectedCount === pageCount &&
+    pageCount > 0 &&
+    pageSelectedCount === pageCount &&
     totalMatching > pageCount;
 
   const showSelectAllBanner = canExpandToAll || selectAllMatching;

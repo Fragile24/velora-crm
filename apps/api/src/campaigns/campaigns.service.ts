@@ -162,9 +162,11 @@ export class CampaignsService {
       throw new BadRequestException('Request body must be an object');
     }
     const format = dto.format === 'json' ? 'json' : 'csv';
-    const target: ResolvedBulkTarget = dto.ids !== undefined
-      ? { ids: this.dedupeIds(dto.ids) }
-      : { filters: parseCampaignFilterParams(dto.filters, true) };
+    const target: ResolvedBulkTarget = dto.selectAllMatching
+      ? { filters: parseCampaignFilterParams(dto.filters, true) }
+      : dto.ids !== undefined
+        ? { ids: this.dedupeIds(dto.ids) }
+        : { filters: parseCampaignFilterParams(dto.filters, true) };
 
     const sortBy: CampaignSortField = CAMPAIGN_SORT_FIELDS.includes(
       dto.sortBy as CampaignSortField,
@@ -223,7 +225,9 @@ export class CampaignsService {
   private normalizeOptionalString(value: unknown): string | null | undefined {
     if (value === undefined) return undefined;
     if (value === null) return null;
-    if (typeof value !== 'string') return null;
+    if (typeof value !== 'string') {
+      throw new BadRequestException('Value must be a string');
+    }
     const trimmed = value.trim();
     return trimmed ? trimmed : null;
   }
@@ -233,14 +237,27 @@ export class CampaignsService {
     fieldName: string,
   ): number | null | undefined {
     if (value === undefined) return undefined;
-    if (value === null || value === '') return null;
-    const parsed = Number(value);
+    if (value === null) return null;
+    let parsed: number;
+    if (typeof value === 'number') {
+      parsed = value;
+    } else if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) {
+        throw new BadRequestException(
+          `${fieldName} must be a non-negative number`,
+        );
+      }
+      parsed = Number(trimmed);
+    } else {
+      throw new BadRequestException(`${fieldName} must be a non-negative number`);
+    }
     if (!Number.isFinite(parsed) || parsed < 0) {
       throw new BadRequestException(
         `${fieldName} must be a non-negative number`,
       );
     }
-    if (parsed >= 1e13) {
+    if (parsed > 9_999_999_999_999.99) {
       throw new BadRequestException(`${fieldName} is out of range`);
     }
     return parsed;

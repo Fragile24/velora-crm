@@ -377,7 +377,7 @@ export async function runTenantRepairAction(
         };
       }
 
-      if (tenant.plan !== sub.plan && sub.status !== 'PAST_DUE') {
+      if (tenant.plan !== sub.plan) {
         await tx.tenant.update({
           where: { id: tenantId },
           data: { plan: sub.plan },

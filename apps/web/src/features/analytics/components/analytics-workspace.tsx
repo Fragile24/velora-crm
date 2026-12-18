@@ -297,6 +297,8 @@ export function AnalyticsWorkspace() {
         tenantSlug,
       );
       syncSummary(updated);
+      setLoadingDetail(true);
+      setRefreshTick((n) => n + 1);
       toast.success(
         locale === "vi"
           ? `Đã cập nhật bảng điều khiển "${updated.name}"`

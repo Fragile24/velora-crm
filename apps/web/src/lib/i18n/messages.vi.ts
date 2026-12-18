@@ -229,6 +229,8 @@ export const VI: TranslationDictionary = {
     "Tài khoản này không phải thành viên hoạt động của không gian làm việc nào.",
   "auth.oauth.failed":
     "Không thể hoàn tất đăng nhập. Vui lòng thử lại.",
+  "auth.oauth.unavailable":
+    "Phương thức đăng nhập này tạm thời không khả dụng. Vui lòng thử lại.",
   "account.title": "Tài khoản của tôi",
   "account.back": "Quay lại không gian làm việc",
   "account.loading": "Đang tải tài khoản của bạn…",
@@ -261,6 +263,9 @@ export const VI: TranslationDictionary = {
   "account.password.failed": "Không thể đổi mật khẩu của bạn.",
   "account.password.tooShort": "Mật khẩu mới phải có ít nhất 8 ký tự.",
   "account.password.mismatch": "Mật khẩu mới không khớp.",
+  "account.password.currentRequired": "Vui lòng nhập mật khẩu hiện tại.",
+  "account.password.weak": "Mật khẩu mới phải có ít nhất một chữ cái và một chữ số.",
+  "account.password.tooLong": "Mật khẩu mới tối đa 128 ký tự.",
   "account.password.note":
     "Đổi mật khẩu sẽ kết thúc mọi phiên hoạt động khác của tài khoản này.",
   "account.session.title": "Phiên hoạt động",

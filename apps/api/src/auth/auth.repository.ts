@@ -99,9 +99,9 @@ export class AuthRepository {
 
       const linked = await tx.userOAuthAccount.upsert({
         where: {
-          provider_providerAccountId: {
+          userId_provider: {
+            userId: user.id,
             provider: input.provider,
-            providerAccountId: input.providerAccountId,
           },
         },
         create: {
@@ -110,7 +110,10 @@ export class AuthRepository {
           providerAccountId: input.providerAccountId,
           email: input.email,
         },
-        update: {},
+        update: {
+          providerAccountId: input.providerAccountId,
+          email: input.email,
+        },
         include: { user: { select: USER_AUTH_SELECT } },
       });
 

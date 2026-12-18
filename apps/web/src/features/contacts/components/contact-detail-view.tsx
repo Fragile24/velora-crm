@@ -40,8 +40,10 @@ import type { ContactRecord } from "../contacts.types";
 
 export function ContactDetailView({ contactId }: { contactId: string }) {
   const router = useRouter();
-  const { tenantSlug } = useTenant();
+  const { tenantSlug, can } = useTenant();
   const { tr, locale } = useI18n();
+  const canUpdate = can("contacts:update");
+  const canDelete = can("contacts:delete");
   const [contact, setContact] = useState<ContactRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -153,20 +155,24 @@ export function ContactDetailView({ contactId }: { contactId: string }) {
               <PrinterIcon className="h-4 w-4" aria-hidden="true" />
               <span>{tr("Print", "In")}</span>
             </Button>
-            <Button
-              render={<Link href={`/contacts/${contact.id}/edit`} />}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
-            >
-              <PencilIcon className="h-4 w-4" aria-hidden="true" />
-              <span>{tr("Edit Contact", "Chỉnh sửa liên hệ")}</span>
-            </Button>
-            <Button
-              onClick={() => setDeleteOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-sm font-medium text-red-600 hover:bg-red-50"
-            >
-              <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-              <span>{tr("Delete", "Xóa")}</span>
-            </Button>
+            {canUpdate ? (
+              <Button
+                render={<Link href={`/contacts/${contact.id}/edit`} />}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
+              >
+                <PencilIcon className="h-4 w-4" aria-hidden="true" />
+                <span>{tr("Edit Contact", "Chỉnh sửa liên hệ")}</span>
+              </Button>
+            ) : null}
+            {canDelete ? (
+              <Button
+                onClick={() => setDeleteOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-sm font-medium text-red-600 hover:bg-red-50"
+              >
+                <Trash2Icon className="h-4 w-4" aria-hidden="true" />
+                <span>{tr("Delete", "Xóa")}</span>
+              </Button>
+            ) : null}
           </div>
         </div>
       </div>
@@ -312,17 +318,19 @@ export function ContactDetailView({ contactId }: { contactId: string }) {
         </DetailTabs>
       </div>
 
-      <ConfirmDeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        title={tr(`Delete ${contact.fullName}?`, `Xóa ${contact.fullName}?`)}
-        description={tr(
-          "This permanently deletes this contact from the workspace.",
-          "Thao tác này sẽ xóa vĩnh viễn liên hệ này khỏi không gian làm việc.",
-        )}
-        confirmLabel={tr("Delete Contact", "Xóa liên hệ")}
-        onConfirm={handleDelete}
-      />
+      {canDelete ? (
+        <ConfirmDeleteDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          title={tr(`Delete ${contact.fullName}?`, `Xóa ${contact.fullName}?`)}
+          description={tr(
+            "This permanently deletes this contact from the workspace.",
+            "Thao tác này sẽ xóa vĩnh viễn liên hệ này khỏi không gian làm việc.",
+          )}
+          confirmLabel={tr("Delete Contact", "Xóa liên hệ")}
+          onConfirm={handleDelete}
+        />
+      ) : null}
     </div>
   );
 }

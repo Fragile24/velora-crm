@@ -153,26 +153,46 @@ export function unlinkLeadFromDeal(
   });
 }
 
+async function fetchAllPages<T>(
+  resource: string,
+  sortBy: string,
+  sortOrder: "asc" | "desc",
+  tenantSlug: string,
+  signal?: AbortSignal,
+): Promise<T[]> {
+  const items: T[] = [];
+  let page = 1;
+  while (page <= 100) {
+    const response = await apiFetch<{
+      items: T[];
+      meta?: { pageCount?: number; total?: number };
+    }>(
+      `/api/${resource}?page=${page}&pageSize=100&sortBy=${sortBy}&sortOrder=${sortOrder}`,
+      { tenantSlug, signal },
+    );
+    items.push(...response.items);
+    const pageCount = Math.max(1, response.meta?.pageCount ?? 1);
+    if (page >= pageCount || response.items.length === 0) break;
+    page += 1;
+  }
+  return items;
+}
+
 export function listCampaignLinkOptions(
   tenantSlug: string,
   signal?: AbortSignal,
   locale: LocaleCode = "en",
 ): Promise<RecordLinkOption[]> {
-  return apiFetch<{
-    items: {
-      id: string;
-      name: string;
-      type: CampaignType;
-      status: CampaignStatus;
-    }[];
-  }>("/api/campaigns?page=1&pageSize=100&sortBy=name&sortOrder=asc", {
-    tenantSlug,
-    signal,
-  }).then((response) =>
-    response.items.map((campaign) => ({
+  return fetchAllPages<{
+    id: string;
+    name: string;
+    type: CampaignType;
+    status: CampaignStatus;
+  }>("campaigns", "name", "asc", tenantSlug, signal).then((items) =>
+    items.map((campaign) => ({
       id: campaign.id,
       label: campaign.name,
-      description: `${getCampaignTypeLabel(campaign.type, locale)} · ${getCampaignStatusLabel(campaign.status, locale)}`,
+      description: `${getCampaignTypeLabel(campaign.type, locale)} ? ${getCampaignStatusLabel(campaign.status, locale)}`,
     })),
   );
 }
@@ -182,23 +202,18 @@ export function listDealLinkOptions(
   signal?: AbortSignal,
   locale: LocaleCode = "en",
 ): Promise<RecordLinkOption[]> {
-  return apiFetch<{
-    items: {
-      id: string;
-      title: string;
-      stage: DealStage;
-      accountName: string | null;
-    }[];
-  }>("/api/deals?page=1&pageSize=100&sortBy=createdAt&sortOrder=desc", {
-    tenantSlug,
-    signal,
-  }).then((response) =>
-    response.items.map((deal) => ({
+  return fetchAllPages<{
+    id: string;
+    title: string;
+    stage: DealStage;
+    accountName: string | null;
+  }>("deals", "createdAt", "desc", tenantSlug, signal).then((items) =>
+    items.map((deal) => ({
       id: deal.id,
       label: deal.title,
       description: [getStageLabel(deal.stage, locale), deal.accountName]
         .filter(Boolean)
-        .join(" · "),
+        .join(" ? "),
     })),
   );
 }
@@ -207,21 +222,16 @@ export function listLeadLinkOptions(
   tenantSlug: string,
   signal?: AbortSignal,
 ): Promise<RecordLinkOption[]> {
-  return apiFetch<{
-    items: {
-      id: string;
-      fullName: string;
-      company: string;
-      email: string | null;
-    }[];
-  }>("/api/leads?page=1&pageSize=100&sortBy=createdAt&sortOrder=desc", {
-    tenantSlug,
-    signal,
-  }).then((response) =>
-    response.items.map((lead) => ({
+  return fetchAllPages<{
+    id: string;
+    fullName: string;
+    company: string;
+    email: string | null;
+  }>("leads", "createdAt", "desc", tenantSlug, signal).then((items) =>
+    items.map((lead) => ({
       id: lead.id,
       label: lead.fullName,
-      description: [lead.company, lead.email].filter(Boolean).join(" · "),
+      description: [lead.company, lead.email].filter(Boolean).join(" ? "),
     })),
   );
 }

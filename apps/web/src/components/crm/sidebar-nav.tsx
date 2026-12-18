@@ -172,11 +172,13 @@ const ALL_NAV_ITEMS: readonly NavItemDef[] = SIDEBAR_NAV_GROUPS.flatMap(
 export function ActiveRouteTitle() {
   const pathname = usePathname();
   const { t } = useI18n();
-  if (pathname.startsWith("/account")) {
+  if (pathname === "/account" || pathname.startsWith("/account/")) {
     return <span>{t("header.myAccount")}</span>;
   }
   const matched = ALL_NAV_ITEMS.find((item) =>
-    item.href === "/" ? pathname === "/" : pathname.startsWith(item.href),
+    item.href === "/"
+      ? pathname === "/"
+      : pathname === item.href || pathname.startsWith(`${item.href}/`),
   );
   return <span>{matched ? t(matched.labelKey) : "Velora CRM"}</span>;
 }
@@ -248,7 +250,8 @@ export function SidebarNavList({
                 const isActive =
                   item.href === "/"
                     ? pathname === "/"
-                    : pathname.startsWith(item.href);
+                    : pathname === item.href ||
+                      pathname.startsWith(`${item.href}/`);
 
                 if (collapsed) {
                   return (

@@ -242,9 +242,11 @@ export class ContactsService {
       throw new BadRequestException('Request body must be an object');
     }
     const format = dto.format === 'json' ? 'json' : 'csv';
-    const target: ResolvedBulkTarget = dto.ids !== undefined
-      ? { ids: this.dedupeIds(dto.ids) }
-      : { filters: parseContactFilterParams(dto.filters, true) };
+    const target: ResolvedBulkTarget = dto.selectAllMatching
+      ? { filters: parseContactFilterParams(dto.filters, true) }
+      : dto.ids !== undefined
+        ? { ids: this.dedupeIds(dto.ids) }
+        : { filters: parseContactFilterParams(dto.filters, true) };
 
     const sortBy: ContactSortField = CONTACT_SORT_FIELDS.includes(
       dto.sortBy as ContactSortField,
@@ -303,7 +305,9 @@ export class ContactsService {
   private normalizeOptionalString(value: unknown): string | null | undefined {
     if (value === undefined) return undefined;
     if (value === null) return null;
-    if (typeof value !== 'string') return null;
+    if (typeof value !== 'string') {
+      throw new BadRequestException('Value must be a string');
+    }
     const trimmed = value.trim();
     return trimmed ? trimmed : null;
   }

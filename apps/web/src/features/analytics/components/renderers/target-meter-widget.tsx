@@ -34,7 +34,7 @@ const STATUS_META: Record<
 };
 
 export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
-  const { tr, locale } = useI18n();
+  const { tr, locale, currency } = useI18n();
   const clampedPct = Math.max(0, Math.min(100, data.percentage));
   const meta = STATUS_META[data.status];
   const statusLabel = tr(meta.labelEn, meta.labelVi);
@@ -48,9 +48,9 @@ export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
               {data.percentage}%
             </p>
             <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-              {formatMetricValue(data.actual, data.unit, true)}{" "}
+              {formatMetricValue(data.actual, data.unit, true, currency, locale)}{" "}
               {tr("of", "trên")}{" "}
-              {formatMetricValue(data.target, data.unit, true)}
+              {formatMetricValue(data.target, data.unit, true, currency, locale)}
             </p>
           </div>
 
@@ -88,7 +88,7 @@ export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
           </span>
           <span className="text-slate-500 tabular-nums">
             {tr("Remaining", "Còn lại")}:{" "}
-            {formatMetricValue(data.remaining, data.unit, true)}
+            {formatMetricValue(data.remaining, data.unit, true, currency, locale)}
           </span>
         </div>
       </div>
@@ -101,11 +101,11 @@ export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
         <div className="flex items-baseline justify-between gap-2">
           <div>
             <p className="text-3xl font-semibold text-slate-900 tabular-nums">
-              {formatMetricValue(data.actual, data.unit, true)}
+              {formatMetricValue(data.actual, data.unit, true, currency, locale)}
             </p>
             <p className="text-xs text-slate-500 tabular-nums">
               {tr("Target", "Mục tiêu")}:{" "}
-              {formatMetricValue(data.target, data.unit, true)}
+              {formatMetricValue(data.target, data.unit, true, currency, locale)}
             </p>
           </div>
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${meta.pillClass}`}>
@@ -133,7 +133,7 @@ export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
 
         <p className="text-xs text-slate-500 tabular-nums">
           {tr("Remaining to goal", "Còn lại để đạt mục tiêu")}:{" "}
-          {formatMetricValue(data.remaining, data.unit, true)}
+          {formatMetricValue(data.remaining, data.unit, true, currency, locale)}
         </p>
       </div>
     );
@@ -188,19 +188,19 @@ export function TargetMeterWidget({ style, data }: TargetMeterWidgetProps) {
         <div>
           <dt className="text-slate-500">{tr("Actual", "Thực tế")}</dt>
           <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
-            {formatMetricValue(data.actual, data.unit, true)}
+            {formatMetricValue(data.actual, data.unit, true, currency, locale)}
           </dd>
         </div>
         <div>
           <dt className="text-slate-500">{tr("Target", "Mục tiêu")}</dt>
           <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
-            {formatMetricValue(data.target, data.unit, true)}
+            {formatMetricValue(data.target, data.unit, true, currency, locale)}
           </dd>
         </div>
         <div>
           <dt className="text-slate-500">{tr("Remaining", "Còn lại")}</dt>
           <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
-            {formatMetricValue(data.remaining, data.unit, true)}
+            {formatMetricValue(data.remaining, data.unit, true, currency, locale)}
           </dd>
         </div>
       </dl>

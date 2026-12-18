@@ -57,8 +57,7 @@ export function SiteReleaseControlCard() {
           getErrorMessage(
             err,
             "Could not load site release status.",
-            "Không thể tải trạng thái phát hành.",
-            locale,
+            "Kh?ng th? t?i tr?ng th?i ph?t h?nh.",
           ),
         );
       })
@@ -68,9 +67,10 @@ export function SiteReleaseControlCard() {
     return () => {
       active = false;
     };
-  }, [locale]);
+  }, []);
 
   const handleToggleRelease = async (nextReleased: boolean) => {
+    if (!status) return;
     setToggling(true);
     setError(null);
     setNotice(null);
@@ -105,6 +105,7 @@ export function SiteReleaseControlCard() {
 
   const handleSaveCopy = async (event: FormEvent) => {
     event.preventDefault();
+    if (!status) return;
     setSavingCopy(true);
     setError(null);
     setNotice(null);
@@ -200,10 +201,11 @@ export function SiteReleaseControlCard() {
           <button
             type="button"
             onClick={() => setEditorOpen((open) => !open)}
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)]"
+            disabled={!status}
+            className="inline-flex h-8 items-center gap-1 rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)] disabled:opacity-50"
           >
             <span>{isVi ? "Tùy chỉnh nội dung" : "Customize message"}</span>
-            {editorOpen ? (
+            {editorOpen && status ? (
               <ChevronUpIcon className="h-3.5 w-3.5" aria-hidden="true" />
             ) : (
               <ChevronDownIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -214,7 +216,7 @@ export function SiteReleaseControlCard() {
             <span>{isVi ? "Phát hành" : "Release"}</span>
             <Switch
               checked={isReleased}
-              disabled={loading || toggling}
+              disabled={loading || toggling || !status}
               onCheckedChange={(checked) => void handleToggleRelease(checked)}
               className="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-[var(--border-control)] bg-[var(--surface-muted)] p-0.5 transition-colors disabled:opacity-50 data-checked:border-[var(--accent)] data-checked:bg-[var(--accent)]"
             >
@@ -250,7 +252,7 @@ export function SiteReleaseControlCard() {
         </div>
       ) : null}
 
-      {editorOpen ? (
+      {editorOpen && status ? (
         <form
           onSubmit={handleSaveCopy}
           className="mt-4 space-y-3 border-t border-[var(--border-subtle)] pt-4"

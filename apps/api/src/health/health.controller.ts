@@ -11,7 +11,7 @@ export class HealthController {
   @Get()
   async getHealth(@Res({ passthrough: true }) res?: Response) {
     const result = await this.healthService.getHealth();
-    if (result.database !== 'connected') {
+    if (result.database !== 'connected' || result.status !== 'ok') {
       res?.status(HttpStatus.SERVICE_UNAVAILABLE);
     }
     return result;

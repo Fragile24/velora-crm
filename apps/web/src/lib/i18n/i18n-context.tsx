@@ -216,16 +216,24 @@ export function I18nProvider({
 
   const setPersonalLocale = useCallback(
     async (next: LocaleCode | null) => {
+      const previousLocale = optimistic?.value ?? null;
+      const previousSaved = readSavedLocale();
       setOptimistic({ scopeKey, value: next });
       persistSavedLocale(next);
-      await apiFetch("/api/organization/me/preferences", {
-        method: "PATCH",
-        tenantSlug,
-        body: { preferredLocale: next },
-      });
-      await onUserLocaleUpdated?.();
+      try {
+        await apiFetch("/api/organization/me/preferences", {
+          method: "PATCH",
+          tenantSlug,
+          body: { preferredLocale: next },
+        });
+        await onUserLocaleUpdated?.();
+      } catch (error) {
+        setOptimistic({ scopeKey, value: previousLocale });
+        persistSavedLocale(previousSaved);
+        throw error;
+      }
     },
-    [onUserLocaleUpdated, scopeKey, tenantSlug],
+    [onUserLocaleUpdated, optimistic?.value, scopeKey, tenantSlug],
   );
 
   const value = useMemo<I18nContextValue>(

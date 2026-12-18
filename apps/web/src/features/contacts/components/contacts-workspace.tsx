@@ -76,9 +76,9 @@ export function ContactsWorkspace() {
   const canCreate = can("contacts:create");
   const canUpdate = can("contacts:update");
   const canDelete = can("contacts:delete");
-  const canBulk = can("contacts:bulk");
+  const canBulk = can("contacts:bulk") && hasFeature("bulkActions");
   const canBulkUpdate = canBulk && canUpdate;
-  const canBulkEmail = canBulk;
+  const canBulkEmail = canBulk && hasFeature("massEmail");
   const canBulkDelete = canBulk && canDelete;
   const canExport = can("contacts:export") && hasFeature("dataExport");
   const hasActionsMenu =
@@ -474,6 +474,11 @@ export function ContactsWorkspace() {
               hasActionsMenu ? (
                 <BulkActionBar
                   selectedCount={selectedIds.length}
+                  selectedOnPageCount={
+                    selectAllMatching
+                      ? contacts.length
+                      : contacts.filter((item) => selectedIds.includes(item.id)).length
+                  }
                   pageCount={contacts.length}
                   totalMatching={total}
                   selectAllMatching={selectAllMatching}

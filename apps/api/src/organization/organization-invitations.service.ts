@@ -77,19 +77,27 @@ export class OrganizationInvitationsService {
 
   async listInvitations(
     query: {
-      status?: string;
-      search?: string;
+      status?: unknown;
+      search?: unknown;
     },
     actor?: ActiveActor,
   ): Promise<OrganizationInvitationResponseDto[]> {
+    const firstString = (value: unknown): string | undefined =>
+      typeof value === 'string'
+        ? value
+        : Array.isArray(value) && typeof value[0] === 'string'
+          ? value[0]
+          : undefined;
+    const statusValue = firstString(query.status);
+    const searchValue = firstString(query.search);
     const requestedStatus =
-      query.status && VALID_STATUSES.has(query.status as InvitationStatus)
-        ? (query.status as InvitationStatus)
+      statusValue && VALID_STATUSES.has(statusValue as InvitationStatus)
+        ? (statusValue as InvitationStatus)
         : undefined;
 
     const invitations = await this.repository.listInvitations({
       status: requestedStatus === 'EXPIRED' ? undefined : requestedStatus,
-      search: query.search?.trim() || undefined,
+      search: searchValue?.trim() || undefined,
     });
 
     const mapped = invitations.map((inv) => this.toResponse(inv, actor));
@@ -202,11 +210,18 @@ export class OrganizationInvitationsService {
   }
 
   async bulkCreateInvitations(
-    input: BulkCreateInvitationsDto,
+    rawInput: BulkCreateInvitationsDto,
     actor?: ActiveActor,
   ): Promise<BulkCreateInvitationsResultDto> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as BulkCreateInvitationsDto);
     if (!Array.isArray(input.emails) || input.emails.length === 0) {
       throw new BadRequestException('Provide at least one email address');
+    }
+    if (input.emails.some((item) => typeof item !== 'string')) {
+      throw new BadRequestException('All email addresses must be strings');
     }
 
     const uniqueEmails = Array.from(
@@ -433,6 +448,12 @@ export class OrganizationInvitationsService {
     }
 
     const { invitation, existingUser } = found;
+    if (
+      invitation.tenant.status !== undefined &&
+      invitation.tenant.status !== 'ACTIVE'
+    ) {
+      throw new ForbiddenException('This organization workspace is suspended');
+    }
     const signedInMatchesEmail = Boolean(
       existingUser && authUser && authUser.id === existingUser.id,
     );
@@ -570,6 +591,13 @@ export class OrganizationInvitationsService {
   }> {
     await this.repository.ensureSystemRoles();
 
+    if (
+      organizationRoleIdInput !== undefined &&
+      organizationRoleIdInput !== null &&
+      typeof organizationRoleIdInput !== 'string'
+    ) {
+      throw new BadRequestException('organizationRoleId must be a string');
+    }
     if (organizationRoleIdInput) {
       const orgRole = await this.repository.findRoleById(
         organizationRoleIdInput,

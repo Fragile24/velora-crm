@@ -34,17 +34,20 @@ describe('HealthController', () => {
     expect(result.service).toBe('velora-crm-api');
     expect(result.tenancy).toBe('row-level-isolation');
     expect(result.database).toBe('connected');
-    expect(result.rlsEnforced).toBe(true);
+    expect('rlsEnforced' in result).toBe(false);
   });
 
-  it('reports rlsEnforced=false when connected as a superuser role', async () => {
+  it('reports degraded and sets 503 when connected as a superuser role', async () => {
     queryRawMock.mockResolvedValue([
       { current_user: 'postgres', rolsuper: true, rolbypassrls: true },
     ]);
+    const statusMock = vi.fn();
 
-    const result = await controller.getHealth();
+    const result = await controller.getHealth({ status: statusMock } as never);
     expect(result.database).toBe('connected');
-    expect(result.rlsEnforced).toBe(false);
+    expect(result.status).toBe('degraded');
+    expect('rlsEnforced' in result).toBe(false);
+    expect(statusMock).toHaveBeenCalledWith(503);
   });
 
   it('reports disconnected and sets 503 status when database query fails', async () => {
@@ -54,7 +57,6 @@ describe('HealthController', () => {
     const result = await controller.getHealth({ status: statusMock } as never);
     expect(result.status).toBe('degraded');
     expect(result.database).toBe('disconnected');
-    expect(result.rlsEnforced).toBeNull();
     expect(statusMock).toHaveBeenCalledWith(503);
   });
 });

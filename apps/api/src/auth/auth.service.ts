@@ -176,22 +176,22 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
+    if (
+      this.launchService &&
+      !isPlatformAdmin(email) &&
+      !(await this.launchService.isSiteReleased())
+    ) {
+      throw new ServiceUnavailableException(
+        'Velora CRM is launching soon. Check back shortly.',
+      );
+    }
+
     const found = await this.repository.findUserForSignIn(email);
     if (!(await verifyPasswordAsync(password, found?.user.passwordHash))) {
       throw new UnauthorizedException('Invalid email or password');
     }
     if (!found) {
       throw new UnauthorizedException('Invalid email or password');
-    }
-
-    if (
-      this.launchService &&
-      !isPlatformAdmin(found.user.email) &&
-      !(await this.launchService.isSiteReleased())
-    ) {
-      throw new ServiceUnavailableException(
-        'Velora CRM is launching soon. Check back shortly.',
-      );
     }
 
     return this.createSignInResult(

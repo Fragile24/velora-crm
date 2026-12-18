@@ -263,9 +263,11 @@ export class LeadsService {
       throw new BadRequestException('Request body must be an object');
     }
     const format = dto.format === 'json' ? 'json' : 'csv';
-    const target: ResolvedBulkTarget = dto.ids !== undefined
-      ? { ids: this.dedupeIds(dto.ids) }
-      : { filters: parseLeadFilterParams(dto.filters, true) };
+    const target: ResolvedBulkTarget = dto.selectAllMatching
+      ? { filters: parseLeadFilterParams(dto.filters, true) }
+      : dto.ids !== undefined
+        ? { ids: this.dedupeIds(dto.ids) }
+        : { filters: parseLeadFilterParams(dto.filters, true) };
 
     const sortBy: LeadSortField = LEAD_SORT_FIELDS.includes(
       dto.sortBy as LeadSortField,
@@ -318,7 +320,9 @@ export class LeadsService {
   private normalizeOptionalString(value: unknown): string | null | undefined {
     if (value === undefined) return undefined;
     if (value === null) return null;
-    if (typeof value !== 'string') return null;
+    if (typeof value !== 'string') {
+      throw new BadRequestException('Value must be a string');
+    }
     const trimmed = value.trim();
     return trimmed ? trimmed : null;
   }
@@ -329,8 +333,21 @@ export class LeadsService {
     integerOnly = false,
   ): number | null | undefined {
     if (value === undefined) return undefined;
-    if (value === null || value === '') return null;
-    const parsed = Number(value);
+    if (value === null) return null;
+    let parsed: number;
+    if (typeof value === 'number') {
+      parsed = value;
+    } else if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) {
+        throw new BadRequestException(
+          `${fieldName} must be a non-negative number`,
+        );
+      }
+      parsed = Number(trimmed);
+    } else {
+      throw new BadRequestException(`${fieldName} must be a non-negative number`);
+    }
     if (!Number.isFinite(parsed) || parsed < 0) {
       throw new BadRequestException(
         `${fieldName} must be a non-negative number`,
@@ -340,7 +357,7 @@ export class LeadsService {
     if (integerOnly && normalized > 2_147_483_647) {
       throw new BadRequestException(`${fieldName} is out of range`);
     }
-    if (!integerOnly && normalized >= 1e13) {
+    if (!integerOnly && normalized > 9_999_999_999_999.99) {
       throw new BadRequestException(`${fieldName} is out of range`);
     }
     return normalized;

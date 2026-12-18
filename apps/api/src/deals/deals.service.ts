@@ -154,9 +154,11 @@ export class DealsService {
       throw new BadRequestException('Request body must be an object');
     }
     const format = dto.format === 'json' ? 'json' : 'csv';
-    const target: ResolvedBulkTarget = dto.ids !== undefined
-      ? { ids: this.dedupeIds(dto.ids) }
-      : { filters: parseDealFilterParams(dto.filters, true) };
+    const target: ResolvedBulkTarget = dto.selectAllMatching
+      ? { filters: parseDealFilterParams(dto.filters, true) }
+      : dto.ids !== undefined
+        ? { ids: this.dedupeIds(dto.ids) }
+        : { filters: parseDealFilterParams(dto.filters, true) };
 
     const sortBy: DealSortField = DEAL_SORT_FIELDS.includes(
       dto.sortBy as DealSortField,
@@ -215,7 +217,9 @@ export class DealsService {
   private normalizeOptionalString(value: unknown): string | null | undefined {
     if (value === undefined) return undefined;
     if (value === null) return null;
-    if (typeof value !== 'string') return null;
+    if (typeof value !== 'string') {
+      throw new BadRequestException('Value must be a string');
+    }
     const trimmed = value.trim();
     return trimmed ? trimmed : null;
   }
@@ -236,8 +240,21 @@ export class DealsService {
 
   private normalizeValueCents(value: unknown): number | undefined {
     if (value === undefined) return undefined;
-    if (value === null || value === '') return 0;
-    const parsed = Number(value);
+    if (value === null) return 0;
+    let parsed: number;
+    if (typeof value === 'number') {
+      parsed = value;
+    } else if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) {
+        throw new BadRequestException(
+          'Deal value must be a non-negative number',
+        );
+      }
+      parsed = Number(trimmed);
+    } else {
+      throw new BadRequestException('Deal value must be a non-negative number');
+    }
     if (!Number.isFinite(parsed) || parsed < 0) {
       throw new BadRequestException(
         'Deal value must be a non-negative number',

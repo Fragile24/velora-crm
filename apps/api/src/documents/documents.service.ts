@@ -188,12 +188,30 @@ export class DocumentsService {
   }
 
   async download(id: string, actor?: ActiveActor) {
+    const effectiveActor = actor ?? this.tenantContext?.getActor();
+    if (
+      Array.isArray(effectiveActor?.permissions) &&
+      typeof this.documentsRepository.findEntityTypeById === 'function'
+    ) {
+      const entityType =
+        await this.documentsRepository.findEntityTypeById(id);
+      if (!entityType) {
+        throw new NotFoundException('Document not found');
+      }
+      this.assertEntityAccess(entityType, effectiveActor);
+      const document = await this.documentsRepository.findForDownload(id);
+      if (!document) {
+        throw new NotFoundException('Document not found');
+      }
+      return document;
+    }
+
     const document = await this.documentsRepository.findForDownload(id);
     if (!document) {
       throw new NotFoundException('Document not found');
     }
     if ('entityType' in document && document.entityType) {
-      this.assertEntityAccess(document.entityType, actor);
+      this.assertEntityAccess(document.entityType, effectiveActor);
     }
     return document;
   }

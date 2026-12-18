@@ -369,8 +369,20 @@ function SecurityCard({ tenantSlug }: { tenantSlug: string }) {
     event.preventDefault();
     setError(null);
 
+    if (!currentPassword) {
+      setError(t("account.password.currentRequired"));
+      return;
+    }
     if (newPassword.length < 8) {
       setError(t("account.password.tooShort"));
+      return;
+    }
+    if (newPassword.length > 128) {
+      setError(t("account.password.tooLong"));
+      return;
+    }
+    if (!/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setError(t("account.password.weak"));
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -388,8 +400,12 @@ function SecurityCard({ tenantSlug }: { tenantSlug: string }) {
       setNewPassword("");
       setConfirmPassword("");
       toast.success(t("account.password.updated"));
-    } catch {
-      setError(t("account.password.failed"));
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : t("account.password.failed"),
+      );
     } finally {
       setSaving(false);
     }

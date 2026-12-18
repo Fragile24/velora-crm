@@ -73,9 +73,9 @@ export function LeadsWorkspace() {
   const canCreate = can("leads:create");
   const canUpdate = can("leads:update");
   const canDelete = can("leads:delete");
-  const canBulk = can("leads:bulk");
+  const canBulk = can("leads:bulk") && hasFeature("bulkActions");
   const canBulkUpdate = canBulk && canUpdate;
-  const canBulkEmail = canBulk;
+  const canBulkEmail = canBulk && hasFeature("massEmail");
   const canBulkDelete = canBulk && canDelete;
   const canExport = can("leads:export") && hasFeature("dataExport");
   const hasActionsMenu =
@@ -458,6 +458,11 @@ export function LeadsWorkspace() {
               hasActionsMenu ? (
                 <BulkActionBar
                   selectedCount={selectedIds.length}
+                  selectedOnPageCount={
+                    selectAllMatching
+                      ? leads.length
+                      : leads.filter((item) => selectedIds.includes(item.id)).length
+                  }
                   pageCount={leads.length}
                   totalMatching={total}
                   selectAllMatching={selectAllMatching}

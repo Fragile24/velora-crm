@@ -74,11 +74,13 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([
+    void Promise.allSettled([
       listAccountOptions(tenantSlug, controller.signal),
       listContactOptions(tenantSlug, controller.signal),
-    ])
-      .then(([accounts, contacts]) => {
+    ]).then(([accountsResult, contactsResult]) => {
+      if (controller.signal.aborted) return;
+      if (accountsResult.status === "fulfilled") {
+        const accounts = accountsResult.value;
         setAccountOptions((current) => {
           const merged = new Map(
             accounts.map((account) => [account.id, account] as const),
@@ -88,6 +90,9 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
           }
           return [...merged.values()];
         });
+      }
+      if (contactsResult.status === "fulfilled") {
+        const contacts = contactsResult.value;
         setContactOptions((current) => {
           const merged = new Map(
             contacts.map((contact) => [contact.id, contact] as const),
@@ -97,10 +102,8 @@ export function DealForm({ mode, initialDeal }: DealFormProps) {
           }
           return [...merged.values()];
         });
-      })
-      .catch(() => {
-        // Keep the form usable when the account/contact directories are offline.
-      });
+      }
+    });
     return () => controller.abort();
   }, [tenantSlug]);
 

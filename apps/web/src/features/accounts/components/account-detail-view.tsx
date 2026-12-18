@@ -41,8 +41,10 @@ import type { AccountRecord } from "../accounts.types";
 
 export function AccountDetailView({ accountId }: { accountId: string }) {
   const router = useRouter();
-  const { tenantSlug } = useTenant();
+  const { tenantSlug, can } = useTenant();
   const { tr, locale, formatDateTime } = useI18n();
+  const canUpdate = can("accounts:update");
+  const canDelete = can("accounts:delete");
   const numberLocale = locale === "vi" ? "vi-VN" : "en-US";
   const [account, setAccount] = useState<AccountRecord | null>(null);
   const [loading, setLoading] = useState(true);
@@ -159,20 +161,24 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
               <PrinterIcon className="h-4 w-4" aria-hidden="true" />
               <span>{tr("Print", "In")}</span>
             </Button>
-            <Button
-              render={<Link href={`/accounts/${account.id}/edit`} />}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
-            >
-              <PencilIcon className="h-4 w-4" aria-hidden="true" />
-              <span>{tr("Edit Account", "Chỉnh sửa")}</span>
-            </Button>
-            <Button
-              onClick={() => setDeleteOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-sm font-medium text-red-600 hover:bg-red-50"
-            >
-              <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-              <span>{tr("Delete", "Xóa")}</span>
-            </Button>
+            {canUpdate ? (
+              <Button
+                render={<Link href={`/accounts/${account.id}/edit`} />}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
+              >
+                <PencilIcon className="h-4 w-4" aria-hidden="true" />
+                <span>{tr("Edit Account", "Chỉnh sửa")}</span>
+              </Button>
+            ) : null}
+            {canDelete ? (
+              <Button
+                onClick={() => setDeleteOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-sm font-medium text-red-600 hover:bg-red-50"
+              >
+                <Trash2Icon className="h-4 w-4" aria-hidden="true" />
+                <span>{tr("Delete", "Xóa")}</span>
+              </Button>
+            ) : null}
           </div>
         </div>
       </div>
@@ -318,17 +324,19 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
         </DetailTabs>
       </div>
 
-      <ConfirmDeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        title={tr(`Delete ${account.name}?`, `Xóa ${account.name}?`)}
-        description={tr(
-          "This permanently deletes this account. Its contacts and deals stay, but will no longer be linked to an account.",
-          "Thao tác này sẽ xóa vĩnh viễn công ty này. Các liên hệ và cơ hội liên quan vẫn được giữ lại nhưng sẽ không còn liên kết với công ty.",
-        )}
-        confirmLabel={tr("Delete Account", "Xóa công ty")}
-        onConfirm={handleDelete}
-      />
+      {canDelete ? (
+        <ConfirmDeleteDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          title={tr(`Delete ${account.name}?`, `Xóa ${account.name}?`)}
+          description={tr(
+            "This permanently deletes this account. Its contacts and deals stay, but will no longer be linked to an account.",
+            "Thao tác này sẽ xóa vĩnh viễn công ty này. Các liên hệ và cơ hội liên quan vẫn được giữ lại nhưng sẽ không còn liên kết với công ty.",
+          )}
+          confirmLabel={tr("Delete Account", "Xóa công ty")}
+          onConfirm={handleDelete}
+        />
+      ) : null}
     </div>
   );
 }

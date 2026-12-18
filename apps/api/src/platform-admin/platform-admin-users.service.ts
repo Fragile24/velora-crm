@@ -49,6 +49,20 @@ export class PlatformAdminUsersService {
     private readonly sessionService: SessionService,
   ) {}
 
+  private async lockOrganizationOwners(
+    tx: unknown,
+    tenantId: string,
+  ): Promise<void> {
+    const client = tx as {
+      $executeRaw?: (
+        strings: TemplateStringsArray,
+        ...values: unknown[]
+      ) => Promise<unknown>;
+    };
+    if (typeof client.$executeRaw !== 'function') return;
+    await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('org_owners:' || ${tenantId}))`;
+  }
+
   async addTenantMember(
     tenantId: string,
     rawInput: AddPlatformTenantMemberDto,
@@ -99,9 +113,17 @@ export class PlatformAdminUsersService {
     const now = new Date();
 
     await this.tenantDb.withExplicitTenant(tenantId, async (tx) => {
+      await this.lockOrganizationOwners(tx, tenantId);
       let resolvedRole: MemberRole = requestedRole;
       let resolvedOrgRoleId: string | null = null;
 
+      if (
+        input.organizationRoleId !== undefined &&
+        input.organizationRoleId !== null &&
+        typeof input.organizationRoleId !== 'string'
+      ) {
+        throw new BadRequestException('organizationRoleId must be a string');
+      }
       if (input.organizationRoleId) {
         const orgRole = await tx.organizationRole.findFirst({
           where: { id: input.organizationRoleId, tenantId },
@@ -280,6 +302,7 @@ export class PlatformAdminUsersService {
         ? rawInput
         : ({} as UpdatePlatformTenantMemberDto);
     await this.tenantDb.withExplicitTenant(tenantId, async (tx) => {
+      await this.lockOrganizationOwners(tx, tenantId);
       const member = await tx.tenantMember.findFirst({
         where: { id: memberId, tenantId },
         include: { user: { select: { id: true, name: true, email: true } } },
@@ -292,6 +315,20 @@ export class PlatformAdminUsersService {
       let nextRole = member.role;
       let nextStatus = member.status;
 
+      if (
+        input.organizationRoleId !== undefined &&
+        input.organizationRoleId !== null &&
+        typeof input.organizationRoleId !== 'string'
+      ) {
+        throw new BadRequestException('organizationRoleId must be a string');
+      }
+      if (
+        input.organizationRoleId !== undefined &&
+        input.organizationRoleId !== null &&
+        typeof input.organizationRoleId !== 'string'
+      ) {
+        throw new BadRequestException('organizationRoleId must be a string');
+      }
       if (input.organizationRoleId) {
         const orgRole = await tx.organizationRole.findFirst({
           where: { id: input.organizationRoleId, tenantId },
@@ -389,6 +426,7 @@ export class PlatformAdminUsersService {
     admin: AuthUserDto,
   ): Promise<void> {
     await this.tenantDb.withExplicitTenant(tenantId, async (tx) => {
+      await this.lockOrganizationOwners(tx, tenantId);
       const member = await tx.tenantMember.findFirst({
         where: { id: memberId, tenantId },
         include: { user: { select: { name: true, email: true } } },

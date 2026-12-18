@@ -1,21 +1,30 @@
--- Non-superuser runtime role for PostgreSQL Row-Level Security (RLS).
--- Superusers (like `postgres`) bypass RLS by default, so the NestJS API
--- connects as `velora_app` (NOBYPASSRLS) while Prisma migrations run as `postgres`.
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'velora_app') THEN
-    CREATE ROLE velora_app LOGIN PASSWORD 'velora_app_pass' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-  END IF;
-END
-$$;
+\getenv app_db POSTGRES_DB
+\getenv db_owner POSTGRES_USER
+\getenv rls_role RLS_APP_ROLE
+\getenv rls_password RLS_APP_PASSWORD
 
-GRANT CONNECT ON DATABASE velora_crm TO velora_app;
-GRANT USAGE ON SCHEMA public TO velora_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO velora_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO velora_app;
+SELECT format(
+  'CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS',
+  :'rls_role',
+  :'rls_password'
+)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'rls_role')
+\gexec
 
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO velora_app;
+SELECT format(
+  'ALTER ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS',
+  :'rls_role',
+  :'rls_password'
+)
+\gexec
 
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-  GRANT USAGE, SELECT ON SEQUENCES TO velora_app;
+GRANT CONNECT ON DATABASE :"app_db" TO :"rls_role";
+GRANT USAGE ON SCHEMA public TO :"rls_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"rls_role";
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"rls_role";
+
+ALTER DEFAULT PRIVILEGES FOR ROLE :"db_owner" IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"rls_role";
+
+ALTER DEFAULT PRIVILEGES FOR ROLE :"db_owner" IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO :"rls_role";

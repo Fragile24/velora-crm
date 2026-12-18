@@ -71,7 +71,7 @@ export function AccountsWorkspace() {
   const canCreate = can("accounts:create");
   const canUpdate = can("accounts:update");
   const canDelete = can("accounts:delete");
-  const canBulk = can("accounts:bulk");
+  const canBulk = can("accounts:bulk") && hasFeature("bulkActions");
   const canBulkUpdate = canBulk && canUpdate;
   const canBulkDelete = canBulk && canDelete;
   const canExport = can("accounts:export") && hasFeature("dataExport");
@@ -457,6 +457,11 @@ export function AccountsWorkspace() {
               hasActionsMenu ? (
                 <BulkActionBar
                   selectedCount={selectedIds.length}
+                  selectedOnPageCount={
+                    selectAllMatching
+                      ? accounts.length
+                      : accounts.filter((item) => selectedIds.includes(item.id)).length
+                  }
                   pageCount={accounts.length}
                   totalMatching={total}
                   selectAllMatching={selectAllMatching}

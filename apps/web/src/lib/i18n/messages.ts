@@ -189,6 +189,7 @@ export interface TranslationDictionary {
   "auth.oauth.noAccount": string;
   "auth.oauth.noWorkspace": string;
   "auth.oauth.failed": string;
+  "auth.oauth.unavailable": string;
   "account.title": string;
   "account.back": string;
   "account.loading": string;
@@ -218,6 +219,9 @@ export interface TranslationDictionary {
   "account.password.failed": string;
   "account.password.tooShort": string;
   "account.password.mismatch": string;
+  "account.password.currentRequired": string;
+  "account.password.weak": string;
+  "account.password.tooLong": string;
   "account.password.note": string;
   "account.session.title": string;
   "account.session.subtitle": string;

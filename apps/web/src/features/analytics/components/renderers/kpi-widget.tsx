@@ -11,7 +11,7 @@ interface KpiWidgetProps {
 }
 
 export function KpiWidget({ style, data }: KpiWidgetProps) {
-  const { tr, locale } = useI18n();
+  const { tr, locale, currency } = useI18n();
 
   if (style === "RANKING" && data.rankings) {
     const maxVal = Math.max(1, ...data.rankings.map((item) => item.value));
@@ -38,7 +38,7 @@ export function KpiWidget({ style, data }: KpiWidgetProps) {
                       <span className="truncate">{entry.label}</span>
                     </span>
                     <span className="shrink-0 font-semibold text-slate-900 tabular-nums">
-                      {formatMetricValue(entry.value, data.unit, true)}
+                      {formatMetricValue(entry.value, data.unit, true, currency, locale)}
                     </span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-slate-100">
@@ -68,7 +68,7 @@ export function KpiWidget({ style, data }: KpiWidgetProps) {
     <div className="flex flex-col justify-between gap-3 pt-1">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-3xl font-semibold tracking-tight text-slate-900 tabular-nums sm:text-4xl">
-          {formatMetricValue(data.value, data.unit, data.value >= 100_000)}
+          {formatMetricValue(data.value, data.unit, data.value >= 100_000, currency, locale)}
         </p>
 
         {style === "GROWTH" ? (
@@ -105,12 +105,12 @@ export function KpiWidget({ style, data }: KpiWidgetProps) {
         {style === "SCORECARD" ? (
           <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700 tabular-nums">
             {tr("Exact", "Chính xác")}:{" "}
-            {formatMetricValue(data.value, data.unit, false)}
+            {formatMetricValue(data.value, data.unit, false, currency, locale)}
           </span>
         ) : data.previousValue > 0 ? (
           <span className="tabular-nums">
             {tr("Prior", "Kỳ trước")}:{" "}
-            {formatMetricValue(data.previousValue, data.unit, true)}
+            {formatMetricValue(data.previousValue, data.unit, true, currency, locale)}
           </span>
         ) : null}
       </div>

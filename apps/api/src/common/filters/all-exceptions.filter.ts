@@ -21,9 +21,17 @@ const PRISMA_UNAVAILABLE_CODES = new Set([
   'P1008',
   'P1017',
   'P2024',
+  'P2028',
+  'P2037',
 ]);
 
-const PRISMA_BAD_REQUEST_CODES = new Set(['P2000', 'P2003', 'P2007', 'P2023']);
+const PRISMA_BAD_REQUEST_CODES = new Set([
+  'P2000',
+  'P2003',
+  'P2007',
+  'P2020',
+  'P2023',
+]);
 
 function normalizeException(exception: unknown): {
   status: number;
@@ -141,6 +149,28 @@ function normalizeException(exception: unknown): {
         statusCode: HttpStatus.CONFLICT,
         code: 'CONFLICT',
         message: 'Resource already exists',
+      },
+      logServerError: false,
+    };
+  }
+  if (prismaCode === 'P2034') {
+    return {
+      status: HttpStatus.CONFLICT,
+      body: {
+        statusCode: HttpStatus.CONFLICT,
+        code: 'CONFLICT',
+        message: 'The request conflicted with another operation. Please try again.',
+      },
+      logServerError: false,
+    };
+  }
+  if (errObj?.name === 'PrismaClientValidationError') {
+    return {
+      status: HttpStatus.BAD_REQUEST,
+      body: {
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: 'INVALID_REQUEST',
+        message: 'Invalid request data',
       },
       logServerError: false,
     };

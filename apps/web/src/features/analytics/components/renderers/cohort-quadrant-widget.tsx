@@ -85,7 +85,7 @@ const QUADRANT_LABELS: Record<
 };
 
 export function QuadrantWidget({ data }: { data: QuadrantWidgetData }) {
-  const { tr, locale } = useI18n();
+  const { tr, locale, currency } = useI18n();
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
 
   if (data.points.length === 0) {
@@ -124,8 +124,8 @@ export function QuadrantWidget({ data }: { data: QuadrantWidgetData }) {
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
         <span>
           {activePoint
-            ? `${activePoint.label} · ${getQuadrantLabel(activePoint.quadrant)} (${data.xLabel}: ${formatMetricValue(activePoint.x, data.xUnit, true)}, ${data.yLabel}: ${formatMetricValue(activePoint.y, data.yUnit, true)})`
-            : `${tr("Benchmarks", "Mức chuẩn")} — ${data.xLabel}: ${formatMetricValue(data.benchmarkX, data.xUnit, true)} · ${data.yLabel}: ${formatMetricValue(data.benchmarkY, data.yUnit, true)}`}
+            ? `${activePoint.label} · ${getQuadrantLabel(activePoint.quadrant)} (${data.xLabel}: ${formatMetricValue(activePoint.x, data.xUnit, true, currency, locale)}, ${data.yLabel}: ${formatMetricValue(activePoint.y, data.yUnit, true, currency, locale)})`
+            : `${tr("Benchmarks", "Mức chuẩn")} — ${data.xLabel}: ${formatMetricValue(data.benchmarkX, data.xUnit, true, currency, locale)} · ${data.yLabel}: ${formatMetricValue(data.benchmarkY, data.yUnit, true, currency, locale)}`}
         </span>
       </div>
 

@@ -24,6 +24,8 @@ const RELATIONS_INCLUDE = {
   account: { select: { id: true, name: true } },
 } as const;
 
+const MASS_UPDATE_BATCH_SIZE = 1_000;
+
 @Injectable()
 export class ContactsRepository {
   constructor(
@@ -166,33 +168,45 @@ export class ContactsRepository {
       if (before.length === 0) {
         return { updatedCount: 0 };
       }
-      const targetIds = before.map((contact) => contact.id);
-      const result = await tx.contact.updateMany({
-        where: { tenantId, id: { in: targetIds } },
-        data,
-      });
 
-      const after = await tx.contact.findMany({
-        where: { tenantId, id: { in: targetIds } },
-        include: RELATIONS_INCLUDE,
-      });
-      const afterById = new Map(after.map((contact) => [contact.id, contact]));
-      await this.history.recordUpdates(
-        tx,
-        tenantId,
-        'CONTACT',
-        before.flatMap((contact) => {
-          const updated = afterById.get(contact.id);
-          return updated
-            ? [{ entityId: contact.id, before: contact, after: updated }]
-            : [];
-        }),
-        CONTACT_HISTORY_FIELDS,
-        { isBulk: true },
-      );
+      let updatedCount = 0;
+      for (
+        let index = 0;
+        index < before.length;
+        index += MASS_UPDATE_BATCH_SIZE
+      ) {
+        const batch = before.slice(index, index + MASS_UPDATE_BATCH_SIZE);
+        const batchIds = batch.map((contact) => contact.id);
+        const result = await tx.contact.updateMany({
+          where: { tenantId, id: { in: batchIds } },
+          data,
+        });
+        updatedCount += result.count;
 
-      return { updatedCount: result.count };
-    });
+        const after = await tx.contact.findMany({
+          where: { tenantId, id: { in: batchIds } },
+          include: RELATIONS_INCLUDE,
+        });
+        const afterById = new Map(
+          after.map((contact) => [contact.id, contact]),
+        );
+        await this.history.recordUpdates(
+          tx,
+          tenantId,
+          'CONTACT',
+          batch.flatMap((contact) => {
+            const updated = afterById.get(contact.id);
+            return updated
+              ? [{ entityId: contact.id, before: contact, after: updated }]
+              : [];
+          }),
+          CONTACT_HISTORY_FIELDS,
+          { isBulk: true },
+        );
+      }
+
+      return { updatedCount };
+    }, { timeout: 30_000 });
   }
 
   massDelete(target: ResolvedBulkTarget) {

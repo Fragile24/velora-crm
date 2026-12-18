@@ -45,8 +45,10 @@ import type { LeadRecord } from "../leads.types";
 
 export function LeadDetailView({ leadId }: { leadId: string }) {
   const router = useRouter();
-  const { tenantSlug } = useTenant();
+  const { tenantSlug, can } = useTenant();
   const { tr, locale } = useI18n();
+  const canUpdate = can("leads:update");
+  const canDelete = can("leads:delete");
   const [lead, setLead] = useState<LeadRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -154,20 +156,24 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
               <PrinterIcon className="h-4 w-4" aria-hidden="true" />
               <span>{tr("Print", "In")}</span>
             </Button>
-            <Button
-              render={<Link href={`/leads/${lead.id}/edit`} />}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
-            >
-              <PencilIcon className="h-4 w-4" aria-hidden="true" />
-              <span>{tr("Edit Lead", "Chỉnh sửa")}</span>
-            </Button>
-            <Button
-              onClick={() => setDeleteOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-sm font-medium text-red-600 hover:bg-red-50"
-            >
-              <Trash2Icon className="h-4 w-4" aria-hidden="true" />
-              <span>{tr("Delete", "Xóa")}</span>
-            </Button>
+            {canUpdate ? (
+              <Button
+                render={<Link href={`/leads/${lead.id}/edit`} />}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-sm font-medium text-white hover:bg-blue-800"
+              >
+                <PencilIcon className="h-4 w-4" aria-hidden="true" />
+                <span>{tr("Edit Lead", "Chỉnh sửa")}</span>
+              </Button>
+            ) : null}
+            {canDelete ? (
+              <Button
+                onClick={() => setDeleteOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-sm font-medium text-red-600 hover:bg-red-50"
+              >
+                <Trash2Icon className="h-4 w-4" aria-hidden="true" />
+                <span>{tr("Delete", "Xóa")}</span>
+              </Button>
+            ) : null}
           </div>
         </div>
       </div>
@@ -325,17 +331,19 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
         </DetailTabs>
       </div>
 
-      <ConfirmDeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        title={tr(`Delete ${lead.fullName}?`, `Xóa ${lead.fullName}?`)}
-        description={tr(
-          "This permanently deletes this lead from the workspace.",
-          "Thao tác này sẽ xóa vĩnh viễn khách hàng tiềm năng này khỏi không gian làm việc.",
-        )}
-        confirmLabel={tr("Delete Lead", "Xóa khách hàng tiềm năng")}
-        onConfirm={handleDelete}
-      />
+      {canDelete ? (
+        <ConfirmDeleteDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          title={tr(`Delete ${lead.fullName}?`, `Xóa ${lead.fullName}?`)}
+          description={tr(
+            "This permanently deletes this lead from the workspace.",
+            "Thao tác này sẽ xóa vĩnh viễn khách hàng tiềm năng này khỏi không gian làm việc.",
+          )}
+          confirmLabel={tr("Delete Lead", "Xóa khách hàng tiềm năng")}
+          onConfirm={handleDelete}
+        />
+      ) : null}
     </div>
   );
 }

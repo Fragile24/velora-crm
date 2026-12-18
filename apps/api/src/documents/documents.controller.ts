@@ -48,7 +48,14 @@ export class DocumentsController {
   @RequirePermissions(PERMISSIONS.DOCUMENTS_CREATE)
   @UseInterceptors(
     FileInterceptor('file', {
-      limits: { fileSize: MAX_DOCUMENT_BYTES },
+      limits: {
+        fileSize: MAX_DOCUMENT_BYTES,
+        files: 1,
+        fields: 5,
+        fieldNameSize: 100,
+        fieldSize: 1024,
+        parts: 10,
+      },
     }),
   )
   upload(

@@ -10,7 +10,7 @@ interface ComparatorWidgetProps {
 }
 
 export function ComparatorWidget({ style, data }: ComparatorWidgetProps) {
-  const { tr } = useI18n();
+  const { tr, locale, currency } = useI18n();
 
   if (data.rows.length === 0) {
     return (
@@ -42,10 +42,10 @@ export function ComparatorWidget({ style, data }: ComparatorWidgetProps) {
                   {row.label}
                 </td>
                 <td className="py-2.5 px-3 text-right font-semibold text-emerald-700 tabular-nums">
-                  {formatMetricValue(row.primaryValue, data.unit, true)}
+                  {formatMetricValue(row.primaryValue, data.unit, true, currency, locale)}
                 </td>
                 <td className="py-2.5 px-3 text-right text-slate-700 tabular-nums">
-                  {formatMetricValue(row.secondaryValue, data.unit, true)}
+                  {formatMetricValue(row.secondaryValue, data.unit, true, currency, locale)}
                 </td>
                 <td className="py-2.5 pl-3 text-right text-xs font-medium text-slate-500 tabular-nums">
                   {row.ratioPercent !== null ? `${row.ratioPercent}%` : "—"}
@@ -93,9 +93,9 @@ export function ComparatorWidget({ style, data }: ComparatorWidgetProps) {
                   {row.label}
                 </span>
                 <span className="shrink-0 text-slate-500 tabular-nums">
-                  {formatMetricValue(row.primaryValue, data.unit, true)}{" "}
+                  {formatMetricValue(row.primaryValue, data.unit, true, currency, locale)}{" "}
                   {tr("vs", "so với")}{" "}
-                  {formatMetricValue(row.secondaryValue, data.unit, true)}
+                  {formatMetricValue(row.secondaryValue, data.unit, true, currency, locale)}
                   {row.ratioPercent !== null ? ` (${row.ratioPercent}%)` : ""}
                 </span>
               </div>

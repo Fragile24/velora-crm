@@ -70,7 +70,7 @@ export function DealsWorkspace() {
   const canCreate = can("deals:create");
   const canUpdate = can("deals:update");
   const canDelete = can("deals:delete");
-  const canBulk = can("deals:bulk");
+  const canBulk = can("deals:bulk") && hasFeature("bulkActions");
   const canBulkUpdate = canBulk && canUpdate;
   const canBulkDelete = canBulk && canDelete;
   const canExport = can("deals:export") && hasFeature("dataExport");
@@ -457,6 +457,11 @@ export function DealsWorkspace() {
               hasActionsMenu ? (
                 <BulkActionBar
                   selectedCount={selectedIds.length}
+                  selectedOnPageCount={
+                    selectAllMatching
+                      ? deals.length
+                      : deals.filter((item) => selectedIds.includes(item.id)).length
+                  }
                   pageCount={deals.length}
                   totalMatching={total}
                   selectAllMatching={selectAllMatching}

@@ -1,3 +1,5 @@
+import { getLocaleTag, type LocaleCode } from "@/lib/i18n/locales";
+
 export const CHART_COLORS = [
   "#3b82f6",
   "#10b981",
@@ -13,42 +15,54 @@ export function formatMetricValue(
   value: number,
   unit: "number" | "currency" | "percent" = "number",
   compact = false,
+  currency = "USD",
+  locale: LocaleCode = "en",
 ): string {
   if (!Number.isFinite(value)) return "0";
+  const tag = getLocaleTag(locale);
 
   if (unit === "percent") {
     return `${value.toFixed(1).replace(/\.0$/, "")}%`;
   }
 
   if (unit === "currency") {
-    if (compact) {
-      const abs = Math.abs(value);
-      const prefix = value < 0 ? "-$" : "$";
-      if (abs >= 1_000_000_000) {
-        return `${prefix}${(abs / 1_000_000_000).toFixed(1).replace(/\.0$/, "")}B`;
-      }
-      if (abs >= 1_000_000) {
-        return `${prefix}${(abs / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-      }
-      if (abs >= 1_000) {
-        return `${prefix}${(abs / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+    if (compact && Math.abs(value) >= 1_000) {
+      try {
+        return new Intl.NumberFormat(tag, {
+          style: "currency",
+          currency,
+          notation: "compact",
+          maximumFractionDigits: 1,
+        }).format(value);
+      } catch {
+        return `${currency} ${value.toFixed(2)}`;
       }
     }
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-      maximumFractionDigits: Math.abs(value) >= 100 ? 0 : 2,
-    }).format(value);
+    const fractionDigits =
+      currency === "VND" || currency === "JPY"
+        ? 0
+        : Math.abs(value) >= 100
+          ? 0
+          : 2;
+    try {
+      return new Intl.NumberFormat(tag, {
+        style: "currency",
+        currency,
+        maximumFractionDigits: fractionDigits,
+      }).format(value);
+    } catch {
+      return `${currency} ${value.toFixed(2)}`;
+    }
   }
 
   if (compact && Math.abs(value) >= 1_000) {
-    return new Intl.NumberFormat("en-US", {
+    return new Intl.NumberFormat(tag, {
       notation: "compact",
       maximumFractionDigits: 1,
     }).format(value);
   }
 
-  return new Intl.NumberFormat("en-US", {
+  return new Intl.NumberFormat(tag, {
     maximumFractionDigits: 1,
   }).format(value);
 }

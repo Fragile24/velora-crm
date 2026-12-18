@@ -226,6 +226,8 @@ export const EN: TranslationDictionary = {
   "auth.oauth.noWorkspace":
     "This account is not an active member of any workspace.",
   "auth.oauth.failed": "Could not complete sign-in. Please try again.",
+  "auth.oauth.unavailable":
+    "This sign-in method is temporarily unavailable. Please try again.",
   "account.title": "My account",
   "account.back": "Back to workspace",
   "account.loading": "Loading your account…",
@@ -259,6 +261,11 @@ export const EN: TranslationDictionary = {
   "account.password.tooShort":
     "New password must be at least 8 characters.",
   "account.password.mismatch": "New passwords do not match.",
+  "account.password.currentRequired": "Enter your current password.",
+  "account.password.weak":
+    "New password must include at least one letter and one number.",
+  "account.password.tooLong":
+    "New password must be at most 128 characters.",
   "account.password.note":
     "Changing your password ends any other active session on this account.",
   "account.session.title": "Active session",

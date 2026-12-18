@@ -409,6 +409,19 @@ const EXACT_VI_ERRORS: Record<string, string> = {
     "Dịch vụ tạm thời gián đoạn. Vui lòng thử lại sau giây lát.",
   "Something went wrong on our end. Please try again.":
     "Hệ thống đang gặp sự cố. Vui lòng thử lại sau.",
+  "sortOrder must be asc or desc": "Thứ tự sắp xếp phải là tăng dần hoặc giảm dần.",
+  "Value must be a string": "Giá trị phải là chuỗi ký tự.",
+  "All email addresses must be strings": "Tất cả địa chỉ email phải là chuỗi ký tự.",
+  "targetMemberId must be a string": "Mã thành viên nhận quyền sở hữu phải là chuỗi ký tự.",
+  "organizationRoleId must be a string": "Mã vai trò tổ chức phải là chuỗi ký tự.",
+  "Widget config must be an object": "Cấu hình thành phần phải là một đối tượng.",
+  "Invalid widget aggregation": "Cách tổng hợp của thành phần không hợp lệ.",
+  "Invalid widget unit": "Đơn vị hiển thị của thành phần không hợp lệ.",
+  "Invalid widget filter values": "Giá trị bộ lọc của thành phần không hợp lệ.",
+  "Invalid widget limit": "Giới hạn hiển thị của thành phần không hợp lệ.",
+  "Invalid widget config field": "Trường cấu hình thành phần không hợp lệ.",
+  "Invalid widget field": "Trường dữ liệu thành phần không hợp lệ.",
+
 };
 
 function formatLimitBytes(bytes: number): string {
@@ -573,6 +586,21 @@ function translateDynamicViMessage(message: string): string | null {
   match = /^Password must be at most (\d+) characters/i.exec(message);
   if (match) {
     return `Mật khẩu tối đa ${match[1]} ký tự.`;
+  }
+
+  match = /^Invalid widget config field "(.+)"$/i.exec(message);
+  if (match) {
+    return `Trường cấu hình thành phần "${match[1]}" không hợp lệ.`;
+  }
+
+  match = /^Invalid widget field "(.+)"$/i.exec(message);
+  if (match) {
+    return `Trường dữ liệu thành phần "${match[1]}" không hợp lệ.`;
+  }
+
+  match = /^Invalid widget config (.+)$/i.exec(message);
+  if (match) {
+    return `Cấu hình thành phần "${match[1]}" không hợp lệ.`;
   }
 
   return null;

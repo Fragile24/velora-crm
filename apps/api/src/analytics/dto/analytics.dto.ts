@@ -8,6 +8,7 @@ import {
   ANALYTICS_MODULES,
   DASHBOARD_VISIBILITIES,
   DATE_RANGE_SET,
+  MODULE_CATALOG,
   VALID_COL_SPANS,
   WIDGET_STYLE_CATALOG,
   WIDGET_TYPES,
@@ -302,6 +303,131 @@ export function validateAllowedRoleIds(raw: unknown): string[] {
   );
 }
 
+const WIDGET_CONFIG_KEYS = new Set([
+  'aggregation',
+  'measureField',
+  'groupBy',
+  'secondaryMeasureField',
+  'stageField',
+  'filterField',
+  'filterValues',
+  'targetValue',
+  'unit',
+  'benchmarkX',
+  'benchmarkY',
+  'xLabel',
+  'yLabel',
+  'limit',
+]);
+const FORBIDDEN_CONFIG_KEYS = new Set([
+  '__proto__',
+  'prototype',
+  'constructor',
+]);
+const AGGREGATION_VALUES = new Set(['COUNT', 'SUM', 'AVG']);
+const UNIT_VALUES = new Set(['number', 'currency', 'percent']);
+
+function validateWidgetConfig(
+  rawConfig: unknown,
+  module: AnalyticsModule,
+): WidgetConfig {
+  if (rawConfig === undefined || rawConfig === null) return {};
+  if (typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
+    throw new BadRequestException('Widget config must be an object');
+  }
+  const input = rawConfig as Record<string, unknown>;
+  const catalog = MODULE_CATALOG[module];
+  const measureFields = new Set(catalog.measures.map((item) => item.field));
+  const groupFields = new Set(catalog.groupBy.map((item) => item.field));
+  const config: WidgetConfig = {};
+
+  for (const key of Object.keys(input)) {
+    if (FORBIDDEN_CONFIG_KEYS.has(key)) {
+      throw new BadRequestException(`Invalid widget config field "${key}"`);
+    }
+    if (!WIDGET_CONFIG_KEYS.has(key)) {
+      throw new BadRequestException(`Invalid widget config field "${key}"`);
+    }
+    const value = input[key];
+    if (value === undefined) continue;
+
+    if (key === 'aggregation') {
+      if (typeof value !== 'string' || !AGGREGATION_VALUES.has(value)) {
+        throw new BadRequestException('Invalid widget aggregation');
+      }
+      config.aggregation = value as WidgetConfig['aggregation'];
+      continue;
+    }
+    if (key === 'unit') {
+      if (typeof value !== 'string' || !UNIT_VALUES.has(value)) {
+        throw new BadRequestException('Invalid widget unit');
+      }
+      config.unit = value as WidgetConfig['unit'];
+      continue;
+    }
+    if (key === 'filterValues') {
+      if (
+        !Array.isArray(value) ||
+        value.some(
+          (item) =>
+            typeof item !== 'string' ||
+            !item.trim() ||
+            item.length > 200 ||
+            FORBIDDEN_CONFIG_KEYS.has(item.trim()),
+        ) ||
+        value.length > 100
+      ) {
+        throw new BadRequestException('Invalid widget filter values');
+      }
+      config.filterValues = value.map((item) => item.trim());
+      continue;
+    }
+    if (key === 'targetValue' || key === 'benchmarkX' || key === 'benchmarkY') {
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw new BadRequestException(`Invalid widget config ${key}`);
+      }
+      config[key] = value;
+      continue;
+    }
+    if (key === 'limit') {
+      if (
+        typeof value !== 'number' ||
+        !Number.isInteger(value) ||
+        value < 1 ||
+        value > 100
+      ) {
+        throw new BadRequestException('Invalid widget limit');
+      }
+      config.limit = value;
+      continue;
+    }
+    if (key === 'xLabel' || key === 'yLabel') {
+      if (typeof value !== 'string' || value.length > 120) {
+        throw new BadRequestException(`Invalid widget config ${key}`);
+      }
+      config[key] = value.trim();
+      continue;
+    }
+    if (typeof value !== 'string' || !value.trim()) {
+      throw new BadRequestException(`Invalid widget config ${key}`);
+    }
+    const field = value.trim();
+    if (FORBIDDEN_CONFIG_KEYS.has(field)) {
+      throw new BadRequestException(`Invalid widget config ${key}`);
+    }
+    const allowedFields =
+      key === 'measureField' || key === 'secondaryMeasureField'
+        ? measureFields
+        : groupFields;
+    if (!allowedFields.has(field)) {
+      throw new BadRequestException(`Invalid widget field "${field}"`);
+    }
+    (config as Record<string, unknown>)[key] = field;
+  }
+
+  return config;
+}
+
 export function validateWidgetPayload(
   raw: CreateWidgetDto,
 ): {
@@ -345,8 +471,7 @@ export function validateWidgetPayload(
     typeof raw.subtitle === 'string' && raw.subtitle.trim()
       ? raw.subtitle.trim().slice(0, 180)
       : null;
-  const config: WidgetConfig =
-    raw.config && typeof raw.config === 'object' ? { ...raw.config } : {};
+  const config = validateWidgetConfig(raw.config, raw.module);
 
   return {
     title,

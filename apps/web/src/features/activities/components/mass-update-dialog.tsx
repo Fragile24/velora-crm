@@ -252,7 +252,7 @@ export function MassUpdateDialog({
               </Select>
             ) : field === "dueAt" || field === "startAt" ? (
               <Input
-                type="date"
+                type={field === "startAt" ? "datetime-local" : "date"}
                 value={value}
                 onValueChange={setValue}
                 className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"

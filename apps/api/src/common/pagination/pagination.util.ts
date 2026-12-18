@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+
 export type SortOrder = 'asc' | 'desc';
 
 export interface PaginationMeta {
@@ -48,8 +50,17 @@ export function parsePagination(
   };
 }
 
-export function parseSortOrder(rawOrder?: string): SortOrder {
-  return rawOrder?.toLowerCase() === 'asc' ? 'asc' : 'desc';
+export function parseSortOrder(rawOrder?: unknown): SortOrder {
+  if (rawOrder === undefined || rawOrder === null || rawOrder === '') {
+    return 'desc';
+  }
+  if (typeof rawOrder !== 'string') {
+    throw new BadRequestException('sortOrder must be asc or desc');
+  }
+  const normalized = rawOrder.trim().toLowerCase();
+  if (!normalized || normalized === 'desc') return 'desc';
+  if (normalized === 'asc') return 'asc';
+  throw new BadRequestException('sortOrder must be asc or desc');
 }
 
 export function buildPaginatedResponse<T>(

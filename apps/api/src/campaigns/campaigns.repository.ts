@@ -23,6 +23,8 @@ const OWNER_INCLUDE = {
   owner: { select: { id: true, name: true, email: true } },
 } as const;
 
+const MASS_UPDATE_BATCH_SIZE = 1_000;
+
 @Injectable()
 export class CampaignsRepository {
   constructor(
@@ -157,35 +159,69 @@ export class CampaignsRepository {
       if (before.length === 0) {
         return { updatedCount: 0 };
       }
-      const targetIds = before.map((campaign) => campaign.id);
-      const result = await tx.campaign.updateMany({
-        where: { tenantId, id: { in: targetIds } },
-        data,
-      });
+      if (data.startDate !== undefined || data.endDate !== undefined) {
+        const toDate = (value: unknown): Date | null => {
+          if (value === null || value === undefined) return null;
+          if (value instanceof Date) return value;
+          if (typeof value === 'string' || typeof value === 'number') {
+            const parsed = new Date(value);
+            return Number.isNaN(parsed.getTime()) ? null : parsed;
+          }
+          return null;
+        };
+        const incomingStart =
+          data.startDate !== undefined ? toDate(data.startDate) : undefined;
+        const incomingEnd =
+          data.endDate !== undefined ? toDate(data.endDate) : undefined;
+        const invalid = before.some((campaign) => {
+          const start =
+            incomingStart !== undefined ? incomingStart : campaign.startDate;
+          const end = incomingEnd !== undefined ? incomingEnd : campaign.endDate;
+          return Boolean(start && end && end.getTime() <= start.getTime());
+        });
+        if (invalid) {
+          throw new BadRequestException('End Date must be after Start Date');
+        }
+      }
 
-      const after = await tx.campaign.findMany({
-        where: { tenantId, id: { in: targetIds } },
-        include: OWNER_INCLUDE,
-      });
-      const afterById = new Map(
-        after.map((campaign) => [campaign.id, campaign]),
-      );
-      await this.history.recordUpdates(
-        tx,
-        tenantId,
-        'CAMPAIGN',
-        before.flatMap((campaign) => {
-          const updated = afterById.get(campaign.id);
-          return updated
-            ? [{ entityId: campaign.id, before: campaign, after: updated }]
-            : [];
-        }),
-        CAMPAIGN_HISTORY_FIELDS,
-        { isBulk: true },
-      );
+      let updatedCount = 0;
+      for (
+        let index = 0;
+        index < before.length;
+        index += MASS_UPDATE_BATCH_SIZE
+      ) {
+        const batch = before.slice(index, index + MASS_UPDATE_BATCH_SIZE);
+        const batchIds = batch.map((campaign) => campaign.id);
+        const result = await tx.campaign.updateMany({
+          where: { tenantId, id: { in: batchIds } },
+          data,
+        });
+        updatedCount += result.count;
 
-      return { updatedCount: result.count };
-    });
+        const after = await tx.campaign.findMany({
+          where: { tenantId, id: { in: batchIds } },
+          include: OWNER_INCLUDE,
+        });
+        const afterById = new Map(
+          after.map((campaign) => [campaign.id, campaign]),
+        );
+        await this.history.recordUpdates(
+          tx,
+          tenantId,
+          'CAMPAIGN',
+          batch.flatMap((campaign) => {
+            const updated = afterById.get(campaign.id);
+            return updated
+              ? [{ entityId: campaign.id, before: campaign, after: updated }]
+              : [];
+          }),
+          CAMPAIGN_HISTORY_FIELDS,
+          { isBulk: true },
+        );
+      }
+
+      return { updatedCount };
+    }, { timeout: 30_000 });
   }
 
   massDelete(target: ResolvedBulkTarget) {

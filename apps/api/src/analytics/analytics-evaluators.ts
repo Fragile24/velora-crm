@@ -46,7 +46,7 @@ const ACTIVITY_FUNNEL_ORDER = [
   'COMPLETED',
 ];
 
-const CONTACT_FUNNEL_ORDER = ['ACTIVE', 'INACTIVE'];
+const CONTACT_FUNNEL_ORDER = ['LEAD', 'ACTIVE', 'INACTIVE'];
 const ACCOUNT_FUNNEL_ORDER = ['PROSPECT', 'CUSTOMER', 'PARTNER'];
 const CAMPAIGN_FUNNEL_ORDER = ['PLANNED', 'IN_PROGRESS', 'COMPLETED'];
 
@@ -227,7 +227,7 @@ function computeChart(
   }
 
   const limited = config.limit ? series.slice(0, config.limit) : series;
-  const total = limited.reduce((sum, item) => sum + item.value, 0);
+  const total = aggregate(rows, config);
 
   return {
     kind: 'CHART',
@@ -351,18 +351,33 @@ function computeComparator(
     buckets.set(key, list);
   }
 
-  let primaryLabel = config.measureField ?? 'Metric A';
-  let secondaryLabel = config.secondaryMeasureField ?? 'Count';
-  if (module === 'DEALS') {
+  const hasExplicitMeasure =
+    typeof config.measureField === 'string' &&
+    config.measureField.length > 0 &&
+    config.measureField !== 'id';
+  let primaryLabel = config.measureField
+    ? formatEnumLabel(config.measureField)
+    : 'Metric A';
+  let secondaryLabel = config.secondaryMeasureField
+    ? formatEnumLabel(config.secondaryMeasureField)
+    : 'Count';
+  const useDealsComparison = module === 'DEALS';
+  const useCampaignsComparison =
+    module === 'CAMPAIGNS' &&
+    (!config.measureField || config.measureField === 'expectedRevenue');
+  const useActivitiesComparison =
+    module === 'ACTIVITIES' && !hasExplicitMeasure;
+  const useLeadsComparison = module === 'LEADS' && !hasExplicitMeasure;
+  if (useDealsComparison) {
     primaryLabel = 'Closed Won';
     secondaryLabel = 'Open Pipeline';
-  } else if (module === 'CAMPAIGNS') {
+  } else if (useCampaignsComparison) {
     primaryLabel = 'Expected Revenue';
     secondaryLabel = 'Budget';
-  } else if (module === 'ACTIVITIES') {
+  } else if (useActivitiesComparison) {
     primaryLabel = 'Completed';
     secondaryLabel = 'Open';
-  } else if (module === 'LEADS') {
+  } else if (useLeadsComparison) {
     primaryLabel = 'Qualified / Hot';
     secondaryLabel = 'Total Leads';
   }
@@ -371,23 +386,23 @@ function computeComparator(
     let primaryValue = 0;
     let secondaryValue = 0;
 
-    if (module === 'DEALS') {
+    if (useDealsComparison) {
       for (const row of bucket) {
         const val = toNumber(row.fields.valueCents);
         if (row.fields.stage === 'WON') primaryValue += val;
         else if (row.fields.stage !== 'LOST') secondaryValue += val;
       }
-    } else if (module === 'CAMPAIGNS') {
+    } else if (useCampaignsComparison) {
       for (const row of bucket) {
         primaryValue += toNumber(row.fields.expectedRevenue);
         secondaryValue += toNumber(row.fields.budget);
       }
-    } else if (module === 'ACTIVITIES') {
+    } else if (useActivitiesComparison) {
       for (const row of bucket) {
         if (row.fields.status === 'COMPLETED') primaryValue += 1;
         else if (row.fields.status !== 'CANCELLED') secondaryValue += 1;
       }
-    } else if (module === 'LEADS') {
+    } else if (useLeadsComparison) {
       secondaryValue = bucket.length;
       for (const row of bucket) {
         if (
@@ -398,22 +413,27 @@ function computeComparator(
         }
       }
     } else {
-      primaryValue = aggregate(bucket, config);
+      primaryValue = aggregate(bucket, {
+        ...config,
+        measureField: config.measureField ?? 'id',
+        aggregation: config.aggregation ?? 'SUM',
+      });
       secondaryValue = config.secondaryMeasureField
-        ? bucket.reduce(
-            (acc, row) => acc + toNumber(row.fields[config.secondaryMeasureField!]),
-            0,
-          )
+        ? aggregate(bucket, {
+            ...config,
+            measureField: config.secondaryMeasureField,
+            aggregation: config.aggregation ?? 'SUM',
+          })
         : bucket.length;
     }
 
     const denom = primaryValue + secondaryValue;
     const ratioPercent =
-      module === 'CAMPAIGNS'
+      useCampaignsComparison
         ? secondaryValue > 0
           ? Math.round(((primaryValue - secondaryValue) / secondaryValue) * 100)
           : null
-        : module === 'LEADS'
+        : useLeadsComparison
           ? secondaryValue > 0
             ? Math.round((primaryValue / secondaryValue) * 100)
             : null
@@ -436,11 +456,25 @@ function computeComparator(
       b.primaryValue + b.secondaryValue - (a.primaryValue + a.secondaryValue),
   );
 
+  const currencyFields = new Set([
+    'valueCents',
+    'annualRevenue',
+    'budget',
+    'expectedRevenue',
+  ]);
+  const isCurrencyMeasure = Boolean(
+    (config.measureField && currencyFields.has(config.measureField)) ||
+      (config.secondaryMeasureField &&
+        currencyFields.has(config.secondaryMeasureField)),
+  );
+
   return {
     kind: 'COMPARATOR',
     unit:
       config.unit ??
-      (module === 'DEALS' || module === 'CAMPAIGNS' ? 'currency' : 'number'),
+      (module === 'DEALS' || module === 'CAMPAIGNS' || isCurrencyMeasure
+        ? 'currency'
+        : 'number'),
     primaryLabel,
     secondaryLabel,
     rows: comparedRows.slice(0, config.limit ?? 8),

@@ -11,7 +11,7 @@ interface ChartWidgetProps {
 }
 
 export function ChartWidget({ style, data }: ChartWidgetProps) {
-  const { tr } = useI18n();
+  const { tr, locale, currency } = useI18n();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
   if (data.series.length === 0) {
@@ -60,7 +60,7 @@ export function ChartWidget({ style, data }: ChartWidgetProps) {
                   {item.label}
                 </span>
                 <span className="shrink-0 font-semibold text-slate-900 tabular-nums">
-                  {formatMetricValue(item.value, data.unit, true)}
+                  {formatMetricValue(item.value, data.unit, true, currency, locale)}
                 </span>
               </div>
               <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
@@ -108,7 +108,7 @@ function VerticalBarChart({
   activeIndex: number | null;
   onHover: (idx: number | null) => void;
 }) {
-  const { tr, locale } = useI18n();
+  const { tr, locale, currency } = useI18n();
   const maxVal = Math.max(1, ...data.series.map((s) => Math.max(0, s.value)));
   const activeItem = activeIndex !== null ? data.series[activeIndex] : null;
 
@@ -117,8 +117,8 @@ function VerticalBarChart({
       <div className="flex h-6 items-center justify-between text-xs text-slate-500">
         <span>
           {activeItem
-            ? `${activeItem.label}: ${formatMetricValue(activeItem.value, data.unit, false)} (${activeItem.count} ${tr("records", "bản ghi")})`
-            : `${tr("Total", "Tổng")}: ${formatMetricValue(data.total, data.unit, true)}`}
+            ? `${activeItem.label}: ${formatMetricValue(activeItem.value, data.unit, false, currency, locale)} (${activeItem.count} ${tr("records", "bản ghi")})`
+            : `${tr("Total", "Tổng")}: ${formatMetricValue(data.total, data.unit, true, currency, locale)}`}
         </span>
       </div>
 
@@ -147,7 +147,7 @@ function VerticalBarChart({
               className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2 bg-transparent p-0 focus-visible:outline-none"
             >
               <span className="text-[11px] font-medium text-slate-600 tabular-nums">
-                {formatMetricValue(item.value, data.unit, true)}
+                {formatMetricValue(item.value, data.unit, true, currency, locale)}
               </span>
               <div className="flex w-full flex-1 items-end">
                 <div
@@ -179,7 +179,7 @@ function LineChartView({
   activeIndex: number | null;
   onHover: (idx: number | null) => void;
 }) {
-  const { tr } = useI18n();
+  const { tr, locale, currency } = useI18n();
   const width = 460;
   const height = 190;
   const padX = 24;
@@ -211,8 +211,8 @@ function LineChartView({
       <div className="flex h-6 items-center justify-between text-xs text-slate-500">
         <span>
           {activeItem
-            ? `${activeItem.label}: ${formatMetricValue(activeItem.value, data.unit, false)}`
-            : `${tr("Total", "Tổng")}: ${formatMetricValue(data.total, data.unit, true)}`}
+            ? `${activeItem.label}: ${formatMetricValue(activeItem.value, data.unit, false, currency, locale)}`
+            : `${tr("Total", "Tổng")}: ${formatMetricValue(data.total, data.unit, true, currency, locale)}`}
         </span>
       </div>
 
@@ -294,7 +294,7 @@ function DonutPieChart({
   activeIndex: number | null;
   onHover: (idx: number | null) => void;
 }) {
-  const { tr } = useI18n();
+  const { tr, locale, currency } = useI18n();
   const radius = 64;
   const strokeWidth = isDonut ? 22 : 64;
   const effectiveR = isDonut ? radius : radius / 2;
@@ -378,8 +378,8 @@ function DonutPieChart({
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
             <span className="text-lg font-semibold text-slate-900 tabular-nums">
               {activeSeg
-                ? formatMetricValue(activeSeg.value, data.unit, true)
-                : formatMetricValue(data.total, data.unit, true)}
+                ? formatMetricValue(activeSeg.value, data.unit, true, currency, locale)
+                : formatMetricValue(data.total, data.unit, true, currency, locale)}
             </span>
             <span className="max-w-24 truncate text-[11px] text-slate-500">
               {activeSeg ? activeSeg.label : tr("Total", "Tổng")}
@@ -409,7 +409,7 @@ function DonutPieChart({
                 </span>
               </span>
               <span className="shrink-0 font-semibold text-slate-900 tabular-nums">
-                {formatMetricValue(seg.value, data.unit, true)}{" "}
+                {formatMetricValue(seg.value, data.unit, true, currency, locale)}{" "}
                 <span className="font-normal text-slate-500">
                   ({seg.percent}%)
                 </span>

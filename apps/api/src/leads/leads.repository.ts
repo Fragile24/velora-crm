@@ -17,6 +17,8 @@ const OWNER_INCLUDE = {
   owner: { select: { id: true, name: true, email: true } },
 } as const;
 
+const MASS_UPDATE_BATCH_SIZE = 1_000;
+
 @Injectable()
 export class LeadsRepository {
   constructor(
@@ -144,33 +146,43 @@ export class LeadsRepository {
       if (before.length === 0) {
         return { updatedCount: 0 };
       }
-      const targetIds = before.map((lead) => lead.id);
-      const result = await tx.lead.updateMany({
-        where: { tenantId, id: { in: targetIds } },
-        data,
-      });
 
-      const after = await tx.lead.findMany({
-        where: { tenantId, id: { in: targetIds } },
-        include: OWNER_INCLUDE,
-      });
-      const afterById = new Map(after.map((lead) => [lead.id, lead]));
-      await this.history.recordUpdates(
-        tx,
-        tenantId,
-        'LEAD',
-        before.flatMap((lead) => {
-          const updated = afterById.get(lead.id);
-          return updated
-            ? [{ entityId: lead.id, before: lead, after: updated }]
-            : [];
-        }),
-        LEAD_HISTORY_FIELDS,
-        { isBulk: true },
-      );
+      let updatedCount = 0;
+      for (
+        let index = 0;
+        index < before.length;
+        index += MASS_UPDATE_BATCH_SIZE
+      ) {
+        const batch = before.slice(index, index + MASS_UPDATE_BATCH_SIZE);
+        const batchIds = batch.map((lead) => lead.id);
+        const result = await tx.lead.updateMany({
+          where: { tenantId, id: { in: batchIds } },
+          data,
+        });
+        updatedCount += result.count;
 
-      return { updatedCount: result.count };
-    });
+        const after = await tx.lead.findMany({
+          where: { tenantId, id: { in: batchIds } },
+          include: OWNER_INCLUDE,
+        });
+        const afterById = new Map(after.map((lead) => [lead.id, lead]));
+        await this.history.recordUpdates(
+          tx,
+          tenantId,
+          'LEAD',
+          batch.flatMap((lead) => {
+            const updated = afterById.get(lead.id);
+            return updated
+              ? [{ entityId: lead.id, before: lead, after: updated }]
+              : [];
+          }),
+          LEAD_HISTORY_FIELDS,
+          { isBulk: true },
+        );
+      }
+
+      return { updatedCount };
+    }, { timeout: 30_000 });
   }
 
   massDelete(target: ResolvedBulkTarget) {

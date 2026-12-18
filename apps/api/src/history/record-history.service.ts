@@ -12,6 +12,12 @@ import {
   type Prisma,
 } from '../generated/prisma/client.js';
 import {
+  PLAN_FEATURE_LABELS,
+  getMinimumPlanForFeature,
+  getPlanLabel,
+  hasPlanFeature,
+} from '../billing/billing.constants.js';
+import {
   PERMISSIONS,
   type Permission,
 } from '../rbac/permissions.constants.js';
@@ -197,6 +203,22 @@ export class RecordHistoryService {
       throw new ForbiddenException(
         `Missing required permission: ${ENTITY_READ_PERMISSIONS[entityType]}`,
       );
+    }
+    if (entityType === 'CAMPAIGN') {
+      const plan = this.tenantContext.get()?.plan ?? 'FREE';
+      if (!hasPlanFeature(plan, 'campaigns')) {
+        const requiredPlan = getMinimumPlanForFeature('campaigns');
+        const requiredPlanName = getPlanLabel(requiredPlan);
+        const featureLabel = PLAN_FEATURE_LABELS.campaigns;
+        throw new ForbiddenException({
+          statusCode: 403,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'campaigns',
+          currentPlan: plan,
+          requiredPlan,
+          message: `${featureLabel} is available on the ${requiredPlanName} plan and above.`,
+        });
+      }
     }
   }
 

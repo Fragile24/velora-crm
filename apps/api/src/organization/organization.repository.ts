@@ -24,7 +24,7 @@ import type {
   TenantPlan,
 } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
-import { rethrowPrismaError } from '../database/prisma-errors.js';
+import { isPrismaUniqueConstraintError, rethrowPrismaError } from '../database/prisma-errors.js';
 import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
 import {
   TenantDbService,
@@ -121,7 +121,6 @@ export class OrganizationRepository {
 
     return { tenant, stats };
   }
-
   async updateTenantSettings(
     tenantId: string,
     data: Prisma.TenantUpdateInput,
@@ -138,7 +137,6 @@ export class OrganizationRepository {
       return updated;
     });
   }
-
   updateUserPreferredLocale(userId: string, preferredLocale: string | null) {
     return this.prisma.user.update({
       where: { id: userId },
@@ -146,7 +144,6 @@ export class OrganizationRepository {
       select: { id: true, preferredLocale: true },
     });
   }
-
   async ensureSystemRoles() {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       const existing = await tx.organizationRole.findMany({
@@ -154,9 +151,9 @@ export class OrganizationRepository {
         select: { slug: true },
       });
       const existingSlugs = new Set(existing.map((r) => r.slug));
-
       for (const def of SYSTEM_ROLE_DEFINITIONS) {
-        if (!existingSlugs.has(def.slug)) {
+        if (existingSlugs.has(def.slug)) continue;
+        try {
           await tx.organizationRole.create({
             data: {
               tenantId,
@@ -168,11 +165,12 @@ export class OrganizationRepository {
               permissions: [...def.permissions],
             },
           });
+        } catch (error) {
+          if (!isPrismaUniqueConstraintError(error)) throw error;
         }
       }
     });
   }
-
   async listRoles() {
     await this.ensureSystemRoles();
     return this.tenantDb.withTenant((tx, tenantId) =>
@@ -185,7 +183,6 @@ export class OrganizationRepository {
       }),
     );
   }
-
   findRoleById(roleId: string) {
     return this.tenantDb.withTenant((tx, tenantId) =>
       tx.organizationRole.findFirst({
@@ -194,7 +191,6 @@ export class OrganizationRepository {
       }),
     );
   }
-
   findRoleBySlug(slug: string) {
     return this.tenantDb.withTenant((tx, tenantId) =>
       tx.organizationRole.findUnique({
@@ -202,7 +198,6 @@ export class OrganizationRepository {
       }),
     );
   }
-
   countPendingInvitationsForRole(roleId: string) {
     return this.tenantDb.withTenant((tx, tenantId) =>
       tx.organizationInvitation.count({
@@ -215,7 +210,6 @@ export class OrganizationRepository {
       }),
     );
   }
-
   async createRole(
     input: {
       name: string;
@@ -253,7 +247,6 @@ export class OrganizationRepository {
       });
     }
   }
-
   async updateRole(
     roleId: string,
     data: Prisma.OrganizationRoleUpdateInput,
@@ -280,7 +273,6 @@ export class OrganizationRepository {
       });
     }
   }
-
   async deleteRole(roleId: string, audit: AuditLogInput) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('org_roles:' || ${tenantId}))`;
@@ -328,7 +320,6 @@ export class OrganizationRepository {
       return deleted;
     });
   }
-
   listMembers(filters?: {
     search?: string;
     status?: MemberStatus;
@@ -548,6 +539,17 @@ export class OrganizationRepository {
   ) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('org_owners:' || ${tenantId}))`;
+      const currentOwner = await tx.tenantMember.findFirst({
+        where: { id: currentOwnerMemberId, tenantId },
+        select: { role: true, status: true },
+      });
+      const isActiveOwner =
+        currentOwner?.role === 'OWNER' && currentOwner.status === 'ACTIVE';
+      if (!isActiveOwner) {
+        throw new ForbiddenException(
+          'Only an active Owner can transfer organization ownership',
+        );
+      }
       const target = await tx.tenantMember.findFirst({
         where: { id: targetMemberId, tenantId },
         select: { status: true },
@@ -575,7 +577,6 @@ export class OrganizationRepository {
       return newOwner;
     });
   }
-
   listInvitations(filters?: { status?: InvitationStatus; search?: string }) {
     return this.tenantDb.withTenant((tx, tenantId) => {
       const where: Prisma.OrganizationInvitationWhereInput = { tenantId };
@@ -590,7 +591,6 @@ export class OrganizationRepository {
       });
     });
   }
-
   findInvitationById(invitationId: string) {
     return this.tenantDb.withTenant((tx, tenantId) =>
       tx.organizationInvitation.findFirst({
@@ -599,7 +599,6 @@ export class OrganizationRepository {
       }),
     );
   }
-
   findActivePendingInvitationByEmail(email: string) {
     return this.tenantDb.withTenant((tx, tenantId) =>
       tx.organizationInvitation.findFirst({
@@ -689,7 +688,13 @@ export class OrganizationRepository {
           where: { id: rawInvite.id },
           include: {
             tenant: {
-              select: { id: true, name: true, slug: true, defaultLocale: true },
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                defaultLocale: true,
+                status: true,
+              },
             },
             organizationRole: {
               select: { id: true, name: true, slug: true },

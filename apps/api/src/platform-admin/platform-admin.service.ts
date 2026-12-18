@@ -99,6 +99,7 @@ export class PlatformAdminService {
       paidTenantsCount,
       totalUsers,
       filteredTenants,
+      allTenantIds,
     ] = await Promise.all([
       this.prisma.tenant.count(),
       this.prisma.tenant.count({ where: { status: 'ACTIVE' } }),
@@ -110,6 +111,7 @@ export class PlatformAdminService {
         orderBy: { createdAt: 'desc' },
         take: 100,
       }),
+      this.prisma.tenant.findMany({ select: { id: true } }),
     ]);
 
     const enriched: PlatformTenantListItemDto[] = [];
@@ -167,10 +169,25 @@ export class PlatformAdminService {
       enriched.push(...batchResults);
     }
 
-    const pendingBankPayments = enriched.reduce(
-      (sum, item) => sum + item.pendingPaymentCount,
-      0,
-    );
+    let pendingBankPayments = 0;
+    const pendingBatchSize = 5;
+    for (let i = 0; i < allTenantIds.length; i += pendingBatchSize) {
+      const batch = allTenantIds.slice(i, i + pendingBatchSize);
+      const counts = await Promise.all(
+        batch.map((tenant) =>
+          this.tenantDb.withExplicitTenant(tenant.id, (tx, tenantId) =>
+            tx.billingPayment.count({
+              where: {
+                tenantId,
+                provider: 'BANK',
+                status: { in: ['PENDING', 'AWAITING_REVIEW'] },
+              },
+            }),
+          ),
+        ),
+      );
+      pendingBankPayments += counts.reduce((sum, count) => sum + count, 0);
+    }
 
     return {
       summary: {

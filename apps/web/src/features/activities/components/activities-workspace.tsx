@@ -79,7 +79,7 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
   const canCreate = can("activities:create");
   const canUpdate = can("activities:update");
   const canDelete = can("activities:delete");
-  const canBulk = can("activities:bulk");
+  const canBulk = can("activities:bulk") && hasFeature("bulkActions");
   const canBulkUpdate = canBulk && canUpdate;
   const canBulkDelete = canBulk && canDelete;
   const canExport = can("activities:export") && hasFeature("dataExport");
@@ -492,6 +492,11 @@ export function ActivitiesWorkspace({ moduleType }: ActivitiesWorkspaceProps) {
               hasActionsMenu ? (
                 <BulkActionBar
                   selectedCount={selectedIds.length}
+                  selectedOnPageCount={
+                    selectAllMatching
+                      ? activities.length
+                      : activities.filter((item) => selectedIds.includes(item.id)).length
+                  }
                   pageCount={activities.length}
                   totalMatching={total}
                   selectAllMatching={selectAllMatching}

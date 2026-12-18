@@ -1,10 +1,24 @@
-import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { PrismaClient } from '../generated/prisma/client.js';
 
+interface RuntimeRoleRow {
+  current_user: string;
+  rolsuper: boolean;
+  rolbypassrls: boolean;
+}
+
 @Injectable()
-export class PrismaService extends PrismaClient implements OnModuleDestroy {
+export class PrismaService
+  extends PrismaClient
+  implements OnModuleDestroy, OnModuleInit
+{
   private readonly logger = new Logger(PrismaService.name);
   private readonly pool: pg.Pool;
 
@@ -20,6 +34,7 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
       connectionString:
         connectionString ||
         'postgresql://velora_app:velora_app_pass@localhost:5432/velora_crm?schema=public',
+      connectionTimeoutMillis: 10_000,
     });
     const adapter = new PrismaPg(pool);
     super({ adapter });
@@ -27,6 +42,20 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
     this.pool.on('error', (error) => {
       this.logger.error('Unexpected PostgreSQL pool error', error.stack);
     });
+  }
+
+  async onModuleInit(): Promise<void> {
+    const rows = await this.$queryRaw<RuntimeRoleRow[]>`
+      SELECT current_user, r.rolsuper, r.rolbypassrls
+      FROM pg_roles r
+      WHERE r.rolname = current_user
+    `;
+    const role = rows[0];
+    if (!role || role.rolsuper || role.rolbypassrls) {
+      throw new Error(
+        'Runtime database connection must use a non-superuser role without BYPASSRLS',
+      );
+    }
   }
 
   async onModuleDestroy(): Promise<void> {

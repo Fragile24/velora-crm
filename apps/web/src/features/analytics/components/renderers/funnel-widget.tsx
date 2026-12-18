@@ -9,7 +9,7 @@ interface FunnelWidgetProps {
 }
 
 export function FunnelWidget({ data }: FunnelWidgetProps) {
-  const { tr } = useI18n();
+  const { tr, locale, currency } = useI18n();
 
   if (data.stages.length === 0) {
     return (
@@ -57,7 +57,7 @@ export function FunnelWidget({ data }: FunnelWidgetProps) {
                   }}
                 >
                   {stage.count > 0
-                    ? formatMetricValue(stage.value, data.unit, true)
+                    ? formatMetricValue(stage.value, data.unit, true, currency, locale)
                     : "0"}
                 </div>
               </div>

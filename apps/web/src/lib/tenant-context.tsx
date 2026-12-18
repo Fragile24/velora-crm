@@ -580,7 +580,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
 
   const hasFeature = useCallback(
     (feature: PlanFeature) => {
-      if (!entitlements) return true;
+      if (!entitlements) return false;
       return Boolean(entitlements.entitlements[feature]);
     },
     [entitlements],

@@ -215,8 +215,8 @@ export function CreateMemberAccountDialog({
                     "Chia sẻ thông tin đăng nhập này cho thành viên mới.",
                   )
                 : tr(
-                    "Create a ready-to-use account with email and password, or attach an existing Velora user to this workspace.",
-                    "Tạo tài khoản dùng ngay bằng email và mật khẩu, hoặc thêm người dùng Velora hiện có vào không gian làm việc này.",
+                    "Create a ready-to-use account with email and password. If this email already belongs to a Velora user, send an organization invitation instead.",
+                    "Tạo tài khoản dùng ngay với email và mật khẩu. Nếu email này đã thuộc về một người dùng Velora, hãy gửi lời mời tham gia tổ chức thay vì tạo tài khoản mới.",
                   )}
             </DialogDescription>
           </div>
@@ -462,8 +462,8 @@ export function CreateMemberAccountDialog({
 
             <p className="text-xs leading-5 text-slate-500">
               {tr(
-                "If this email already belongs to a Velora user, they are added to this workspace without changing their password.",
-                "Nếu email này đã thuộc về người dùng Velora, họ sẽ được thêm vào không gian làm việc này mà không thay đổi mật khẩu.",
+                "Existing Velora accounts cannot be attached here. Send an organization invitation so they can join with their own password.",
+                "Không thể thêm tài khoản Velora hiện có tại đây. Hãy gửi lời mời tham gia tổ chức để họ tự đăng nhập bằng mật khẩu của mình.",
               )}
             </p>
 

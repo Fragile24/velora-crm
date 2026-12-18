@@ -58,21 +58,30 @@ export class OrganizationMembersService {
   }
 
   async listMembers(query: {
-    search?: string;
-    status?: string;
-    role?: string;
+    search?: unknown;
+    status?: unknown;
+    role?: unknown;
   }): Promise<OrganizationMemberResponseDto[]> {
+    const firstString = (value: unknown): string | undefined =>
+      typeof value === 'string'
+        ? value
+        : Array.isArray(value) && typeof value[0] === 'string'
+          ? value[0]
+          : undefined;
+    const statusValue = firstString(query.status);
+    const roleValue = firstString(query.role);
+    const searchValue = firstString(query.search);
     const status =
-      query.status && VALID_STATUSES.has(query.status as MemberStatus)
-        ? (query.status as MemberStatus)
+      statusValue && VALID_STATUSES.has(statusValue as MemberStatus)
+        ? (statusValue as MemberStatus)
         : undefined;
     const role =
-      query.role && VALID_ROLES.has(query.role as MemberRole)
-        ? (query.role as MemberRole)
+      roleValue && VALID_ROLES.has(roleValue as MemberRole)
+        ? (roleValue as MemberRole)
         : undefined;
 
     const members = await this.repository.listMembers({
-      search: query.search?.trim() || undefined,
+      search: searchValue?.trim() || undefined,
       status,
       role,
     });
@@ -132,6 +141,13 @@ export class OrganizationMembersService {
     let roleLabel = 'Member';
     let targetPermissions: string[] = resolveEffectivePermissions('MEMBER');
 
+    if (
+      input.organizationRoleId !== undefined &&
+      input.organizationRoleId !== null &&
+      typeof input.organizationRoleId !== 'string'
+    ) {
+      throw new BadRequestException('organizationRoleId must be a string');
+    }
     if (input.organizationRoleId) {
       const organizationRole = await this.repository.findRoleById(
         input.organizationRoleId,
@@ -249,6 +265,13 @@ export class OrganizationMembersService {
       target.organizationRole?.permissions,
     );
 
+    if (
+      input.organizationRoleId !== undefined &&
+      input.organizationRoleId !== null &&
+      typeof input.organizationRoleId !== 'string'
+    ) {
+      throw new BadRequestException('organizationRoleId must be a string');
+    }
     if (input.organizationRoleId !== undefined && input.organizationRoleId) {
       const orgRole = await this.repository.findRoleById(
         input.organizationRoleId,
@@ -479,7 +502,7 @@ export class OrganizationMembersService {
   }
 
   async transferOwnership(
-    input: TransferOwnershipDto,
+    rawInput: TransferOwnershipDto,
     actor: ActiveActor,
   ): Promise<OrganizationMemberResponseDto> {
     if (actor.baseRole !== 'OWNER') {
@@ -487,7 +510,17 @@ export class OrganizationMembersService {
         'Only an Owner can transfer organization ownership',
       );
     }
-
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as TransferOwnershipDto);
+    if (
+      input.targetMemberId !== undefined &&
+      input.targetMemberId !== null &&
+      typeof input.targetMemberId !== 'string'
+    ) {
+      throw new BadRequestException('targetMemberId must be a string');
+    }
     const targetMemberId = input.targetMemberId?.trim();
     if (!targetMemberId) {
       throw new BadRequestException('targetMemberId is required');

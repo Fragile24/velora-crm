@@ -34,13 +34,27 @@ function resolveDateWindow(range: AnalyticsDateRange): {
 } {
   const now = new Date();
   const dayMs = 24 * 60 * 60 * 1000;
+  const periodToDate = (
+    start: Date,
+    prevStart: Date,
+  ): { previousEnd: Date } => {
+    const elapsed = now.getTime() - start.getTime();
+    const prevEnd = new Date(prevStart.getTime() + Math.max(0, elapsed));
+    return {
+      previousEnd: new Date(Math.min(prevEnd.getTime(), start.getTime())),
+    };
+  };
 
   if (range === 'THIS_MONTH') {
     const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const prevStart = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1),
     );
-    return { currentStart: start, previousStart: prevStart, previousEnd: start };
+    return {
+      currentStart: start,
+      previousStart: prevStart,
+      ...periodToDate(start, prevStart),
+    };
   }
   if (range === 'LAST_30_DAYS') {
     const start = new Date(now.getTime() - 30 * dayMs);
@@ -51,7 +65,11 @@ function resolveDateWindow(range: AnalyticsDateRange): {
     const qMonth = Math.floor(now.getUTCMonth() / 3) * 3;
     const start = new Date(Date.UTC(now.getUTCFullYear(), qMonth, 1));
     const prevStart = new Date(Date.UTC(now.getUTCFullYear(), qMonth - 3, 1));
-    return { currentStart: start, previousStart: prevStart, previousEnd: start };
+    return {
+      currentStart: start,
+      previousStart: prevStart,
+      ...periodToDate(start, prevStart),
+    };
   }
   if (range === 'LAST_90_DAYS') {
     const start = new Date(now.getTime() - 90 * dayMs);
@@ -61,7 +79,11 @@ function resolveDateWindow(range: AnalyticsDateRange): {
   if (range === 'THIS_YEAR') {
     const start = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
     const prevStart = new Date(Date.UTC(now.getUTCFullYear() - 1, 0, 1));
-    return { currentStart: start, previousStart: prevStart, previousEnd: start };
+    return {
+      currentStart: start,
+      previousStart: prevStart,
+      ...periodToDate(start, prevStart),
+    };
   }
 
   return {

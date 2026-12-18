@@ -34,6 +34,8 @@ const RELATIONS_INCLUDE = {
   },
 } as const;
 
+const MASS_UPDATE_BATCH_SIZE = 1_000;
+
 @Injectable()
 export class DealsRepository {
   constructor(
@@ -175,33 +177,43 @@ export class DealsRepository {
       if (before.length === 0) {
         return { updatedCount: 0 };
       }
-      const targetIds = before.map((deal) => deal.id);
-      const result = await tx.deal.updateMany({
-        where: { tenantId, id: { in: targetIds } },
-        data,
-      });
 
-      const after = await tx.deal.findMany({
-        where: { tenantId, id: { in: targetIds } },
-        include: RELATIONS_INCLUDE,
-      });
-      const afterById = new Map(after.map((deal) => [deal.id, deal]));
-      await this.history.recordUpdates(
-        tx,
-        tenantId,
-        'DEAL',
-        before.flatMap((deal) => {
-          const updated = afterById.get(deal.id);
-          return updated
-            ? [{ entityId: deal.id, before: deal, after: updated }]
-            : [];
-        }),
-        DEAL_HISTORY_FIELDS,
-        { isBulk: true },
-      );
+      let updatedCount = 0;
+      for (
+        let index = 0;
+        index < before.length;
+        index += MASS_UPDATE_BATCH_SIZE
+      ) {
+        const batch = before.slice(index, index + MASS_UPDATE_BATCH_SIZE);
+        const batchIds = batch.map((deal) => deal.id);
+        const result = await tx.deal.updateMany({
+          where: { tenantId, id: { in: batchIds } },
+          data,
+        });
+        updatedCount += result.count;
 
-      return { updatedCount: result.count };
-    });
+        const after = await tx.deal.findMany({
+          where: { tenantId, id: { in: batchIds } },
+          include: RELATIONS_INCLUDE,
+        });
+        const afterById = new Map(after.map((deal) => [deal.id, deal]));
+        await this.history.recordUpdates(
+          tx,
+          tenantId,
+          'DEAL',
+          batch.flatMap((deal) => {
+            const updated = afterById.get(deal.id);
+            return updated
+              ? [{ entityId: deal.id, before: deal, after: updated }]
+              : [];
+          }),
+          DEAL_HISTORY_FIELDS,
+          { isBulk: true },
+        );
+      }
+
+      return { updatedCount };
+    }, { timeout: 30_000 });
   }
 
   massDelete(target: ResolvedBulkTarget) {

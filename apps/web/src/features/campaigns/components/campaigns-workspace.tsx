@@ -74,7 +74,7 @@ export function CampaignsWorkspace() {
   const canCreate = can("campaigns:create");
   const canUpdate = can("campaigns:update");
   const canDelete = can("campaigns:delete");
-  const canBulk = can("campaigns:bulk");
+  const canBulk = can("campaigns:bulk") && hasFeature("bulkActions");
   const canBulkUpdate = canBulk && canUpdate;
   const canBulkDelete = canBulk && canDelete;
   const canExport = can("campaigns:export") && hasFeature("dataExport");
@@ -479,6 +479,11 @@ export function CampaignsWorkspace() {
               hasActionsMenu ? (
                 <BulkActionBar
                   selectedCount={selectedIds.length}
+                  selectedOnPageCount={
+                    selectAllMatching
+                      ? campaigns.length
+                      : campaigns.filter((item) => selectedIds.includes(item.id)).length
+                  }
                   pageCount={campaigns.length}
                   totalMatching={total}
                   selectAllMatching={selectAllMatching}

@@ -2,10 +2,15 @@ import { Suspense } from "react";
 import { CrmShell } from "@/components/crm/crm-shell";
 import { LocalizedFallback } from "@/components/crm/localized-fallback";
 import { CampaignDetailView } from "@/features/campaigns/components/campaign-detail-view";
+import { CampaignPlanGate } from "@/features/campaigns/components/campaign-plan-gate";
 
 async function Content({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return <CampaignDetailView campaignId={id} />;
+  return (
+    <CampaignPlanGate>
+      <CampaignDetailView campaignId={id} />
+    </CampaignPlanGate>
+  );
 }
 
 export default function CampaignDetailPage({ params }: { params: Promise<{ id: string }> }) {

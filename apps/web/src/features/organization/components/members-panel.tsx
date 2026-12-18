@@ -55,6 +55,13 @@ interface MembersPanelProps {
   onDataChanged: () => void;
 }
 
+const ROLE_RANK: Record<string, number> = {
+  VIEWER: 1,
+  MEMBER: 2,
+  ADMIN: 3,
+  OWNER: 4,
+};
+
 export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
   const { tenantSlug, currentActor, can, refreshWorkspace } = useTenant();
   const { t, tr, locale, formatDate } = useI18n();
@@ -64,6 +71,7 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
   const isOwner = currentActor?.baseRole === "OWNER";
 
   const [members, setMembers] = useState<OrganizationMember[]>([]);
+  const [allMembers, setAllMembers] = useState<OrganizationMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -130,6 +138,20 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
     };
   }, [canView, refreshTick, roleFilter, search, statusFilter, tenantSlug]);
 
+  useEffect(() => {
+    if (!canView) return;
+    let active = true;
+    fetchOrganizationMembers(tenantSlug, {})
+      .then((data) => {
+        if (active) setAllMembers(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [canView, refreshTick, tenantSlug]);
+
+  const actorRank = currentActor ? (ROLE_RANK[currentActor.baseRole] ?? 0) : 0;
   const roleOptions = roles.map((r) => ({
     value: r.id,
     label: r.isSystem
@@ -404,12 +426,19 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
               ) : (
                 members.map((member) => {
                   const isSelf = member.id === currentActor?.memberId;
+                  const memberRank = ROLE_RANK[member.role] ?? 0;
+                  const canManageTarget =
+                    isOwner || memberRank < actorRank;
                   const canEditRole =
                     canUpdate &&
                     roleOptions.length > 0 &&
-                    (isOwner || member.role !== "OWNER");
+                    canManageTarget &&
+                    (isOwner || !isSelf);
                   const assignableOptions = roleOptions.filter(
-                    (opt) => isOwner || opt.baseRole !== "OWNER",
+                    (opt) =>
+                      isOwner ||
+                      (opt.baseRole !== "OWNER" &&
+                        (ROLE_RANK[opt.baseRole] ?? 0) <= actorRank),
                   );
 
                   return (
@@ -555,9 +584,7 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
                             </button>
                           ) : null}
 
-                          {canUpdate &&
-                          !isSelf &&
-                          (isOwner || member.role !== "OWNER") ? (
+                          {canUpdate && !isSelf && canManageTarget ? (
                             <button
                               type="button"
                               onClick={() => void handleToggleStatus(member)}
@@ -583,9 +610,7 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
                             </button>
                           ) : null}
 
-                          {canRemove &&
-                          !isSelf &&
-                          (isOwner || member.role !== "OWNER") ? (
+                          {canRemove && !isSelf && canManageTarget ? (
                             <button
                               type="button"
                               onClick={() => setRemoveTarget(member)}
@@ -693,7 +718,7 @@ export function MembersPanel({ roles, onDataChanged }: MembersPanelProps) {
       <TransferOwnershipDialog
         open={transferOpen}
         onOpenChange={setTransferOpen}
-        members={members}
+        members={allMembers}
         onSuccess={() => {
           void load();
           onDataChanged();

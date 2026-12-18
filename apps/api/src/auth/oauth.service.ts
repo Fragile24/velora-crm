@@ -1,6 +1,7 @@
 import {
   ForbiddenException,
   Injectable,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { OAuthProvider } from '../generated/prisma/client.js';
@@ -8,6 +9,8 @@ import type { AuthRequestMeta } from './dto/auth.dto.js';
 import { AuthRepository } from './auth.repository.js';
 import { AuthService } from './auth.service.js';
 import type { OAuthProviderKey, OAuthStatePayload } from './cookies.util.js';
+import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
+import { PlatformLaunchService } from '../platform-admin/platform-launch.service.js';
 import { normalizeEmail } from './password.util.js';
 import {
   buildOAuthAuthorizationUrl,
@@ -200,6 +203,7 @@ export class OAuthService {
   constructor(
     private readonly authRepository: AuthRepository,
     private readonly authService: AuthService,
+    @Optional() private readonly launchService?: PlatformLaunchService,
   ) {}
 
   availability() {
@@ -239,12 +243,30 @@ export class OAuthService {
     const providerEnum: OAuthProvider =
       provider === 'google' ? 'GOOGLE' : 'MICROSOFT';
 
-    const user = await this.authRepository.resolveOAuthUser({
-      provider: providerEnum,
-      providerAccountId: profile.providerAccountId,
-      email: profile.email,
-      emailVerified: profile.emailVerified,
-    });
+    if (
+      this.launchService &&
+      !isPlatformAdmin(profile.email) &&
+      !(await this.launchService.isSiteReleased())
+    ) {
+      throw new ServiceUnavailableException(
+        'Velora CRM is launching soon. Check back shortly.',
+      );
+    }
+
+    let user;
+    try {
+      user = await this.authRepository.resolveOAuthUser({
+        provider: providerEnum,
+        providerAccountId: profile.providerAccountId,
+        email: profile.email,
+        emailVerified: profile.emailVerified,
+      });
+    } catch (error) {
+      if (error instanceof ForbiddenException) {
+        throw new OAuthFlowError('oauth_email_unverified');
+      }
+      throw error;
+    }
 
     if (!user) {
       throw new OAuthFlowError('oauth_no_account');

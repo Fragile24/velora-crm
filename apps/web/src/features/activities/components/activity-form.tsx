@@ -100,12 +100,14 @@ export function ActivityForm({
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([
+    void Promise.allSettled([
       listAccountOptions(tenantSlug, controller.signal),
       listContactOptions(tenantSlug, controller.signal),
       listDealOptions(tenantSlug, controller.signal),
-    ])
-      .then(([accounts, contacts, deals]) => {
+    ]).then(([accountsResult, contactsResult, dealsResult]) => {
+      if (controller.signal.aborted) return;
+      if (accountsResult.status === "fulfilled") {
+        const accounts = accountsResult.value;
         setAccountOptions((current) => {
           const merged = new Map(
             accounts.map((account) => [account.id, account] as const),
@@ -115,6 +117,9 @@ export function ActivityForm({
           }
           return [...merged.values()];
         });
+      }
+      if (contactsResult.status === "fulfilled") {
+        const contacts = contactsResult.value;
         setContactOptions((current) => {
           const merged = new Map(
             contacts.map((contact) => [contact.id, contact] as const),
@@ -124,6 +129,9 @@ export function ActivityForm({
           }
           return [...merged.values()];
         });
+      }
+      if (dealsResult.status === "fulfilled") {
+        const deals = dealsResult.value;
         setDealOptions((current) => {
           const merged = new Map(
             deals.map((deal) => [deal.id, deal] as const),
@@ -133,10 +141,8 @@ export function ActivityForm({
           }
           return [...merged.values()];
         });
-      })
-      .catch(() => {
-        // Keep the form usable when related directories are offline.
-      });
+      }
+    });
     return () => controller.abort();
   }, [tenantSlug]);
 
@@ -155,12 +161,12 @@ export function ActivityForm({
       moduleType === "MEETING" &&
       values.startAt &&
       values.endAt &&
-      new Date(values.endAt).getTime() < new Date(values.startAt).getTime()
+      new Date(values.endAt).getTime() <= new Date(values.startAt).getTime()
     ) {
       setSubmitError(
         tr(
-          "Meeting end time must be on or after the start time.",
-          "Thời gian kết thúc cuộc họp phải cùng hoặc sau thời gian bắt đầu.",
+          "Meeting end time must be after the start time.",
+          "Thời gian kết thúc cuộc họp phải sau thời gian bắt đầu.",
         ),
       );
       return;

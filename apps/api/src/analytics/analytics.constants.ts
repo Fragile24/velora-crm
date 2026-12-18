@@ -862,6 +862,7 @@ export const SYSTEM_DASHBOARD_BLUEPRINTS: readonly SystemDashboardBlueprint[] = 
 export function formatEnumLabel(raw: string | null | undefined): string {
   if (!raw) return 'Unspecified';
   return raw
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .toLowerCase()
     .split('_')
     .map((part) => (part ? part.charAt(0).toUpperCase() + part.slice(1) : ''))

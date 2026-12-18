@@ -45,6 +45,7 @@ const OAUTH_ERROR_KEYS: Record<string, TranslationKey> = {
   oauth_email_unverified: "auth.oauth.emailUnverified",
   oauth_no_account: "auth.oauth.noAccount",
   oauth_no_workspace: "auth.oauth.noWorkspace",
+  oauth_unavailable: "auth.oauth.unavailable",
   oauth_failed: "auth.oauth.failed",
 };
 
@@ -150,6 +151,12 @@ export function SignInView({
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setError(t("auth.invalidCredentials"));
+      } else if (
+        err instanceof ApiError &&
+        (err.status === 403 || err.status === 503) &&
+        err.message.trim()
+      ) {
+        setError(err.message);
       } else {
         setError(t("auth.signInFailed"));
       }

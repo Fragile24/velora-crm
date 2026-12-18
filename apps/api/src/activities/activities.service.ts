@@ -198,9 +198,11 @@ export class ActivitiesService {
       throw new BadRequestException('Request body must be an object');
     }
     const format = dto.format === 'json' ? 'json' : 'csv';
-    const target: ResolvedBulkTarget = dto.ids !== undefined
-      ? { ids: this.dedupeIds(dto.ids) }
-      : { filters: parseActivityFilterParams(dto.filters, true) };
+    const target: ResolvedBulkTarget = dto.selectAllMatching
+      ? { filters: parseActivityFilterParams(dto.filters, true) }
+      : dto.ids !== undefined
+        ? { ids: this.dedupeIds(dto.ids) }
+        : { filters: parseActivityFilterParams(dto.filters, true) };
 
     const sortBy: ActivitySortField = ACTIVITY_SORT_FIELDS.includes(
       dto.sortBy as ActivitySortField,
@@ -261,7 +263,9 @@ export class ActivitiesService {
   private normalizeOptionalString(value: unknown): string | null | undefined {
     if (value === undefined) return undefined;
     if (value === null) return null;
-    if (typeof value !== 'string') return null;
+    if (typeof value !== 'string') {
+      throw new BadRequestException('Value must be a string');
+    }
     const trimmed = value.trim();
     return trimmed ? trimmed : null;
   }
@@ -271,8 +275,21 @@ export class ActivitiesService {
     fieldName: string,
   ): number | null | undefined {
     if (value === undefined) return undefined;
-    if (value === null || value === '') return null;
-    const parsed = Number(value);
+    if (value === null) return null;
+    let parsed: number;
+    if (typeof value === 'number') {
+      parsed = value;
+    } else if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) {
+        throw new BadRequestException(
+          `${fieldName} must be a non-negative number`,
+        );
+      }
+      parsed = Number(trimmed);
+    } else {
+      throw new BadRequestException(`${fieldName} must be a non-negative number`);
+    }
     if (!Number.isFinite(parsed) || parsed < 0) {
       throw new BadRequestException(
         `${fieldName} must be a non-negative number`,
@@ -341,12 +358,10 @@ export class ActivitiesService {
     }
 
     let completedAt = this.parseOptionalDate(input.completedAt);
-    if (input.status === 'COMPLETED' && completedAt === undefined) {
-      completedAt = new Date();
-    } else if (
+    if (
+      input.completedAt === undefined &&
       input.status !== undefined &&
-      input.status !== 'COMPLETED' &&
-      completedAt === undefined
+      input.status !== 'COMPLETED'
     ) {
       completedAt = null;
     }

@@ -32,6 +32,8 @@ const RELATIONS_INCLUDE = {
   deal: { select: { id: true, title: true } },
 } as const;
 
+const MASS_UPDATE_BATCH_SIZE = 1_000;
+
 @Injectable()
 export class ActivitiesRepository {
   constructor(
@@ -73,11 +75,15 @@ export class ActivitiesRepository {
       return await this.tenantDb.withTenant(async (tx, tenantId) => {
         await this.validateRelations(tx, tenantId, data);
 
+        const mapped = this.mapWriteData(data);
+        if (data.status === 'COMPLETED' && data.completedAt === undefined) {
+          mapped.completedAt = new Date();
+        }
         const created = await tx.activity.create({
           data: {
             tenantId,
             type: moduleType,
-            ...this.mapWriteData(data),
+            ...mapped,
             subject: data.subject,
           },
           include: RELATIONS_INCLUDE,
@@ -114,6 +120,13 @@ export class ActivitiesRepository {
         await this.validateRelations(tx, tenantId, data);
 
         const mapped = this.mapWriteData(data);
+        if (
+          existing.status !== 'COMPLETED' &&
+          mapped.status === 'COMPLETED' &&
+          mapped.completedAt === undefined
+        ) {
+          mapped.completedAt = new Date();
+        }
         const effectiveStart =
           mapped.startAt !== undefined ? mapped.startAt : existing.startAt;
         const effectiveEnd =
@@ -179,39 +192,89 @@ export class ActivitiesRepository {
       if (before.length === 0) {
         return { updatedCount: 0 };
       }
-      const targetIds = before.map((activity) => activity.id);
-      const result = await tx.activity.updateMany({
-        where: { tenantId, type: moduleType, id: { in: targetIds } },
-        data,
-      });
+      if (data.startAt instanceof Date) {
+        const invalid = before.some(
+          (activity) =>
+            activity.endAt !== null &&
+            activity.endAt !== undefined &&
+            data.startAt instanceof Date &&
+            activity.endAt.getTime() <= data.startAt.getTime(),
+        );
+        if (invalid) {
+          throw new BadRequestException('End must be after Start');
+        }
+      }
 
-      const after = await tx.activity.findMany({
-        where: {
+      let updatedCount = 0;
+      for (
+        let index = 0;
+        index < before.length;
+        index += MASS_UPDATE_BATCH_SIZE
+      ) {
+        const batch = before.slice(index, index + MASS_UPDATE_BATCH_SIZE);
+        const batchIds = batch.map((activity) => activity.id);
+        if (data.status === 'COMPLETED' && data.completedAt instanceof Date) {
+          const { completedAt: _completedAt, ...dataWithoutCompletedAt } = data;
+          const completedIds = batch
+            .filter((activity) => activity.status === 'COMPLETED')
+            .map((activity) => activity.id);
+          const newlyCompletedIds = batchIds.filter(
+            (id) => !completedIds.includes(id),
+          );
+          if (completedIds.length > 0) {
+            const result = await tx.activity.updateMany({
+              where: { tenantId, type: moduleType, id: { in: completedIds } },
+              data: dataWithoutCompletedAt,
+            });
+            updatedCount += result.count;
+          }
+          if (newlyCompletedIds.length > 0) {
+            const result = await tx.activity.updateMany({
+              where: {
+                tenantId,
+                type: moduleType,
+                id: { in: newlyCompletedIds },
+              },
+              data,
+            });
+            updatedCount += result.count;
+          }
+        } else {
+          const result = await tx.activity.updateMany({
+            where: { tenantId, type: moduleType, id: { in: batchIds } },
+            data,
+          });
+          updatedCount += result.count;
+        }
+
+        const after = await tx.activity.findMany({
+          where: {
+            tenantId,
+            type: moduleType,
+            id: { in: batchIds },
+          },
+          include: RELATIONS_INCLUDE,
+        });
+        const afterById = new Map(
+          after.map((activity) => [activity.id, activity]),
+        );
+        await this.history.recordUpdates(
+          tx,
           tenantId,
-          type: moduleType,
-          id: { in: targetIds },
-        },
-        include: RELATIONS_INCLUDE,
-      });
-      const afterById = new Map(
-        after.map((activity) => [activity.id, activity]),
-      );
-      await this.history.recordUpdates(
-        tx,
-        tenantId,
-        'ACTIVITY',
-        before.flatMap((activity) => {
-          const updated = afterById.get(activity.id);
-          return updated
-            ? [{ entityId: activity.id, before: activity, after: updated }]
-            : [];
-        }),
-        ACTIVITY_HISTORY_FIELDS,
-        { isBulk: true },
-      );
+          'ACTIVITY',
+          batch.flatMap((activity) => {
+            const updated = afterById.get(activity.id);
+            return updated
+              ? [{ entityId: activity.id, before: activity, after: updated }]
+              : [];
+          }),
+          ACTIVITY_HISTORY_FIELDS,
+          { isBulk: true },
+        );
+      }
 
-      return { updatedCount: result.count };
-    });
+      return { updatedCount };
+    }, { timeout: 30_000 });
   }
 
   massDelete(moduleType: ActivityModuleType, target: ResolvedBulkTarget) {

@@ -619,9 +619,10 @@ export function OnboardingWizard() {
                       currentActor.baseRole === "OWNER" ||
                       role.baseRole !== "OWNER",
                   )}
-                  onChange={(field, value) =>
-                    setTeam((current) => ({ ...current, [field]: value }))
-                  }
+                  onChange={(field, value) => {
+                    setTeam((current) => ({ ...current, [field]: value }));
+                    if (field === "emails") setInvitesSent(false);
+                  }}
                 />
               ) : null}
 

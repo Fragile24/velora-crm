@@ -24,6 +24,8 @@ const RELATIONS_INCLUDE = {
   _count: { select: { contacts: true, deals: true } },
 } as const;
 
+const MASS_UPDATE_BATCH_SIZE = 1_000;
+
 @Injectable()
 export class AccountsRepository {
   constructor(
@@ -158,33 +160,45 @@ export class AccountsRepository {
       if (before.length === 0) {
         return { updatedCount: 0 };
       }
-      const targetIds = before.map((account) => account.id);
-      const result = await tx.account.updateMany({
-        where: { tenantId, id: { in: targetIds } },
-        data,
-      });
 
-      const after = await tx.account.findMany({
-        where: { tenantId, id: { in: targetIds } },
-        include: RELATIONS_INCLUDE,
-      });
-      const afterById = new Map(after.map((account) => [account.id, account]));
-      await this.history.recordUpdates(
-        tx,
-        tenantId,
-        'ACCOUNT',
-        before.flatMap((account) => {
-          const updated = afterById.get(account.id);
-          return updated
-            ? [{ entityId: account.id, before: account, after: updated }]
-            : [];
-        }),
-        ACCOUNT_HISTORY_FIELDS,
-        { isBulk: true },
-      );
+      let updatedCount = 0;
+      for (
+        let index = 0;
+        index < before.length;
+        index += MASS_UPDATE_BATCH_SIZE
+      ) {
+        const batch = before.slice(index, index + MASS_UPDATE_BATCH_SIZE);
+        const batchIds = batch.map((account) => account.id);
+        const result = await tx.account.updateMany({
+          where: { tenantId, id: { in: batchIds } },
+          data,
+        });
+        updatedCount += result.count;
 
-      return { updatedCount: result.count };
-    });
+        const after = await tx.account.findMany({
+          where: { tenantId, id: { in: batchIds } },
+          include: RELATIONS_INCLUDE,
+        });
+        const afterById = new Map(
+          after.map((account) => [account.id, account]),
+        );
+        await this.history.recordUpdates(
+          tx,
+          tenantId,
+          'ACCOUNT',
+          batch.flatMap((account) => {
+            const updated = afterById.get(account.id);
+            return updated
+              ? [{ entityId: account.id, before: account, after: updated }]
+              : [];
+          }),
+          ACCOUNT_HISTORY_FIELDS,
+          { isBulk: true },
+        );
+      }
+
+      return { updatedCount };
+    }, { timeout: 30_000 });
   }
 
   massDelete(target: ResolvedBulkTarget) {
