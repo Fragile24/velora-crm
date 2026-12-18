@@ -27,6 +27,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import {
   CheckIcon,
   ChevronDownIcon,
+  LifeBuoyIcon,
   LogOutIcon,
   MenuIcon,
   PanelLeftCloseIcon,
@@ -68,6 +69,7 @@ function isBareRoute(pathname: string): boolean {
     pathname.startsWith("/signup") ||
     pathname.startsWith("/onboarding") ||
     pathname.startsWith("/invite") ||
+    pathname.startsWith("/support") ||
     pathname.startsWith("/legal") ||
     pathname.startsWith("/coming-soon")
   ) {
@@ -635,6 +637,13 @@ function CrmShellInner({ children }: { children: ReactNode }) {
                 >
                   <UserRoundIcon className="h-4 w-4" aria-hidden="true" />
                   {t("header.myAccount")}
+                </MenuItem>
+                <MenuItem
+                  render={<Link href="/support" />}
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-[var(--text-secondary)] data-highlighted:bg-[var(--surface-hover)] data-highlighted:text-[var(--text-primary)]"
+                >
+                  <LifeBuoyIcon className="h-4 w-4" aria-hidden="true" />
+                  {t("header.contactSupport")}
                 </MenuItem>
                 <MenuSeparator className="my-1 h-px bg-[var(--border-subtle)]" />
                 <MenuItem

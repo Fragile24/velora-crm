@@ -403,6 +403,10 @@ const EXACT_VI_ERRORS: Record<string, string> = {
   "Referenced record does not exist": "Bản ghi được liên kết không tồn tại.",
   "Invalid request data": "Dữ liệu yêu cầu không hợp lệ.",
   "Invalid JSON request body": "Định dạng dữ liệu gửi lên không hợp lệ.",
+  "Email delivery is not configured.": "Chưa cấu hình dịch vụ gửi email.",
+  "Email subject must be a string": "Tiêu đề email phải là chuỗi ký tự.",
+  "Email body must be a string": "Nội dung email phải là chuỗi ký tự.",
+  "Email must be a string": "Email phải là chuỗi ký tự.",
   "Invalid file upload": "Tệp tải lên không hợp lệ.",
   "Request payload is too large": "Dữ liệu gửi lên vượt quá dung lượng cho phép.",
   "Service is temporarily unavailable. Please try again.":

@@ -27,6 +27,7 @@ import { PlatformAdminModule } from './platform-admin/platform-admin.module.js';
 import { PlatformLaunchModule } from './platform-admin/platform-launch.module.js';
 import { PermissionsGuard } from './rbac/permissions.guard.js';
 import { RbacModule } from './rbac/rbac.module.js';
+import { SupportModule } from './support/support.module.js';
 import { TenancyModule } from './tenancy/tenancy.module.js';
 import { TenantContextMiddleware } from './tenancy/tenant-context.middleware.js';
 import { TenantGuard } from './tenancy/tenant.guard.js';
@@ -62,6 +63,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     NotesModule,
     DocumentsModule,
     AnalyticsModule,
+    SupportModule,
   ],
   providers: [
     {

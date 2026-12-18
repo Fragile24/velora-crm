@@ -22,12 +22,14 @@ export class MailService {
     to: string;
     subject: string;
     text: string;
+    replyTo?: string | null;
   }): Promise<void> {
     const transporter = this.getTransporter();
     const config = this.getConfig();
     await transporter.sendMail({
       from: config.from,
       to: input.to,
+      ...(input.replyTo ? { replyTo: input.replyTo } : {}),
       subject: input.subject,
       text: input.text,
     });

@@ -15,6 +15,7 @@ export interface TranslationDictionary {
   "nav.campaigns": string;
   "nav.documents": string;
   "nav.organization": string;
+  "nav.support": string;
   "nav.platformAdmin": string;
   "nav.group.workspace": string;
   "nav.group.sales": string;
@@ -25,6 +26,7 @@ export interface TranslationDictionary {
   "header.newOrg": string;
   "header.accountMenu": string;
   "header.myAccount": string;
+  "header.contactSupport": string;
   "header.signOut": string;
   "header.language": string;
   "header.languageUpdateFailed": string;

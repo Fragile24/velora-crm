@@ -29,6 +29,12 @@ export function LegalFooterLinks({
             {isVi ? item.labelVi : item.labelEn}
           </Link>
         ))}
+        <Link
+          href="/support"
+          className="text-[var(--text-muted)] no-underline hover:text-[var(--text-primary)] hover:underline"
+        >
+          {isVi ? "Li?n h? h? tr?" : "Contact support"}
+        </Link>
       </nav>
 
       {showEntityLine ? (
