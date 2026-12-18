@@ -35,14 +35,22 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <head>
         <meta name="color-scheme" content="light dark" />
-        <link rel="preconnect" href={API_BASE_URL} />
-        <link rel="dns-prefetch" href={API_BASE_URL} />
+        {Boolean(API_BASE_URL) ? (
+          <>
+            <link rel="preconnect" href={API_BASE_URL} />
+            <link rel="dns-prefetch" href={API_BASE_URL} />
+          </>
+        ) : null}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
         <ThemeProvider>
           <TenantProvider>
-            <Suspense fallback={children}>
+            <Suspense
+              fallback={
+                <div className="min-h-dvh bg-[var(--surface-canvas)]" />
+              }
+            >
               <AppShellFrame>{children}</AppShellFrame>
             </Suspense>
           </TenantProvider>

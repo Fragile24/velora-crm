@@ -53,15 +53,24 @@ export function SignInView({
   reason,
   notice,
   error: oauthError,
+  redirectPath,
+  tenantTarget,
 }: {
   initialEmail?: string;
   reason?: string;
   notice?: string;
   error?: string;
+  redirectPath?: string;
+  tenantTarget?: string;
 }) {
   const router = useRouter();
-  const { authStatus, signIn, tenantSlug, sessionUser } = useTenant();
-  const { t } = useI18n();
+  const { authStatus, signIn, signOut, tenantSlug, sessionUser, tenants } =
+    useTenant();
+  const safeRedirect =
+    redirectPath && redirectPath.startsWith("/") && !redirectPath.startsWith("//")
+      ? redirectPath
+      : null;
+  const { t, tr } = useI18n();
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -73,11 +82,19 @@ export function SignInView({
 
   useEffect(() => {
     if (authStatus === "authenticated" && sessionUser) {
+      if (safeRedirect) return;
+      if (
+        (sessionUser.isPlatformAdmin || sessionUser.isBillingReviewer) &&
+        tenants.length === 0
+      ) {
+        router.replace("/platform-admin");
+        return;
+      }
       router.replace(
         sessionUser.onboardingCompletedAt ? "/" : "/onboarding",
       );
     }
-  }, [authStatus, router, sessionUser]);
+  }, [authStatus, router, safeRedirect, sessionUser, tenants.length]);
 
   useEffect(() => {
     let active = true;
@@ -97,7 +114,9 @@ export function SignInView({
 
   const startOAuth = (provider: OAuthProvider) => {
     setOauthPending(provider);
-    window.location.assign(getOAuthStartUrl(provider, tenantSlug));
+    window.location.assign(
+      getOAuthStartUrl(provider, tenantSlug || undefined),
+    );
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -106,15 +125,28 @@ export function SignInView({
     setSubmitting(true);
 
     try {
-      const result = await signIn(email.trim(), password);
+      const result = await signIn(
+        email.trim(),
+        password,
+        tenantTarget || undefined,
+      );
       if (result.replacedExistingSession) {
         toast.info(t("auth.replacedSession"));
       } else {
         toast.success(`${t("auth.welcomeBack")}, ${result.user.name}`);
       }
-      router.replace(
-        result.user.onboardingCompletedAt ? "/" : "/onboarding",
-      );
+      if (safeRedirect) {
+        router.replace(safeRedirect);
+      } else if (
+        (result.user.isPlatformAdmin || result.user.isBillingReviewer) &&
+        result.workspaces.length === 0
+      ) {
+        router.replace("/platform-admin");
+      } else {
+        router.replace(
+          result.user.onboardingCompletedAt ? "/" : "/onboarding",
+        );
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setError(t("auth.invalidCredentials"));
@@ -125,6 +157,31 @@ export function SignInView({
       setSubmitting(false);
     }
   };
+
+  if (authStatus === "authenticated" && safeRedirect) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--surface-canvas)] px-4">
+        <div className="w-full max-w-sm rounded-xl border border-[var(--border-card)] bg-[var(--surface-card)] p-6 text-sm text-[var(--text-secondary)]">
+          <p>
+            {t("header.signedInAs")}:{" "}
+            <strong className="text-[var(--text-primary)]">
+              {sessionUser?.email}
+            </strong>
+          </p>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="mt-4 inline-flex h-10 w-full items-center justify-center rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800"
+          >
+            {tr(
+              "Sign out and use another account",
+              "Đăng xuất và dùng tài khoản khác",
+            )}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (authStatus === "authenticated") {
     return (

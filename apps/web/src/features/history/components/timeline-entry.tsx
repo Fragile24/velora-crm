@@ -9,6 +9,7 @@ import {
 import type { ReactNode } from "react";
 import { CrmAvatar } from "@/components/crm/crm-avatar";
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { formatOrgDate } from "@/lib/i18n/locales";
 import type { TranslationKey } from "@/lib/i18n/messages";
 import type {
   HistoryAction,
@@ -181,18 +182,22 @@ function TimelineChangeRow({
   formatDate: (value: string | Date) => string;
   formatDateTime: (value: string | Date) => string;
 }) {
-  const { locale, t } = useI18n();
+  const { locale, t, dateFormat } = useI18n();
   const from = formatChangeValue(
     change.from,
     change.kind,
     formatDate,
     formatDateTime,
+    locale,
+    dateFormat,
   );
   const to = formatChangeValue(
     change.to,
     change.kind,
     formatDate,
     formatDateTime,
+    locale,
+    dateFormat,
   );
   const notSetLabel = t("timeline.notSet");
 
@@ -243,9 +248,13 @@ function formatChangeValue(
   kind: HistoryChange["kind"],
   formatDate: (value: string | Date) => string,
   formatDateTime: (value: string | Date) => string,
+  locale: "en" | "vi",
+  dateFormat: string,
 ): string | null {
   if (!value) return null;
-  if (kind === "date") return formatDate(value);
+  if (kind === "date") {
+    return formatOrgDate(value, { locale, timezone: "UTC", dateFormat });
+  }
   if (kind === "datetime") return formatDateTime(value);
   return value;
 }

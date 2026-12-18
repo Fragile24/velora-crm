@@ -1,8 +1,10 @@
 import {
   hashPassword,
+  hashPasswordAsync,
   normalizeEmail,
   validatePassword,
   verifyPassword,
+  verifyPasswordAsync,
 } from './password.util.js';
 
 describe('password utilities', () => {
@@ -14,6 +16,24 @@ describe('password utilities', () => {
     expect(verifyPassword('Velora123!', first)).toBe(true);
     expect(verifyPassword('Wrong123!', first)).toBe(false);
     expect(verifyPassword('Velora123!', null)).toBe(false);
+  });
+
+  it('hashes and verifies a password asynchronously with the same format', async () => {
+    const first = await hashPasswordAsync('Velora123!');
+    const second = await hashPasswordAsync('Velora123!');
+
+    expect(first).not.toBe(second);
+    expect(first).toMatch(/^scrypt\$[0-9a-f]+\$[0-9a-f]+$/);
+    await expect(verifyPasswordAsync('Velora123!', first)).resolves.toBe(true);
+    await expect(verifyPasswordAsync('Wrong123!', first)).resolves.toBe(false);
+    await expect(verifyPasswordAsync('Velora123!', null)).resolves.toBe(false);
+    await expect(
+      verifyPasswordAsync('Velora123!', 'not-a-valid-hash'),
+    ).resolves.toBe(false);
+    expect(verifyPassword('Velora123!', first)).toBe(true);
+    expect(await verifyPasswordAsync('Velora123!', hashPassword('Velora123!'))).toBe(
+      true,
+    );
   });
 
   it('validates password strength', () => {

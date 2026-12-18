@@ -7,13 +7,12 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 const emptySubscribe = () => () => {};
-import { apiFetch } from "@/lib/api-client";
+import { fetchPrintRecords } from "@/lib/print-records";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import { getDepartmentLabel, getStatusLabel } from "../contacts.constants";
 import type {
   ContactRecord,
-  PaginatedContactsResponse,
 } from "../contacts.types";
 
 export function ContactsPrintView() {
@@ -35,40 +34,26 @@ export function ContactsPrintView() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams(queryString);
-    params.delete("ids");
-    params.set("page", "1");
-    params.set("pageSize", "100");
-
-    apiFetch<PaginatedContactsResponse>(`/api/contacts?${params.toString()}`, {
+    fetchPrintRecords<ContactRecord>({
+      basePath: "/contacts",
+      queryString,
+      idsParam,
       tenantSlug,
       signal: controller.signal,
     })
-      .then((response) => {
-        const selectedSet = new Set(
-          idsParam
-            .split(",")
-            .map((id) => id.trim())
-            .filter(Boolean),
-        );
-        const filtered =
-          selectedSet.size > 0
-            ? response.items.filter((contact) => selectedSet.has(contact.id))
-            : response.items;
-        setContacts(filtered);
+      .then((items) => {
+        setContacts(items);
         setError(null);
         setLoading(false);
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setError(
-          err instanceof Error
+        setError(err instanceof Error
             ? err.message
             : tr(
                 "Unable to load printable contacts",
                 "Không thể tải danh sách liên hệ để in",
-              ),
-        );
+              ),);
         setLoading(false);
       });
 

@@ -269,6 +269,8 @@ export function BillingUsageCard({
 
           {canManage &&
           subscription &&
+          subscription.hasCardSubscription &&
+          subscription.status !== "CANCELED" &&
           PAID_PLAN_IDS.includes(currentPlan) ? (
             subscription.cancelAtPeriodEnd ? (
               <Button

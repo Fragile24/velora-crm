@@ -75,20 +75,20 @@ export class CampaignsController {
   }
 
   @Get(':id/leads')
-  @RequirePermissions(PERMISSIONS.CAMPAIGNS_READ)
+  @RequirePermissions(PERMISSIONS.CAMPAIGNS_READ, PERMISSIONS.LEADS_READ)
   findLeads(@Param('id') id: string) {
     return this.recordLinksService.leadsForCampaign(id);
   }
 
   @Post(':id/leads')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.CAMPAIGNS_UPDATE)
+  @RequirePermissions(PERMISSIONS.CAMPAIGNS_UPDATE, PERMISSIONS.LEADS_READ)
   linkLead(@Param('id') id: string, @Body() body: LinkLeadToCampaignDto) {
     return this.recordLinksService.linkLeadToCampaign(id, body);
   }
 
   @Delete(':id/leads/:leadId')
-  @RequirePermissions(PERMISSIONS.CAMPAIGNS_UPDATE)
+  @RequirePermissions(PERMISSIONS.CAMPAIGNS_UPDATE, PERMISSIONS.LEADS_READ)
   unlinkLead(@Param('id') id: string, @Param('leadId') leadId: string) {
     return this.recordLinksService.unlinkLeadFromCampaign(id, leadId);
   }

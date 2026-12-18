@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 const emptySubscribe = () => () => {};
-import { apiFetch } from "@/lib/api-client";
+import { fetchPrintRecords } from "@/lib/print-records";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
@@ -16,7 +16,7 @@ import {
   getSourceLabel,
   getStatusLabel,
 } from "../leads.constants";
-import type { LeadRecord, PaginatedLeadsResponse } from "../leads.types";
+import type { LeadRecord } from "../leads.types";
 
 export function LeadsPrintView() {
   const searchParams = useSearchParams();
@@ -37,37 +37,23 @@ export function LeadsPrintView() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams(queryString);
-    params.delete("ids");
-    params.set("page", "1");
-    params.set("pageSize", "100");
-
-    apiFetch<PaginatedLeadsResponse>(`/api/leads?${params.toString()}`, {
+    fetchPrintRecords<LeadRecord>({
+      basePath: "/leads",
+      queryString,
+      idsParam,
       tenantSlug,
       signal: controller.signal,
     })
-      .then((res) => {
-        const selectedSet = new Set(
-          idsParam
-            .split(",")
-            .map((id) => id.trim())
-            .filter(Boolean),
-        );
-        const filtered =
-          selectedSet.size > 0
-            ? res.items.filter((lead) => selectedSet.has(lead.id))
-            : res.items;
-        setLeads(filtered);
+      .then((items) => {
+        setLeads(items);
         setError(null);
         setLoading(false);
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setError(
-          err instanceof Error
+        setError(err instanceof Error
             ? err.message
-            : tr("Unable to load printable leads", "Không thể tải danh sách để in"),
-        );
+            : tr("Unable to load printable leads", "Không thể tải danh sách để in"),);
         setLoading(false);
       });
 

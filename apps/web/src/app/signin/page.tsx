@@ -7,6 +7,8 @@ type SignInSearchParams = {
   reason?: string;
   notice?: string;
   error?: string;
+  redirect?: string;
+  tenant?: string;
 };
 
 async function SignInContent({
@@ -21,6 +23,8 @@ async function SignInContent({
       reason={typeof params.reason === "string" ? params.reason : undefined}
       notice={typeof params.notice === "string" ? params.notice : undefined}
       error={typeof params.error === "string" ? params.error : undefined}
+      redirectPath={typeof params.redirect === "string" ? params.redirect : undefined}
+      tenantTarget={typeof params.tenant === "string" ? params.tenant : undefined}
     />
   );
 }

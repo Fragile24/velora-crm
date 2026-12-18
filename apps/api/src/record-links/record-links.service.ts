@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { storedToMajor } from '../common/money.js';
 import type {
   LinkCampaignToLeadDto,
   LinkDealToLeadDto,
@@ -45,7 +46,7 @@ function toLinkedDeal(row: DealRow): LinkedDealDto {
     id: row.id,
     title: row.title,
     stage: row.stage,
-    value: row.valueCents / 100,
+    value: storedToMajor(row.valueCents, row.currency),
     currency: row.currency,
     expectedCloseAt: row.expectedCloseAt,
     accountName: row.account?.name ?? null,

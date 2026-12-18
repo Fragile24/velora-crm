@@ -9,7 +9,9 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { hashPassword, validatePassword } from '../auth/password.util.js';
+import { hashPasswordAsync, validatePassword } from '../auth/password.util.js';
+import { getWebAppUrl } from '../auth/oauth.config.js';
+import { MailService } from '../mail/mail.service.js';
 import { SessionService } from '../auth/session.service.js';
 import { readSessionToken } from '../auth/session.util.js';
 import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
@@ -70,6 +72,7 @@ export class OrganizationInvitationsService {
     @Optional() private readonly entitlements?: PlanEntitlementsService,
     @Optional() private readonly sessionService?: SessionService,
     @Optional() private readonly launchService?: PlatformLaunchService,
+    @Optional() private readonly mailService?: MailService,
   ) {}
 
   async listInvitations(
@@ -148,6 +151,13 @@ export class OrganizationInvitationsService {
     const token = randomBytes(32).toString('hex');
 
     const persistInvitation = async () => {
+      const activeInvite =
+        await this.repository.findActivePendingInvitationByEmail(email);
+      if (activeInvite) {
+        throw new ConflictException(
+          `An active invitation has already been sent to "${email}". Resend or revoke it first.`,
+        );
+      }
       await this.entitlements?.assertMemberCapacity(1);
 
       return this.repository.createInvitation(
@@ -176,6 +186,17 @@ export class OrganizationInvitationsService {
       typeof this.entitlements?.runWithQuotaLock === 'function'
         ? await this.entitlements.runWithQuotaLock('members', persistInvitation)
         : await persistInvitation();
+
+    if (this.mailService) {
+      await this.mailService.sendInvitation({
+        to: created.email,
+        roleName: resolvedRole.roleName,
+        invitedByName: actor?.name ?? null,
+        inviteUrl: `${getWebAppUrl()}/invite/${created.token}`,
+        message: created.message,
+        expiresAt: created.expiresAt,
+      });
+    }
 
     return this.toResponse(created);
   }
@@ -259,36 +280,60 @@ export class OrganizationInvitationsService {
       );
     }
 
-      const existingInvite =
-        await this.repository.findActivePendingInvitationByEmail(existing.email);
-      if (existingInvite && existingInvite.id !== existing.id) {
-        throw new ConflictException(
-          `An active invitation has already been sent to "${existing.email}".`,
-        );
-      }
-
-      await this.resolveTargetRole(
-        existing.role,
-        existing.organizationRoleId,
-        actor,
+    const existingInvite =
+      await this.repository.findActivePendingInvitationByEmail(existing.email);
+    if (existingInvite && existingInvite.id !== existing.id) {
+      throw new ConflictException(
+        `An active invitation has already been sent to "${existing.email}".`,
       );
+    }
 
-      const effectiveStatus = computeEffectiveStatus(
-        existing.status,
-        existing.expiresAt,
+    const roleLinkMissing =
+      existing.organizationRoleId !== null &&
+      existing.organizationRoleId !== undefined &&
+      !existing.organizationRole;
+    const deletedCustomRole =
+      existing.organizationRoleId === null &&
+      !existing.organizationRole &&
+      existing.role !== 'MEMBER' &&
+      existing.role !== 'VIEWER';
+    if (roleLinkMissing || deletedCustomRole) {
+      throw new BadRequestException(
+        'The role assigned to this invitation no longer exists. Revoke it and create a new invitation.',
       );
+    }
+
+    const resolved = await this.resolveTargetRole(
+      existing.role,
+      existing.organizationRoleId,
+      actor,
+    );
+
+    const effectiveStatus = computeEffectiveStatus(
+      existing.status,
+      existing.expiresAt,
+    );
     const needsNewSeat = effectiveStatus !== 'PENDING';
     const expiresAt = new Date(
       Date.now() + DEFAULT_INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
     );
 
     const persistResend = async () => {
+      const activeInvite =
+        await this.repository.findActivePendingInvitationByEmail(existing.email);
+      if (activeInvite && activeInvite.id !== existing.id) {
+        throw new ConflictException(
+          `An active invitation has already been sent to "${existing.email}".`,
+        );
+      }
       if (needsNewSeat) {
         await this.entitlements?.assertMemberCapacity(1);
       }
       return this.repository.updateInvitation(
         invitationId,
         {
+          role: resolved.role,
+          organizationRoleId: resolved.organizationRoleId,
           token: randomBytes(32).toString('hex'),
           status: 'PENDING',
           revokedAt: null,
@@ -306,11 +351,22 @@ export class OrganizationInvitationsService {
     };
 
     const updated =
-      needsNewSeat && typeof this.entitlements?.runWithQuotaLock === 'function'
+      typeof this.entitlements?.runWithQuotaLock === 'function'
         ? await this.entitlements.runWithQuotaLock('members', persistResend)
         : await persistResend();
 
-      return this.toResponse(updated, actor);
+    if (this.mailService) {
+      await this.mailService.sendInvitation({
+        to: updated.email,
+        roleName: resolved.roleName,
+        invitedByName: actor?.name ?? null,
+        inviteUrl: `${getWebAppUrl()}/invite/${updated.token}`,
+        message: updated.message,
+        expiresAt: updated.expiresAt,
+      });
+    }
+
+    return this.toResponse(updated, actor);
   }
 
   async revokeInvitation(
@@ -321,6 +377,11 @@ export class OrganizationInvitationsService {
     if (!existing) {
       throw new NotFoundException('Invitation not found');
     }
+    const targetPermissions = resolveEffectivePermissions(
+      existing.role,
+      existing.organizationRole?.permissions,
+    );
+    this.assertCanGrantRole(actor, existing.role, targetPermissions);
     if (existing.status === 'ACCEPTED') {
       throw new BadRequestException(
         'Accepted invitations cannot be revoked',
@@ -452,7 +513,7 @@ export class OrganizationInvitationsService {
       if (passwordError) {
         throw new BadRequestException(passwordError);
       }
-      passwordHash = hashPassword(input.password);
+      passwordHash = await hashPasswordAsync(input.password);
     }
 
     const result = await this.repository.acceptInvitationByToken(trimmed, {
@@ -613,7 +674,11 @@ export class OrganizationInvitationsService {
       acceptedAt: Date | null;
       revokedAt: Date | null;
       createdAt: Date;
-      organizationRole: { id: string; name: string } | null;
+      organizationRole: {
+        id: string;
+        name: string;
+        permissions?: string[];
+      } | null;
       invitedBy: { id: string; name: string; email: string } | null;
       acceptedBy: { id: string; name: string; email: string } | null;
     },
@@ -623,13 +688,23 @@ export class OrganizationInvitationsService {
       invitation.status,
       invitation.expiresAt,
     );
-    const canExposeToken =
-      effectiveStatus === 'PENDING' &&
-      (!actor ||
-        actor.baseRole === 'OWNER' ||
-        (actor.permissions.includes(PERMISSIONS.INVITATIONS_CREATE) &&
-          ROLE_RANK[invitation.role] <= ROLE_RANK[actor.baseRole] &&
-          invitation.role !== 'OWNER'));
+    let canExposeToken = false;
+    if (effectiveStatus === 'PENDING') {
+      if (!actor || actor.baseRole === 'OWNER') {
+        canExposeToken = true;
+      } else if (
+        actor.permissions.includes(PERMISSIONS.INVITATIONS_CREATE) &&
+        ROLE_RANK[invitation.role] <= ROLE_RANK[actor.baseRole] &&
+        invitation.role !== 'OWNER'
+      ) {
+        const targetPermissions = resolveEffectivePermissions(
+          invitation.role,
+          invitation.organizationRole?.permissions,
+        );
+        const held = new Set<string>(actor.permissions);
+        canExposeToken = targetPermissions.every((perm) => held.has(perm));
+      }
+    }
 
     return {
       id: invitation.id,

@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 const emptySubscribe = () => () => {};
-import { apiFetch } from "@/lib/api-client";
+import { fetchPrintRecords } from "@/lib/print-records";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
@@ -15,7 +15,7 @@ import {
   formatDealValue,
   getStageLabel,
 } from "../deals.constants";
-import type { DealRecord, PaginatedDealsResponse } from "../deals.types";
+import type { DealRecord } from "../deals.types";
 
 export function DealsPrintView() {
   const searchParams = useSearchParams();
@@ -36,27 +36,15 @@ export function DealsPrintView() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams(queryString);
-    params.delete("ids");
-    params.set("page", "1");
-    params.set("pageSize", "100");
-
-    apiFetch<PaginatedDealsResponse>(`/api/deals?${params.toString()}`, {
+    fetchPrintRecords<DealRecord>({
+      basePath: "/deals",
+      queryString,
+      idsParam,
       tenantSlug,
       signal: controller.signal,
     })
-      .then((response) => {
-        const selectedSet = new Set(
-          idsParam
-            .split(",")
-            .map((id) => id.trim())
-            .filter(Boolean),
-        );
-        const filtered =
-          selectedSet.size > 0
-            ? response.items.filter((deal) => selectedSet.has(deal.id))
-            : response.items;
-        setDeals(filtered);
+      .then((items) => {
+        setDeals(items);
         setError(null);
         setLoading(false);
       })

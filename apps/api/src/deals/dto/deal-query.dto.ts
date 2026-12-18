@@ -59,8 +59,20 @@ function parseOptionalNumber(
   fieldName: string,
   strict: boolean,
 ): number | undefined {
-  if (value === undefined || value === null || value === '') return undefined;
-  const parsed = Number(value);
+  if (value === undefined || value === null) return undefined;
+  let parsed: number;
+  if (typeof value === 'number') {
+    parsed = value;
+  } else if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    parsed = Number(trimmed);
+  } else {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a number`);
+    }
+    return undefined;
+  }
   if (!Number.isFinite(parsed) || parsed < 0 || parsed > MAX_DEAL_VALUE) {
     if (strict) {
       throw new BadRequestException(
@@ -70,6 +82,21 @@ function parseOptionalNumber(
     return undefined;
   }
   return parsed;
+}
+
+function parseOptionalString(
+  value: unknown,
+  fieldName: string,
+  strict: boolean,
+): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a string`);
+    }
+    return undefined;
+  }
+  return value.trim() || undefined;
 }
 
 function parseOptionalDate(
@@ -111,12 +138,16 @@ export function parseDealFilterParams(
         throw new BadRequestException(`Unknown filter key: ${key}`);
       }
     }
-    if (
-      raw.stage !== undefined &&
-      typeof raw.stage !== 'string' &&
-      !Array.isArray(raw.stage)
-    ) {
-      throw new BadRequestException('Invalid stage filter');
+    if (raw.stage !== undefined) {
+      if (typeof raw.stage !== 'string' && !Array.isArray(raw.stage)) {
+        throw new BadRequestException('Invalid stage filter');
+      }
+      if (
+        Array.isArray(raw.stage) &&
+        raw.stage.some((entry) => typeof entry !== 'string')
+      ) {
+        throw new BadRequestException('Invalid stage filter');
+      }
     }
   }
 
@@ -130,14 +161,11 @@ export function parseDealFilterParams(
     }
   }
 
-  const trimString = (value: unknown) =>
-    typeof value === 'string' && value.trim() ? value.trim() : undefined;
-
   return {
-    search: trimString(raw.search),
+    search: parseOptionalString(raw.search, 'search', strict),
     stage: stageValues.length > 0 ? stageValues : undefined,
-    ownerId: trimString(raw.ownerId),
-    accountId: trimString(raw.accountId),
+    ownerId: parseOptionalString(raw.ownerId, 'ownerId', strict),
+    accountId: parseOptionalString(raw.accountId, 'accountId', strict),
     minValue: parseOptionalNumber(raw.minValue, 'minValue', strict),
     maxValue: parseOptionalNumber(raw.maxValue, 'maxValue', strict),
     expectedCloseFrom: parseOptionalDate(

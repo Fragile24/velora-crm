@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type { SessionService } from '../auth/session.service.js';
 import type { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
+import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import { OrganizationInvitationsService } from './organization-invitations.service.js';
 import type { OrganizationRepository } from './organization.repository.js';
@@ -44,6 +45,7 @@ describe('OrganizationInvitationsService', () => {
     findRoleBySlug: ReturnType<typeof vi.fn>;
     findRoleById: ReturnType<typeof vi.fn>;
     createInvitation: ReturnType<typeof vi.fn>;
+    listInvitations: ReturnType<typeof vi.fn>;
     findInvitationById: ReturnType<typeof vi.fn>;
     findPublicInvitationByToken: ReturnType<typeof vi.fn>;
     updateInvitation: ReturnType<typeof vi.fn>;
@@ -73,6 +75,7 @@ describe('OrganizationInvitationsService', () => {
         invitedBy: { id: 'u_owner', name: 'Maya Lin', email: 'maya@velora.io' },
         acceptedBy: null,
       })),
+      listInvitations: vi.fn().mockResolvedValue([]),
       findInvitationById: vi.fn(),
       findPublicInvitationByToken: vi.fn(),
       updateInvitation: vi.fn(),
@@ -218,6 +221,125 @@ describe('OrganizationInvitationsService', () => {
 
     await gatedService.resendInvitation('inv_pending', OWNER_ACTOR);
     expect(assertMemberCapacity).not.toHaveBeenCalled();
+  });
+
+  it('hides invitation tokens when the invite carries permissions the actor does not hold', async () => {
+    const limitedAdmin: ActiveActor = {
+      ...ADMIN_ACTOR,
+      permissions: [PERMISSIONS.INVITATIONS_CREATE],
+    };
+    repo.listInvitations.mockResolvedValue([
+      {
+        id: 'inv_power',
+        email: 'power@velora.io',
+        role: 'ADMIN',
+        organizationRoleId: 'r_custom',
+        token: 'secret-token',
+        status: 'PENDING',
+        message: null,
+        expiresAt: new Date(Date.now() + 60_000),
+        acceptedAt: null,
+        revokedAt: null,
+        createdAt: new Date(),
+        organizationRole: {
+          id: 'r_custom',
+          name: 'Power Admin',
+          permissions: [
+            PERMISSIONS.INVITATIONS_CREATE,
+            PERMISSIONS.ROLES_MANAGE,
+          ],
+        },
+        invitedBy: null,
+        acceptedBy: null,
+      },
+    ]);
+
+    const result = await service.listInvitations({}, limitedAdmin);
+    expect(result).toHaveLength(1);
+    expect(result[0].token).toBe('');
+  });
+
+  it('rejects revoking an Owner invitation as an Admin', async () => {
+    repo.findInvitationById.mockResolvedValue({
+      id: 'inv_owner',
+      email: 'new-owner@velora.io',
+      role: 'OWNER',
+      organizationRoleId: 'r_owner',
+      status: 'PENDING',
+      expiresAt: new Date(Date.now() + 60_000),
+      organizationRole: { id: 'r_owner', name: 'Owner', permissions: [] },
+    });
+
+    await expect(
+      service.revokeInvitation('inv_owner', ADMIN_ACTOR),
+    ).rejects.toThrow(ForbiddenException);
+    expect(repo.updateInvitation).not.toHaveBeenCalled();
+  });
+
+  it('rejects revoking an invitation with permissions the actor does not hold', async () => {
+    repo.findInvitationById.mockResolvedValue({
+      id: 'inv_power',
+      email: 'power@velora.io',
+      role: 'MEMBER',
+      organizationRoleId: 'r_custom',
+      status: 'PENDING',
+      expiresAt: new Date(Date.now() + 60_000),
+      organizationRole: {
+        id: 'r_custom',
+        name: 'Power Member',
+        permissions: [PERMISSIONS.ROLES_MANAGE],
+      },
+    });
+    const limitedActor: ActiveActor = {
+      ...ADMIN_ACTOR,
+      permissions: [PERMISSIONS.INVITATIONS_REVOKE],
+    };
+
+    await expect(
+      service.revokeInvitation('inv_power', limitedActor),
+    ).rejects.toThrow(ForbiddenException);
+    expect(repo.updateInvitation).not.toHaveBeenCalled();
+  });
+
+  it('passes the resolved role and organizationRoleId when resending an invitation', async () => {
+    repo.findInvitationById.mockResolvedValue({
+      id: 'inv_pending',
+      email: 'pending@velora.io',
+      role: 'MEMBER',
+      organizationRoleId: null,
+      status: 'PENDING',
+      expiresAt: new Date(Date.now() + 60_000),
+      organizationRole: null,
+    });
+    repo.updateInvitation.mockResolvedValue({
+      id: 'inv_pending',
+      email: 'pending@velora.io',
+      role: 'MEMBER',
+      organizationRoleId: 'r_member',
+      token: 'abc',
+      status: 'PENDING',
+      message: null,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      acceptedAt: null,
+      revokedAt: null,
+      createdAt: new Date(),
+      organizationRole: null,
+      invitedBy: null,
+      acceptedBy: null,
+    });
+
+    await service.resendInvitation('inv_pending', OWNER_ACTOR);
+
+    expect(repo.updateInvitation).toHaveBeenCalledWith(
+      'inv_pending',
+      expect.objectContaining({
+        role: 'MEMBER',
+        organizationRoleId: 'r_member',
+        status: 'PENDING',
+        revokedAt: null,
+      }),
+      expect.anything(),
+    );
   });
 
   it('reports requiresSignIn and hides existingUserName unless signed in as the invited user', async () => {

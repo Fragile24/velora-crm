@@ -11,35 +11,41 @@ export interface LegalEntityConfig {
   effectiveDate: string;
 }
 
-function readPublicEnv(key: string, fallback: string): string {
-  const value = process.env[key]?.trim();
-  return value ? value : fallback;
+function readValue(value: string | undefined, fallback: string): string {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : fallback;
 }
 
 export const LEGAL_CONFIG: LegalEntityConfig = {
   brandName: "Velora CRM",
-  entityName: readPublicEnv(
-    "NEXT_PUBLIC_LEGAL_ENTITY_NAME",
+  entityName: readValue(
+    process.env.NEXT_PUBLIC_LEGAL_ENTITY_NAME,
     "[Company / Business Name]",
   ),
-  taxCode: readPublicEnv(
-    "NEXT_PUBLIC_LEGAL_TAX_CODE",
+  taxCode: readValue(
+    process.env.NEXT_PUBLIC_LEGAL_TAX_CODE,
     "[Enterprise / Tax Code (MST)]",
   ),
-  legalRepresentative: readPublicEnv(
-    "NEXT_PUBLIC_LEGAL_REPRESENTATIVE",
+  legalRepresentative: readValue(
+    process.env.NEXT_PUBLIC_LEGAL_REPRESENTATIVE,
     "[Legal Representative Full Name]",
   ),
-  address: readPublicEnv(
-    "NEXT_PUBLIC_LEGAL_ADDRESS",
+  address: readValue(
+    process.env.NEXT_PUBLIC_LEGAL_ADDRESS,
     "[Registered Head Office Address, Vietnam]",
   ),
-  phone: readPublicEnv("NEXT_PUBLIC_LEGAL_PHONE", "[Support Phone Number]"),
-  legalEmail: readPublicEnv("NEXT_PUBLIC_LEGAL_EMAIL", "legal@veloracrm.com"),
-  dpoEmail: readPublicEnv("NEXT_PUBLIC_LEGAL_DPO_EMAIL", "privacy@veloracrm.com"),
+  phone: readValue(process.env.NEXT_PUBLIC_LEGAL_PHONE, "[Support Phone Number]"),
+  legalEmail: readValue(
+    process.env.NEXT_PUBLIC_LEGAL_EMAIL,
+    "legal@veloracrm.com",
+  ),
+  dpoEmail: readValue(
+    process.env.NEXT_PUBLIC_LEGAL_DPO_EMAIL,
+    "privacy@veloracrm.com",
+  ),
   moitUrl: process.env.NEXT_PUBLIC_LEGAL_MOIT_URL?.trim() || null,
-  effectiveDate: readPublicEnv(
-    "NEXT_PUBLIC_LEGAL_EFFECTIVE_DATE",
+  effectiveDate: readValue(
+    process.env.NEXT_PUBLIC_LEGAL_EFFECTIVE_DATE,
     "2026-12-10",
   ),
 };

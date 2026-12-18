@@ -12,10 +12,11 @@ interface StripeErrorPayload {
 async function stripeRequest<T>(
   path: string,
   body?: URLSearchParams,
+  method?: 'GET' | 'POST' | 'DELETE',
 ): Promise<T> {
   const config = getStripeConfig();
   const response = await fetch(`${STRIPE_API}${path}`, {
-    method: body ? 'POST' : 'GET',
+    method: method ?? (body ? 'POST' : 'GET'),
     headers: {
       Authorization: `Bearer ${config.secretKey}`,
       ...(body
@@ -127,4 +128,14 @@ export async function createStripePortalSession(
   form.set('customer', customerId);
   form.set('return_url', `${urls.webApp}/organization?tab=billing`);
   return stripeRequest<{ url: string | null }>('/billing_portal/sessions', form);
+}
+
+export async function cancelStripeSubscription(
+  subscriptionId: string,
+): Promise<void> {
+  await stripeRequest(
+    `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+    undefined,
+    'DELETE',
+  );
 }

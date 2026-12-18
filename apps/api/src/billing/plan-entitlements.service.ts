@@ -67,7 +67,15 @@ export class PlanEntitlementsService {
 
     await previous;
     try {
-      return await work();
+      return await this.tenantDb.withExplicitTenant(
+        tenantId,
+        async (tx) => {
+          if (typeof tx.$executeRaw === 'function') {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`quota_lock:${quotaKey}:${tenantId}`}))`;
+          }
+          return work();
+        },
+      );
     } finally {
       releaseLock();
       if (this.quotaQueues.get(lockKey) === tail) {

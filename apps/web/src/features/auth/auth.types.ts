@@ -6,6 +6,7 @@ export interface AuthUser {
   preferredLocale: string | null;
   onboardingCompletedAt: string | null;
   isPlatformAdmin?: boolean;
+  isBillingReviewer?: boolean;
 }
 
 export interface AuthWorkspace {
@@ -17,6 +18,13 @@ export interface AuthWorkspace {
   role: string;
   roleName: string;
   organizationRoleId: string | null;
+  defaultLocale?: string;
+  timezone?: string;
+  defaultCurrency?: string;
+  dateFormat?: string;
+  timeFormat?: string;
+  weekStartsOn?: number;
+  fiscalYearStartMonth?: number;
 }
 
 export interface AuthSessionInfo {

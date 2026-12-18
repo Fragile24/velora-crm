@@ -57,13 +57,20 @@ export function buildDealSearchParams(
   return params;
 }
 
+const ZERO_DECIMAL_CURRENCIES = new Set(["JPY", "VND"]);
+
+function toStoredDealValue(value: number | null, currency: string): number {
+  const factor = ZERO_DECIMAL_CURRENCIES.has(currency) ? 1 : 100;
+  return Math.round((value ?? 0) * factor);
+}
+
 function mapFormToApiBody(values: DealFormValues) {
   return {
     ownerId: values.ownerId || null,
     accountId: values.accountId || null,
     contactId: values.contactId || null,
     title: values.title.trim(),
-    valueCents: Math.round((values.value ?? 0) * 100),
+    valueCents: toStoredDealValue(values.value, values.currency),
     currency: values.currency,
     stage: values.stage,
     expectedCloseAt: values.expectedCloseAt || null,

@@ -56,7 +56,7 @@ export class ContactsController {
 
   @Post('mass-email')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.CONTACTS_BULK)
+  @RequirePermissions(PERMISSIONS.CONTACTS_READ, PERMISSIONS.CONTACTS_BULK)
   @RequirePlanFeature('massEmail')
   massEmail(
     @Body() body: MassEmailContactsDto,

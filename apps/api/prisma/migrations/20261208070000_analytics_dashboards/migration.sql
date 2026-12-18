@@ -95,6 +95,7 @@ END
 $$;
 
 -- Backfill analytics permissions on existing system roles
+ALTER TABLE "organization_roles" NO FORCE ROW LEVEL SECURITY;
 UPDATE "organization_roles"
 SET "permissions" = array_append("permissions", 'analytics:read')
 WHERE "is_system" = true
@@ -106,3 +107,4 @@ SET "permissions" = array_append("permissions", 'analytics:manage')
 WHERE "is_system" = true
   AND "base_role" IN ('OWNER', 'ADMIN', 'MEMBER')
   AND NOT ('analytics:manage' = ANY("permissions"));
+ALTER TABLE "organization_roles" FORCE ROW LEVEL SECURITY;

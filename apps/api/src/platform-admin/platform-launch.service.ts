@@ -175,8 +175,31 @@ export class PlatformLaunchService {
       rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
         ? rawInput
         : ({} as UpdateSiteReleaseDto);
-    this.clearCache();
-    const current = await this.getAdminStatus();
+    const envDefault = readDefaultReleasedFromEnv();
+    let current: AdminSiteReleaseStatusDto;
+    try {
+      const row = await this.prisma.platformSetting.findUnique({
+        where: { key: SITE_RELEASE_SETTING_KEY },
+      });
+      current = {
+        ...parseStoredValue(row?.value, envDefault),
+        updatedAt: row?.updatedAt ? row.updatedAt.toISOString() : null,
+        updatedByEmail: row?.updatedByMail ?? null,
+        persisted: true,
+      };
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code !== 'P2021') {
+        throw error;
+      }
+      current = this.memoryFallback ?? {
+        isReleased: envDefault,
+        ...DEFAULTS,
+        updatedAt: null,
+        updatedByEmail: null,
+        persisted: false,
+      };
+    }
 
     const titleEn =
       typeof input.titleEn === 'string'

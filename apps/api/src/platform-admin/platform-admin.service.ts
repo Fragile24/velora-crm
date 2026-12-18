@@ -11,6 +11,8 @@ import {
   isBillingInterval,
   isPaidPlan,
 } from '../billing/billing.constants.js';
+import { cancelStripeSubscription } from '../billing/providers/stripe.provider.js';
+import { getStripeConfig } from '../billing/billing.config.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { rethrowPrismaError } from '../database/prisma-errors.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
@@ -574,6 +576,19 @@ export class PlatformAdminService {
       }
     }
 
+    const existingSubscription = await this.tenantDb.withExplicitTenant(
+      tenantId,
+      (tx) => tx.billingSubscription.findUnique({ where: { tenantId } }),
+    );
+    if (existingSubscription?.stripeSubscriptionId) {
+      if (!getStripeConfig().enabled) {
+        throw new BadRequestException(
+          'Cancel the active card subscription in Stripe before overriding this workspace plan.',
+        );
+      }
+      await cancelStripeSubscription(existingSubscription.stripeSubscriptionId);
+    }
+
     await this.tenantDb.withExplicitTenant(tenantId, async (tx) => {
       await tx.tenant.update({
         where: { id: tenantId },
@@ -788,9 +803,13 @@ export class PlatformAdminService {
 
   async runTenantRepairs(
     tenantId: string,
-    input: RunTenantRepairsDto,
+    rawInput: RunTenantRepairsDto,
     admin: AuthUserDto,
   ): Promise<TenantRepairResultDto> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as RunTenantRepairsDto);
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       select: { id: true, plan: true },

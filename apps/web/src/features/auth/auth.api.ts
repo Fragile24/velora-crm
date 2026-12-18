@@ -56,8 +56,8 @@ export function getOAuthStartUrl(
   tenantSlug?: string,
   redirectPath = "/",
 ): string {
-  const url = new URL(`/api/auth/oauth/${provider}/start`, API_BASE_URL);
-  if (tenantSlug) url.searchParams.set("tenantSlug", tenantSlug);
-  url.searchParams.set("redirect", redirectPath);
-  return url.toString();
+  const params = new URLSearchParams();
+  if (tenantSlug) params.set("tenantSlug", tenantSlug);
+  params.set("redirect", redirectPath);
+  return `${API_BASE_URL}/api/auth/oauth/${provider}/start?${params.toString()}`;
 }

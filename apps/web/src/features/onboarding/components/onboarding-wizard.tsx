@@ -18,6 +18,7 @@ import {
   type FormEvent,
 } from "react";
 import { BrandMark } from "@/components/crm/brand-mark";
+import { ComingSoonView } from "@/components/crm/coming-soon-view";
 import { LanguageSwitcher } from "@/components/crm/language-switcher";
 import { ThemeToggleButton } from "@/components/crm/theme-toggle";
 import {
@@ -57,6 +58,12 @@ export function OnboardingWizard() {
     can,
     refreshWorkspace,
     signOut,
+    releaseStatus,
+    releaseLoaded,
+    sessionChecked,
+    workspaceError,
+    retryWorkspace,
+    tenants,
   } = useTenant();
 
   const [stepIndex, setStepIndex] = useState(0);
@@ -96,6 +103,9 @@ export function OnboardingWizard() {
     authStatus === "authenticated" &&
     Boolean(sessionUser) &&
     Boolean(currentActor);
+  const isBlockedByPreLaunch = Boolean(
+    releaseStatus && !releaseStatus.isReleased && !sessionUser?.isPlatformAdmin,
+  );
 
   const firstName =
     profile.name.trim().split(/\s+/)[0] ||
@@ -147,8 +157,18 @@ export function OnboardingWizard() {
     currentStep.key === "workspace" || currentStep.key === "team";
 
   useEffect(() => {
+    if (!releaseLoaded || !sessionChecked) return;
+    if (isBlockedByPreLaunch) return;
     if (authStatus === "unauthenticated") {
       router.replace("/signin");
+      return;
+    }
+    if (
+      authStatus === "authenticated" &&
+      sessionUser?.isPlatformAdmin &&
+      tenants.length === 0
+    ) {
+      router.replace("/platform-admin");
       return;
     }
     if (
@@ -158,7 +178,15 @@ export function OnboardingWizard() {
     ) {
       router.replace("/");
     }
-  }, [authStatus, router, sessionUser]);
+  }, [
+    authStatus,
+    isBlockedByPreLaunch,
+    releaseLoaded,
+    router,
+    sessionChecked,
+    sessionUser,
+    tenants.length,
+  ]);
 
   useEffect(() => {
     if (!ready) return;
@@ -355,6 +383,49 @@ export function OnboardingWizard() {
     await signOut();
     router.replace("/signin");
   };
+
+  if (releaseLoaded && sessionChecked && isBlockedByPreLaunch) {
+    return <ComingSoonView status={releaseStatus} />;
+  }
+
+  if (workspaceError && !currentActor) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--surface-canvas)] px-4 py-12 text-[var(--text-primary)]">
+        <div
+          role="alert"
+          className="crm-surface-card w-full max-w-md rounded-xl border border-[var(--border-card)] bg-[var(--surface-card)] p-6 sm:p-7"
+        >
+          <div className="flex items-center gap-2.5 text-sm font-semibold">
+            <BrandMark className="h-7 w-7" />
+            <span>Velora CRM</span>
+          </div>
+          <h1 className="mt-5 text-lg font-semibold text-[var(--text-primary)]">
+            Could not load your workspace
+          </h1>
+          <p className="mt-1.5 text-sm leading-6 text-[var(--text-muted)]">
+            {workspaceError}
+          </p>
+          <div className="mt-6 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={retryWorkspace}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 text-sm font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
+            >
+              <span>Try again</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-3.5 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)]"
+            >
+              <LogOutIcon className="h-4 w-4" aria-hidden="true" />
+              <span>{t("onboarding.action.signOut")}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (
     authStatus !== "authenticated" ||

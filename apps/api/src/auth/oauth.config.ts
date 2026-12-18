@@ -23,11 +23,15 @@ function apiPublicUrl(): string {
 }
 
 export function getWebAppUrl(): string {
-  return (
-    process.env.WEB_APP_URL?.trim() ||
-    process.env.CORS_ORIGIN?.trim() ||
-    'http://localhost:3000'
-  ).replace(/\/$/, '');
+  const explicit = process.env.WEB_APP_URL?.trim();
+  const corsOrigin = (process.env.CORS_ORIGIN ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .find(Boolean);
+  return (explicit || corsOrigin || 'http://localhost:3000').replace(
+    /\/+$/,
+    '',
+  );
 }
 
 export function getGoogleConfig(): GoogleOAuthConfig {

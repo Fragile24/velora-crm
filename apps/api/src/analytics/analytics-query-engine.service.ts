@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { storedToMajor } from '../common/money.js';
 import type {
   AnalyticsModule,
   AnalyticsWidget,
@@ -106,12 +107,20 @@ export class AnalyticsQueryEngineService {
         );
         return new Map<AnalyticsModule, NormalizedRecord[]>(entries);
       },
+      { maxWait: 10_000, timeout: 30_000 },
     );
     const results = new Map<string, ComputedWidgetData>();
 
     for (const widget of widgets) {
-      const allRows = datasetByModule.get(widget.module) ?? [];
+      let allRows = datasetByModule.get(widget.module) ?? [];
       const config = (widget.config ?? {}) as WidgetConfig;
+      if (
+        widget.module === 'DEALS' &&
+        config.groupBy !== 'currency' &&
+        config.filterField !== 'currency'
+      ) {
+        allRows = this.selectSingleCurrency(allRows);
+      }
       const filteredAll = applyWidgetFilter(allRows, config);
 
       const currentRows = window.currentStart
@@ -142,8 +151,9 @@ export class AnalyticsQueryEngineService {
       canReadActivities: true,
     },
   ): Promise<HomeAnalyticsDto> {
-    return this.tenantDb.withTenant(async (tx, tenantId) => {
-      const [deals, leads, activities] = await Promise.all([
+    return this.tenantDb.withTenant(
+      async (tx, tenantId) => {
+      const [fetchedDeals, leads, activities] = await Promise.all([
         access.canReadDeals
           ? tx.deal.findMany({
               where: { tenantId },
@@ -152,11 +162,13 @@ export class AnalyticsQueryEngineService {
                 title: true,
                 stage: true,
                 valueCents: true,
+                currency: true,
                 expectedCloseAt: true,
                 account: { select: { name: true } },
                 owner: { select: { name: true } },
               },
               orderBy: { valueCents: 'desc' },
+              take: 5_000,
             })
           : Promise.resolve([]),
         access.canReadLeads
@@ -167,6 +179,7 @@ export class AnalyticsQueryEngineService {
                 rating: true,
                 leadSource: true,
               },
+              take: 10_000,
             })
           : Promise.resolve([]),
         access.canReadActivities
@@ -183,9 +196,19 @@ export class AnalyticsQueryEngineService {
                 owner: { select: { name: true } },
               },
               orderBy: [{ dueAt: 'asc' }, { startAt: 'asc' }, { createdAt: 'desc' }],
+              take: 5_000,
             })
           : Promise.resolve([]),
       ]);
+      const dealCurrencies = new Set(
+        fetchedDeals.map((deal) => deal.currency.toUpperCase()),
+      );
+      const preferredCurrency = dealCurrencies.has('USD')
+        ? 'USD'
+        : (Array.from(dealCurrencies)[0] ?? 'USD');
+      const deals = fetchedDeals.filter(
+        (deal) => deal.currency.toUpperCase() === preferredCurrency,
+      );
 
       const openStages = new Set(['LEAD', 'QUALIFIED', 'PROPOSAL', 'NEGOTIATION']);
       let openPipelineValue = 0;
@@ -200,7 +223,7 @@ export class AnalyticsQueryEngineService {
       }
 
       for (const deal of deals) {
-        const value = deal.valueCents / 100;
+        const value = storedToMajor(deal.valueCents, deal.currency);
         const entry = stageStats.get(deal.stage) ?? { count: 0, value: 0 };
         entry.count += 1;
         entry.value += value;
@@ -268,7 +291,7 @@ export class AnalyticsQueryEngineService {
           id: deal.id,
           title: deal.title,
           stage: deal.stage,
-          value: deal.valueCents / 100,
+          value: storedToMajor(deal.valueCents, deal.currency),
           accountName: deal.account?.name ?? null,
           ownerName: deal.owner?.name ?? null,
           expectedCloseAt: deal.expectedCloseAt
@@ -299,7 +322,22 @@ export class AnalyticsQueryEngineService {
         upcomingActivities,
         topDeals,
       };
-    });
+      },
+      { maxWait: 10_000, timeout: 30_000 },
+    );
+  }
+
+  private selectSingleCurrency(rows: NormalizedRecord[]): NormalizedRecord[] {
+    const currencies = new Set(
+      rows
+        .map((row) => String(row.fields.currency ?? 'USD').toUpperCase())
+        .filter(Boolean),
+    );
+    if (currencies.size <= 1) return rows;
+    const preferred = currencies.has('USD') ? 'USD' : Array.from(currencies)[0];
+    return rows.filter(
+      (row) => String(row.fields.currency ?? 'USD').toUpperCase() === preferred,
+    );
   }
 
   private async loadModuleRecords(
@@ -318,6 +356,8 @@ export class AnalyticsQueryEngineService {
       case 'LEADS': {
         const rows = await tx.lead.findMany({
           where: { tenantId, ...scopeFilter },
+          orderBy: { id: 'asc' },
+          take: 5_000,
           select: {
             id: true,
             ownerId: true,
@@ -353,6 +393,8 @@ export class AnalyticsQueryEngineService {
       case 'DEALS': {
         const rows = await tx.deal.findMany({
           where: { tenantId, ...scopeFilter },
+          orderBy: { id: 'asc' },
+          take: 5_000,
           select: {
             id: true,
             ownerId: true,
@@ -375,7 +417,7 @@ export class AnalyticsQueryEngineService {
             fields: {
               id: 1,
               stage: row.stage,
-              valueCents: row.valueCents / 100,
+              valueCents: storedToMajor(row.valueCents, row.currency),
               currency: row.currency,
               owner: row.owner?.name ?? 'Unassigned',
               createdMonth: toMonthKey(row.createdAt),
@@ -387,6 +429,8 @@ export class AnalyticsQueryEngineService {
       case 'CONTACTS': {
         const rows = await tx.contact.findMany({
           where: { tenantId, ...scopeFilter },
+          orderBy: { id: 'asc' },
+          take: 5_000,
           select: {
             id: true,
             ownerId: true,
@@ -414,6 +458,8 @@ export class AnalyticsQueryEngineService {
       case 'ACCOUNTS': {
         const rows = await tx.account.findMany({
           where: { tenantId, ...scopeFilter },
+          orderBy: { id: 'asc' },
+          take: 5_000,
           select: {
             id: true,
             ownerId: true,
@@ -445,6 +491,8 @@ export class AnalyticsQueryEngineService {
       case 'ACTIVITIES': {
         const rows = await tx.activity.findMany({
           where: { tenantId, ...scopeFilter },
+          orderBy: { id: 'asc' },
+          take: 5_000,
           select: {
             id: true,
             ownerId: true,
@@ -481,6 +529,8 @@ export class AnalyticsQueryEngineService {
       case 'CAMPAIGNS': {
         const rows = await tx.campaign.findMany({
           where: { tenantId, ...scopeFilter },
+          orderBy: { id: 'asc' },
+          take: 5_000,
           select: {
             id: true,
             ownerId: true,

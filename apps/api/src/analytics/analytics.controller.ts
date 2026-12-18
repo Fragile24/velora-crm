@@ -41,8 +41,8 @@ export class AnalyticsController {
 
   @Get('catalog')
   @RequirePermissions(PERMISSIONS.ANALYTICS_READ)
-  getCatalog() {
-    return this.analyticsService.getCatalog();
+  getCatalog(@CurrentActor() actor: ActiveActor) {
+    return this.analyticsService.getCatalog(actor);
   }
 
   @Get('dashboards')

@@ -70,8 +70,13 @@ function parseEnumFilter<T extends string>(
   fieldName: string,
   strict: boolean,
 ): T[] {
-  if (strict && raw !== undefined && typeof raw !== 'string' && !Array.isArray(raw)) {
-    throw new BadRequestException(`Invalid ${fieldName} filter`);
+  if (strict && raw !== undefined) {
+    if (typeof raw !== 'string' && !Array.isArray(raw)) {
+      throw new BadRequestException(`Invalid ${fieldName} filter`);
+    }
+    if (Array.isArray(raw) && raw.some((entry) => typeof entry !== 'string')) {
+      throw new BadRequestException(`Invalid ${fieldName} filter`);
+    }
   }
   const tokens = splitCsvValues(raw as string | string[] | undefined);
   const valid: T[] = [];
@@ -105,8 +110,20 @@ function parseOptionalNumber(
   fieldName: string,
   strict: boolean,
 ): number | undefined {
-  if (value === undefined || value === null || value === '') return undefined;
-  const parsed = Number(value);
+  if (value === undefined || value === null) return undefined;
+  let parsed: number;
+  if (typeof value === 'number') {
+    parsed = value;
+  } else if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    parsed = Number(trimmed);
+  } else {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a number`);
+    }
+    return undefined;
+  }
   if (!Number.isFinite(parsed) || (strict && parsed < 0)) {
     if (strict) {
       throw new BadRequestException(`${fieldName} filter must be a non-negative number`);
@@ -114,6 +131,21 @@ function parseOptionalNumber(
     return undefined;
   }
   return parsed;
+}
+
+function parseOptionalString(
+  value: unknown,
+  fieldName: string,
+  strict: boolean,
+): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a string`);
+    }
+    return undefined;
+  }
+  return value.trim() || undefined;
 }
 
 export function parseLeadFilterParams(
@@ -135,18 +167,15 @@ export function parseLeadFilterParams(
   const sourceValues = parseEnumFilter(raw.leadSource, LEAD_SOURCES, 'leadSource', strict);
   const ratingValues = parseEnumFilter(raw.rating, LEAD_RATINGS, 'rating', strict);
 
-  const trimString = (v: unknown) =>
-    typeof v === 'string' && v.trim() ? v.trim() : undefined;
-
   return {
-    search: trimString(raw.search),
+    search: parseOptionalString(raw.search, 'search', strict),
     leadStatus: statusValues.length > 0 ? statusValues : undefined,
     leadSource: sourceValues.length > 0 ? sourceValues : undefined,
     rating: ratingValues.length > 0 ? ratingValues : undefined,
-    industry: trimString(raw.industry),
-    ownerId: trimString(raw.ownerId),
-    country: trimString(raw.country),
-    city: trimString(raw.city),
+    industry: parseOptionalString(raw.industry, 'industry', strict),
+    ownerId: parseOptionalString(raw.ownerId, 'ownerId', strict),
+    country: parseOptionalString(raw.country, 'country', strict),
+    city: parseOptionalString(raw.city, 'city', strict),
     emailOptOut: parseOptionalBoolean(raw.emailOptOut, 'emailOptOut', strict),
     minRevenue: parseOptionalNumber(raw.minRevenue, 'minRevenue', strict),
     maxRevenue: parseOptionalNumber(raw.maxRevenue, 'maxRevenue', strict),

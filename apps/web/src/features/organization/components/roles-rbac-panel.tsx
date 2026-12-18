@@ -83,7 +83,7 @@ export function RolesRbacPanel({
     selectedRole &&
       canManage &&
       customRolesEnabled &&
-      !(selectedRole.isSystem && selectedRole.baseRole === "OWNER") &&
+      !selectedRole.isSystem &&
       (isOwner || selectedRole.baseRole !== "ADMIN"),
   );
 

@@ -357,7 +357,11 @@ function toDateInput(value: string | null): string {
 }
 
 function toDateTimeInput(value: string | null): string {
-  return value ? value.slice(0, 16) : "";
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value.slice(0, 16);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 export function activityToFormValues(
@@ -447,7 +451,9 @@ export function formatActivityDate(
   locale: LocaleCode = "en",
 ): string {
   if (!value) return "—";
-  return new Date(value).toLocaleDateString(getLocaleTag(locale));
+  return new Date(value).toLocaleDateString(getLocaleTag(locale), {
+    timeZone: "UTC",
+  });
 }
 
 export function formatActivityDateTime(

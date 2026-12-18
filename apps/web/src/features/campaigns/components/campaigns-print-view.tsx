@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 const emptySubscribe = () => () => {};
-import { apiFetch } from "@/lib/api-client";
+import { fetchPrintRecords } from "@/lib/print-records";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
@@ -18,7 +18,6 @@ import {
 } from "../campaigns.constants";
 import type {
   CampaignRecord,
-  PaginatedCampaignsResponse,
 } from "../campaigns.types";
 
 export function CampaignsPrintView() {
@@ -40,40 +39,26 @@ export function CampaignsPrintView() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams(queryString);
-    params.delete("ids");
-    params.set("page", "1");
-    params.set("pageSize", "100");
-
-    apiFetch<PaginatedCampaignsResponse>(
-      `/api/campaigns?${params.toString()}`,
-      { tenantSlug, signal: controller.signal },
-    )
-      .then((response) => {
-        const selectedSet = new Set(
-          idsParam
-            .split(",")
-            .map((id) => id.trim())
-            .filter(Boolean),
-        );
-        const filtered =
-          selectedSet.size > 0
-            ? response.items.filter((campaign) => selectedSet.has(campaign.id))
-            : response.items;
-        setCampaigns(filtered);
+    fetchPrintRecords<CampaignRecord>({
+      basePath: "/campaigns",
+      queryString,
+      idsParam,
+      tenantSlug,
+      signal: controller.signal,
+    })
+      .then((items) => {
+        setCampaigns(items);
         setError(null);
         setLoading(false);
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setError(
-          err instanceof Error
+        setError(err instanceof Error
             ? err.message
             : tr(
                 "Unable to load printable campaigns",
                 "Không thể tải danh sách chiến dịch để in",
-              ),
-        );
+              ),);
         setLoading(false);
       });
 

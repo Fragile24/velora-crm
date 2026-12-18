@@ -14,19 +14,21 @@ export class TenantDbService {
 
   withTenant<T>(
     operation: (tx: TenantTransactionClient, tenantId: string) => Promise<T>,
+    options?: { maxWait?: number; timeout?: number },
   ): Promise<T> {
     const { tenantId } = this.tenantContext.getOrThrow();
-    return this.withExplicitTenant(tenantId, operation);
+    return this.withExplicitTenant(tenantId, operation, options);
   }
 
   withExplicitTenant<T>(
     tenantId: string,
     operation: (tx: TenantTransactionClient, tenantId: string) => Promise<T>,
+    options?: { maxWait?: number; timeout?: number },
   ): Promise<T> {
     return this.prisma.$transaction(async (tx) => {
       // Transaction-local GUC (`is_local = true`) ensures safe connection pool reuse under RLS.
       await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
       return operation(tx, tenantId);
-    });
+    }, options);
   }
 }

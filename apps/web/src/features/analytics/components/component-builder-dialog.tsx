@@ -232,22 +232,30 @@ export function ComponentBuilderDialog({
   onSubmit,
 }: ComponentBuilderDialogProps) {
   const { tr, locale } = useI18n();
+  const initialModule = editing?.module ?? "DEALS";
+  const initialModuleMeta = catalog?.modules[initialModule];
+  const initialMeasure =
+    initialModuleMeta?.measures[1]?.field ??
+    initialModuleMeta?.measures[0]?.field ??
+    "id";
+  const initialGroupBy = initialModuleMeta?.groupBy[0]?.field ?? "";
   const [type, setType] = useState<AnalyticsWidgetType>(
     editing?.type ?? "CHART",
   );
   const [style, setStyle] = useState<string>(editing?.style ?? "BAR");
-  const [module, setModule] = useState<AnalyticsModule>(
-    editing?.module ?? "DEALS",
-  );
+  const [module, setModule] = useState<AnalyticsModule>(initialModule);
   const [title, setTitle] = useState(editing?.title ?? "");
   const [subtitle, setSubtitle] = useState(editing?.subtitle ?? "");
   const [aggregation, setAggregation] = useState<AggregationOp>(
-    editing?.config.aggregation ?? "SUM",
+    editing?.config.aggregation ??
+      (initialMeasure === "id" ? "COUNT" : "SUM"),
   );
   const [measureField, setMeasureField] = useState(
-    editing?.config.measureField ?? "valueCents",
+    editing?.config.measureField ?? initialMeasure,
   );
-  const [groupBy, setGroupBy] = useState(editing?.config.groupBy ?? "stage");
+  const [groupBy, setGroupBy] = useState(
+    editing?.config.groupBy ?? initialGroupBy,
+  );
   const [targetValue, setTargetValue] = useState(
     String(editing?.config.targetValue ?? 500000),
   );
@@ -379,7 +387,7 @@ export function ComponentBuilderDialog({
         module,
         colSpan: Number(colSpan),
         config: {
-          ...editing?.config,
+          ...(editing && editing.module === module ? editing.config : {}),
           aggregation,
           measureField,
           ...(showGroupBy ? { groupBy } : {}),

@@ -44,6 +44,7 @@ END
 $$;
 
 -- Backfill notes permissions on existing roles that already have CRM access
+ALTER TABLE "organization_roles" NO FORCE ROW LEVEL SECURITY;
 UPDATE "organization_roles"
 SET "permissions" = array_append("permissions", 'notes:read')
 WHERE ('leads:read' = ANY("permissions"))
@@ -63,3 +64,4 @@ UPDATE "organization_roles"
 SET "permissions" = array_append("permissions", 'notes:delete')
 WHERE ('leads:delete' = ANY("permissions"))
   AND NOT ('notes:delete' = ANY("permissions"));
+ALTER TABLE "organization_roles" FORCE ROW LEVEL SECURITY;

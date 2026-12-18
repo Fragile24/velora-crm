@@ -13,14 +13,15 @@ export class TenantsRepository {
   ) {}
 
   findAllActiveForUser(userId: string) {
-    return this.prisma.tenant.findMany({
-      where: {
-        status: 'ACTIVE',
-        members: {
-          some: { userId, status: 'ACTIVE' },
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
+      return tx.tenant.findMany({
+        where: {
+          status: 'ACTIVE',
+          members: { some: { userId, status: 'ACTIVE' } },
         },
-      },
-      orderBy: { createdAt: 'asc' },
+        orderBy: { createdAt: 'asc' },
+      });
     });
   }
 

@@ -46,6 +46,7 @@ export function ComingSoonView({
           year: "numeric",
           month: "long",
           day: "numeric",
+          timeZone: "UTC",
         }).format(parsed);
       })()
     : null;

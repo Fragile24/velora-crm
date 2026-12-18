@@ -199,7 +199,8 @@ export function formatDealValue(
     return new Intl.NumberFormat(tag, {
       style: "currency",
       currency: currency || "USD",
-      maximumFractionDigits: 0,
+      minimumFractionDigits: currency === "VND" || currency === "JPY" ? 0 : 2,
+      maximumFractionDigits: currency === "VND" || currency === "JPY" ? 0 : 2,
     }).format(value);
   } catch {
     return `${currency} ${value.toLocaleString(tag)}`;
@@ -211,7 +212,9 @@ export function formatDealDate(
   locale: LocaleCode = "en",
 ): string {
   if (!value) return "—";
-  return new Date(value).toLocaleDateString(getLocaleTag(locale));
+  return new Date(value).toLocaleDateString(getLocaleTag(locale), {
+    timeZone: "UTC",
+  });
 }
 
 export function countActiveFilters(filters: DealFilters): number {

@@ -3,8 +3,11 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
+import { MailService } from '../mail/mail.service.js';
+import { renderMassEmail, type MassEmailRecipient } from '../mail/mail-merge.js';
 import {
   buildPaginatedResponse,
   type PaginatedResponse,
@@ -53,6 +56,7 @@ export class ContactsService {
   constructor(
     private readonly contactsRepository: ContactsRepository,
     @Optional() private readonly entitlements?: PlanEntitlementsService,
+    @Optional() private readonly mailService?: MailService,
   ) {}
 
   async findAll(
@@ -198,12 +202,30 @@ export class ContactsService {
       );
     }
 
+    if (
+      this.mailService &&
+      typeof this.mailService.isConfigured === 'function' &&
+      !this.mailService.isConfigured()
+    ) {
+      throw new ServiceUnavailableException('Email delivery is not configured.');
+    }
     const log = await this.contactsRepository.findForMassEmailAndRecordLog(
       target,
       subject,
       body,
       actor?.userId,
     );
+    const recipients = ((log as { recipients?: MassEmailRecipient[] }).recipients ??
+      []) as MassEmailRecipient[];
+    if (this.mailService && recipients.length > 0) {
+      for (const recipient of recipients) {
+        await this.mailService.sendMassEmail({
+          to: recipient.email,
+          subject: renderMassEmail(subject, recipient),
+          text: renderMassEmail(body, recipient),
+        });
+      }
+    }
 
     return {
       logId: log.id,

@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { currencyMinorFactor } from '../common/money.js';
 import type { SortOrder } from '../common/pagination/pagination.util.js';
 import { rethrowPrismaError } from '../database/prisma-errors.js';
 import {
@@ -140,12 +141,6 @@ export class DealsRepository {
 
   remove(id: string) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
-      const cascadedActivities = await tx.activity.findMany({
-        where: { tenantId, dealId: id },
-        select: { id: true },
-      });
-      const activityIds = cascadedActivities.map((activity) => activity.id);
-
       const result = await tx.deal.deleteMany({
         where: { id, tenantId },
       });
@@ -158,15 +153,6 @@ export class DealsRepository {
       await tx.document.deleteMany({
         where: { tenantId, entityType: 'DEAL', entityId: id },
       });
-      if (activityIds.length > 0) {
-        await tx.note.deleteMany({
-          where: { tenantId, entityType: 'ACTIVITY', entityId: { in: activityIds } },
-        });
-        await tx.document.deleteMany({
-          where: { tenantId, entityType: 'ACTIVITY', entityId: { in: activityIds } },
-        });
-        await this.history.recordDeletes(tx, tenantId, 'ACTIVITY', activityIds);
-      }
       await this.history.recordDeletes(tx, tenantId, 'DEAL', [id]);
       return { id, deleted: true };
     });
@@ -229,12 +215,6 @@ export class DealsRepository {
         return { deletedCount: 0 };
       }
       const deletedIds = deleted.map((deal) => deal.id);
-      const cascadedActivities = await tx.activity.findMany({
-        where: { tenantId, dealId: { in: deletedIds } },
-        select: { id: true },
-      });
-      const activityIds = cascadedActivities.map((activity) => activity.id);
-
       const result = await tx.deal.deleteMany({
         where: { tenantId, id: { in: deletedIds } },
       });
@@ -244,17 +224,6 @@ export class DealsRepository {
       await tx.document.deleteMany({
         where: { tenantId, entityType: 'DEAL', entityId: { in: deletedIds } },
       });
-      if (activityIds.length > 0) {
-        await tx.note.deleteMany({
-          where: { tenantId, entityType: 'ACTIVITY', entityId: { in: activityIds } },
-        });
-        await tx.document.deleteMany({
-          where: { tenantId, entityType: 'ACTIVITY', entityId: { in: activityIds } },
-        });
-        await this.history.recordDeletes(tx, tenantId, 'ACTIVITY', activityIds, {
-          isBulk: true,
-        });
-      }
       await this.history.recordDeletes(tx, tenantId, 'DEAL', deletedIds, {
         isBulk: true,
       });
@@ -377,10 +346,10 @@ export class DealsRepository {
     if (filters.minValue !== undefined || filters.maxValue !== undefined) {
       where.valueCents = {
         ...(filters.minValue !== undefined
-          ? { gte: Math.round(filters.minValue * 100) }
+          ? { gte: BigInt(Math.round(filters.minValue * currencyMinorFactor(where.currency as string | undefined))) }
           : {}),
         ...(filters.maxValue !== undefined
-          ? { lte: Math.round(filters.maxValue * 100) }
+          ? { lte: BigInt(Math.round(filters.maxValue * currencyMinorFactor(where.currency as string | undefined))) }
           : {}),
       };
     }
@@ -415,7 +384,7 @@ export class DealsRepository {
       ...(input.contactId !== undefined ? { contactId: input.contactId } : {}),
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.valueCents !== undefined
-        ? { valueCents: input.valueCents }
+        ? { valueCents: BigInt(input.valueCents) }
         : {}),
       ...(input.currency !== undefined ? { currency: input.currency } : {}),
       ...(input.stage !== undefined ? { stage: input.stage } : {}),

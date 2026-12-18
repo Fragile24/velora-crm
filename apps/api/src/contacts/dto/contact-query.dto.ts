@@ -65,6 +65,21 @@ function parseOptionalBoolean(
   return undefined;
 }
 
+function parseOptionalString(
+  value: unknown,
+  fieldName: string,
+  strict: boolean,
+): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a string`);
+    }
+    return undefined;
+  }
+  return value.trim() || undefined;
+}
+
 export function parseContactFilterParams(
   raw: Record<string, string | string[] | boolean | number | undefined> = {},
   strict = false,
@@ -78,12 +93,16 @@ export function parseContactFilterParams(
         throw new BadRequestException(`Unknown filter key: ${key}`);
       }
     }
-    if (
-      raw.status !== undefined &&
-      typeof raw.status !== 'string' &&
-      !Array.isArray(raw.status)
-    ) {
-      throw new BadRequestException('Invalid status filter');
+    if (raw.status !== undefined) {
+      if (typeof raw.status !== 'string' && !Array.isArray(raw.status)) {
+        throw new BadRequestException('Invalid status filter');
+      }
+      if (
+        Array.isArray(raw.status) &&
+        raw.status.some((entry) => typeof entry !== 'string')
+      ) {
+        throw new BadRequestException('Invalid status filter');
+      }
     }
   }
 
@@ -97,16 +116,13 @@ export function parseContactFilterParams(
     }
   }
 
-  const trimString = (value: unknown) =>
-    typeof value === 'string' && value.trim() ? value.trim() : undefined;
-
   return {
-    search: trimString(raw.search),
+    search: parseOptionalString(raw.search, 'search', strict),
     status: statusValues.length > 0 ? statusValues : undefined,
-    ownerId: trimString(raw.ownerId),
-    department: trimString(raw.department),
-    country: trimString(raw.country),
-    city: trimString(raw.city),
+    ownerId: parseOptionalString(raw.ownerId, 'ownerId', strict),
+    department: parseOptionalString(raw.department, 'department', strict),
+    country: parseOptionalString(raw.country, 'country', strict),
+    city: parseOptionalString(raw.city, 'city', strict),
     emailOptOut: parseOptionalBoolean(raw.emailOptOut, 'emailOptOut', strict),
   };
 }

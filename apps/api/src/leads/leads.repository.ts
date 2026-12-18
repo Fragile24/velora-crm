@@ -214,10 +214,19 @@ export class LeadsRepository {
           id: true,
           email: true,
           emailOptOut: true,
+          firstName: true, lastName: true, company: true, title: true,
         },
       });
 
       const deliverableIds: string[] = [];
+      const recipients: {
+        id: string;
+        email: string;
+        firstName: string | null;
+        lastName: string;
+        company: string;
+        title: string | null;
+      }[] = [];
       let skippedOptOutCount = 0;
       let skippedNoEmailCount = 0;
 
@@ -228,6 +237,14 @@ export class LeadsRepository {
           skippedNoEmailCount += 1;
         } else {
           deliverableIds.push(lead.id);
+          recipients.push({
+            id: lead.id,
+            email: lead.email,
+            firstName: lead.firstName ?? null,
+            lastName: lead.lastName,
+            company: lead.company,
+            title: lead.title ?? null,
+          });
         }
       }
 
@@ -245,7 +262,7 @@ export class LeadsRepository {
         },
       });
 
-      return log;
+      return { ...log, recipients };
     });
   }
 

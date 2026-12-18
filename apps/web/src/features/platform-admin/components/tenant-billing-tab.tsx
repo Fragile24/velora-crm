@@ -62,6 +62,9 @@ export function TenantBillingTab({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const effectiveSubStatus: BillingSubStatusCode =
+    plan === "FREE" ? "CANCELED" : subStatus === "CANCELED" ? "ACTIVE" : subStatus;
+
   const handlePlanSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setSaving(true);
@@ -71,7 +74,7 @@ export function TenantBillingTab({
       const updated = await overridePlatformTenantPlan(detail.tenant.id, {
         plan,
         interval: plan === "FREE" ? null : interval,
-        status: plan === "FREE" ? "CANCELED" : subStatus,
+        status: effectiveSubStatus,
         currentPeriodEnd:
           plan === "FREE" || !periodEnd
             ? null
@@ -173,7 +176,9 @@ export function TenantBillingTab({
               onChange={(e) => {
                 const next = e.target.value as TenantPlanCode;
                 setPlan(next);
-                if (next !== "FREE" && subStatus === "CANCELED") {
+                if (next === "FREE") {
+                  setSubStatus("CANCELED");
+                } else if (subStatus === "CANCELED") {
                   setSubStatus("ACTIVE");
                 }
               }}
@@ -210,7 +215,7 @@ export function TenantBillingTab({
             <span>{isVi ? "Trạng thái đăng ký" : "Subscription status"}</span>
             <select
               disabled={plan === "FREE"}
-              value={subStatus}
+              value={effectiveSubStatus}
               onChange={(e) =>
                 setSubStatus(e.target.value as BillingSubStatusCode)
               }
@@ -222,9 +227,11 @@ export function TenantBillingTab({
               <option value="PAST_DUE">
                 {isVi ? "Quá hạn thanh toán (PAST_DUE)" : "Past due (PAST_DUE)"}
               </option>
-              <option value="CANCELED">
-                {isVi ? "Đã hủy (CANCELED)" : "Canceled (CANCELED)"}
-              </option>
+              {plan === "FREE" ? (
+                <option value="CANCELED">
+                  {isVi ? "Đã hủy (CANCELED)" : "Canceled (CANCELED)"}
+                </option>
+              ) : null}
             </select>
           </label>
 
@@ -327,7 +334,9 @@ export function TenantBillingTab({
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {detail.payments.map((payment) => {
-                  const canResolve = payment.status !== "PAID";
+                  const canResolve =
+                    payment.status === "PENDING" ||
+                    payment.status === "AWAITING_REVIEW";
                   const busy = resolvingId === payment.id;
                   return (
                     <tr key={payment.id}>

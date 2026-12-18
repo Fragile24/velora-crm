@@ -1,3 +1,4 @@
+import { storedToMajor } from '../common/money.js';
 import { enumLabel, fullName } from '../history/history.constants.js';
 import type { HistoryField } from '../history/history.types.js';
 
@@ -9,7 +10,7 @@ export interface DealHistoryRecord {
     lastName: string;
   } | null;
   title: string;
-  valueCents: number;
+  valueCents: number | bigint;
   currency: string;
   stage: string;
   expectedCloseAt: Date | null;
@@ -17,9 +18,10 @@ export interface DealHistoryRecord {
 }
 
 function formatDealValue(deal: DealHistoryRecord): string {
-  return `${deal.currency} ${(deal.valueCents / 100).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+  const digits = deal.currency === 'VND' || deal.currency === 'JPY' ? 0 : 2;
+  return `${deal.currency} ${storedToMajor(deal.valueCents, deal.currency).toLocaleString('en-US', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
   })}`;
 }
 

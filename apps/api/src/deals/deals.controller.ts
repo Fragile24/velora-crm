@@ -71,20 +71,20 @@ export class DealsController {
   }
 
   @Get(':id/leads')
-  @RequirePermissions(PERMISSIONS.DEALS_READ)
+  @RequirePermissions(PERMISSIONS.DEALS_READ, PERMISSIONS.LEADS_READ)
   findLeads(@Param('id') id: string) {
     return this.recordLinksService.leadsForDeal(id);
   }
 
   @Post(':id/leads')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.DEALS_UPDATE)
+  @RequirePermissions(PERMISSIONS.DEALS_UPDATE, PERMISSIONS.LEADS_READ)
   linkLead(@Param('id') id: string, @Body() body: LinkLeadToDealDto) {
     return this.recordLinksService.linkLeadToDeal(id, body);
   }
 
   @Delete(':id/leads/:leadId')
-  @RequirePermissions(PERMISSIONS.DEALS_UPDATE)
+  @RequirePermissions(PERMISSIONS.DEALS_UPDATE, PERMISSIONS.LEADS_READ)
   unlinkLead(@Param('id') id: string, @Param('leadId') leadId: string) {
     return this.recordLinksService.unlinkLeadFromDeal(id, leadId);
   }

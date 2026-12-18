@@ -19,9 +19,9 @@ import { AuthService } from './auth.service.js';
 import type { ChangePasswordDto } from './dto/auth.dto.js';
 import type { AccountProfileDto, UpdateAccountDto } from './dto/account.dto.js';
 import {
-  hashPassword,
+  hashPasswordAsync,
   validatePassword,
-  verifyPassword,
+  verifyPasswordAsync,
 } from './password.util.js';
 import { SessionService } from './session.service.js';
 
@@ -239,7 +239,10 @@ export class AccountService {
     }
 
     const user = await this.authRepository.findUserWithPassword(actor.userId);
-    if (!user || !verifyPassword(currentPassword, user.passwordHash)) {
+    if (
+      !user ||
+      !(await verifyPasswordAsync(currentPassword, user.passwordHash))
+    ) {
       throw new BadRequestException('Current password is incorrect');
     }
     if (currentPassword === newPassword) {
@@ -250,7 +253,7 @@ export class AccountService {
 
     await this.authRepository.updatePassword(
       actor.userId,
-      hashPassword(newPassword),
+      await hashPasswordAsync(newPassword),
     );
 
     if (meta && typeof this.sessionService.createSession === 'function') {

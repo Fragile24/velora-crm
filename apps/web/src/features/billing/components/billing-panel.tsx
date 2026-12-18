@@ -26,6 +26,38 @@ import type {
   BillingPriceCurrency,
   BillingProviderId,
 } from "../billing.types";
+
+function isOpenBankPayment(payment: BillingPayment): boolean {
+  return (
+    payment.provider === "BANK" &&
+    (payment.status === "PENDING" || payment.status === "AWAITING_REVIEW")
+  );
+}
+
+function buildBankInfo(
+  payment: BillingPayment,
+  overview: BillingOverview,
+): BankTransferInfo | null {
+  const bank = overview.providers.bank;
+  if (!bank.enabled || !bank.bin || !bank.accountNumber) return null;
+  const memo = `VELORA ${payment.reference}`;
+  const params = new URLSearchParams();
+  params.set("amount", String(payment.amount));
+  params.set("addInfo", memo);
+  if (bank.accountName) params.set("accountName", bank.accountName);
+  return {
+    bankName: bank.bankName ?? "",
+    accountName: bank.accountName ?? "",
+    accountNumber: bank.accountNumber,
+    bin: bank.bin,
+    memo,
+    qrUrl: `https://img.vietqr.io/image/${encodeURIComponent(
+      bank.bin,
+    )}-${encodeURIComponent(bank.accountNumber)}-compact2.png?${params.toString()}`,
+    amount: payment.amount,
+    currency: payment.currency,
+  };
+}
 import { BillingBankTransfer } from "./billing-bank-transfer";
 import { BillingComparisonTable } from "./billing-comparison-table";
 import { BillingPaymentHistory } from "./billing-payment-history";
@@ -57,8 +89,22 @@ export function BillingPanel() {
   const [activePayment, setActivePayment] = useState<BillingPayment | null>(
     null,
   );
-  const [bankInfo, setBankInfo] = useState<BankTransferInfo | null>(null);
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
+
+  const syncOpenBankPayment = useCallback((data: BillingOverview) => {
+    setActivePayment((previous) => {
+      if (previous) {
+        const updated = data.payments.find((item) => item.id === previous.id);
+        if (updated) {
+          return isOpenBankPayment(updated) ? updated : null;
+        }
+        if (previous.provider === "BANK" && previous.status === "PENDING") {
+          return previous;
+        }
+      }
+      return data.payments.find(isOpenBankPayment) ?? null;
+    });
+  }, []);
 
   const load = useCallback(async () => {
     if (!canRead) {
@@ -69,6 +115,7 @@ export function BillingPanel() {
     try {
       const data = await fetchBillingOverview(tenantSlug);
       setOverview(data);
+      syncOpenBankPayment(data);
       setError(null);
     } catch (err) {
       setError(
@@ -82,7 +129,7 @@ export function BillingPanel() {
     } finally {
       setLoading(false);
     }
-  }, [canRead, locale, tenantSlug]);
+  }, [canRead, locale, syncOpenBankPayment, tenantSlug]);
 
   useEffect(() => {
     if (!canRead) {
@@ -93,6 +140,7 @@ export function BillingPanel() {
       .then((data) => {
         if (!active) return;
         setOverview(data);
+        syncOpenBankPayment(data);
         setError(null);
       })
       .catch((err: unknown) => {
@@ -112,7 +160,7 @@ export function BillingPanel() {
     return () => {
       active = false;
     };
-  }, [canRead, locale, tenantSlug]);
+  }, [canRead, locale, syncOpenBankPayment, tenantSlug]);
 
   useEffect(() => {
     if (!checkoutParam || checkoutParam === "stripe-cancel") return;
@@ -154,7 +202,6 @@ export function BillingPanel() {
         return;
       }
       setActivePayment(result.payment);
-      setBankInfo(result.bank);
       setNotice(
         tr(
           "Transfer the exact amount and keep the note unchanged.",
@@ -220,7 +267,6 @@ export function BillingPanel() {
       );
       if (activePayment?.id === paymentId) {
         setActivePayment(null);
-        setBankInfo(null);
       }
       await load();
       await refreshWorkspace();
@@ -369,6 +415,11 @@ export function BillingPanel() {
             "Đang kiểm tra trạng thái thanh toán. Quá trình này có thể mất vài giây.",
           )
         : null);
+
+  const bankInfo =
+    activePayment && overview
+      ? buildBankInfo(activePayment, overview)
+      : null;
 
   return (
     <div className="space-y-6">

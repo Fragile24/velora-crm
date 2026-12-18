@@ -34,6 +34,7 @@ import {
   apiFetch,
   DEFAULT_TENANT_SLUG,
   invalidateApiCache,
+  setApiCacheUser,
   type ApiError,
 } from "./api-client";
 import { getErrorMessage } from "./i18n/error-messages";
@@ -104,6 +105,7 @@ interface TenantContextValue {
   workspaceError: string | null;
   releaseStatus: PublicSiteReleaseStatus | null;
   releaseLoaded: boolean;
+  sessionChecked: boolean;
   sessionUser: AuthUser | null;
   session: AuthSessionInfo | null;
   setTenantSlug: (slug: string) => void;
@@ -112,15 +114,24 @@ interface TenantContextValue {
   can: (permission: string) => boolean;
   hasAnyPermission: (permissions: readonly string[]) => boolean;
   hasFeature: (feature: PlanFeature) => boolean;
-  refreshWorkspace: () => Promise<void>;
+  refreshWorkspace: (preferredSlug?: string) => Promise<void>;
   retryWorkspace: () => void;
-  signIn: (email: string, password: string) => Promise<SignInResponse>;
+  signIn: (email: string, password: string, targetTenantSlug?: string) => Promise<SignInResponse>;
   signUp: (payload: SignUpPayload) => Promise<SignInResponse>;
   signOut: () => Promise<void>;
 }
 
 const TenantContext = createContext<TenantContextValue | null>(null);
 const STORAGE_KEY = "velora:active-tenant-slug";
+const DEFAULT_PRELAUNCH_STATUS: PublicSiteReleaseStatus = {
+  isReleased: false,
+  titleEn: "Launching soon",
+  titleVi: "Sắp ra mắt",
+  messageEn: "Velora CRM is launching soon. Check back shortly.",
+  messageVi: "Velora CRM sắp ra mắt. Vui lòng quay lại sau.",
+  launchDate: null,
+  updatedAt: null,
+};
 
 function readStoredSlug(): string {
   if (typeof window === "undefined") return DEFAULT_TENANT_SLUG;
@@ -143,11 +154,13 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   const [releaseStatus, setReleaseStatus] =
     useState<PublicSiteReleaseStatus | null>(null);
   const [releaseLoaded, setReleaseLoaded] = useState(false);
+  const [sessionChecked, setSessionChecked] = useState(false);
   const [bootstrapTick, setBootstrapTick] = useState(0);
   const [sessionUser, setSessionUser] = useState<AuthUser | null>(null);
   const [session, setSession] = useState<AuthSessionInfo | null>(null);
 
   const loadedWorkspaceSlugRef = useRef<string | null>(null);
+  const attemptedWorkspaceSlugsRef = useRef<Set<string>>(new Set());
   const pendingActorRef = useRef<{
     slug: string;
     promise: Promise<CurrentActor>;
@@ -164,7 +177,11 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     setTenantSlugState(slug);
     if (typeof window !== "undefined") {
       try {
-        window.localStorage.setItem(STORAGE_KEY, slug);
+        if (slug) {
+          window.localStorage.setItem(STORAGE_KEY, slug);
+        } else {
+          window.localStorage.removeItem(STORAGE_KEY);
+        }
       } catch {
         // Ignore storage errors in restricted contexts
       }
@@ -198,17 +215,23 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     setWorkspaceError(null);
     setCurrentActor(actor);
     loadedWorkspaceSlugRef.current = slug;
+    attemptedWorkspaceSlugsRef.current.add(slug);
 
-    void apiFetch<TenantMember[]>("/api/tenants/members", {
-      tenantSlug: slug,
-      skipAuthRedirect: true,
-    })
-      .then((memberList) => {
-        if (loadedWorkspaceSlugRef.current === slug) {
-          setMembers(memberList);
-        }
+    if (
+      actor.baseRole === "OWNER" ||
+      actor.permissions.includes("members:read")
+    ) {
+      void apiFetch<TenantMember[]>("/api/tenants/members", {
+        tenantSlug: slug,
+        skipAuthRedirect: true,
       })
-      .catch(() => undefined);
+        .then((memberList) => {
+          if (loadedWorkspaceSlugRef.current === slug) {
+            setMembers(memberList);
+          }
+        })
+        .catch(() => undefined);
+    }
 
     void fetchWorkspaceEntitlements(slug, { skipAuthRedirect: true })
       .then((workspaceEntitlements) => {
@@ -235,12 +258,15 @@ export function TenantProvider({ children }: { children: ReactNode }) {
 
     // Start the critical actor check alongside the session check so first paint
     // never waits on slower member list or billing quota aggregations.
-    const earlyActor = requestActor(initialSlug).catch(() => null);
+    const earlyActor = initialSlug
+      ? requestActor(initialSlug).catch(() => null)
+      : Promise.resolve(null);
 
     fetchAuthSession()
       .then(async (data) => {
         if (!active) return;
         setWorkspaceError(null);
+        setApiCacheUser(data.user.id);
         setSessionUser(data.user);
         setSession(data.session);
         setTenants(data.workspaces);
@@ -251,10 +277,10 @@ export function TenantProvider({ children }: { children: ReactNode }) {
           data.workspaces.find((workspace) => workspace.slug === stored)
             ?.slug ??
           data.workspaces[0]?.slug ??
-          DEFAULT_TENANT_SLUG;
+          "";
         setTenantSlug(nextSlug);
 
-        if (nextSlug === initialSlug) {
+        if (nextSlug && nextSlug === initialSlug) {
           const actor = await earlyActor;
           if (active && actor) {
             applyActor(initialSlug, actor);
@@ -264,7 +290,15 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       .catch((error: unknown) => {
         if (!active) return;
         const status = (error as Partial<ApiError>)?.status;
-        if (status === 401 || status === 403) {
+        if (status === 503) {
+          setWorkspaceError(null);
+          setReleaseStatus((prev) => prev ?? DEFAULT_PRELAUNCH_STATUS);
+          setReleaseLoaded(true);
+          setSessionUser(null);
+          setAuthStatus("unauthenticated");
+          return;
+        }
+        if (status === 401) {
           setWorkspaceError(null);
           setAuthStatus("unauthenticated");
           setSessionUser(null);
@@ -275,6 +309,17 @@ export function TenantProvider({ children }: { children: ReactNode }) {
           setEntitlements(null);
           return;
         }
+        if (status === 403) {
+          setWorkspaceError(
+            getErrorMessage(
+              error,
+              "You do not have access to this workspace. Choose another workspace or contact an administrator.",
+              "B?n kh?ng c? quy?n truy c?p kh?ng gian l?m vi?c n?y. H?y ch?n kh?ng gian kh?c ho?c li?n h? qu?n tr? vi?n.",
+            ),
+          );
+          setAuthStatus("authenticated");
+          return;
+        }
         setWorkspaceError(
           getErrorMessage(
             error,
@@ -282,6 +327,9 @@ export function TenantProvider({ children }: { children: ReactNode }) {
             "Không thể kết nối máy chủ để tải không gian làm việc. Vui lòng thử lại.",
           ),
         );
+      })
+      .finally(() => {
+        if (active) setSessionChecked(true);
       });
 
     return () => {
@@ -290,7 +338,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   }, [applyActor, bootstrapTick, requestActor, setTenantSlug]);
 
   useEffect(() => {
-    if (authStatus !== "authenticated") return;
+    if (authStatus !== "authenticated" || !tenantSlug) return;
     if (loadedWorkspaceSlugRef.current === tenantSlug) return;
 
     let active = true;
@@ -302,11 +350,41 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       .catch((error: unknown) => {
         if (!active) return;
         const status = (error as Partial<ApiError>)?.status;
-        if (status === 401 || status === 403) {
+        if (status === 401) {
           loadedWorkspaceSlugRef.current = null;
-          setWorkspaceError(null);
           setCurrentActor(null);
+          setSessionUser(null);
+          setSession(null);
           setAuthStatus("unauthenticated");
+          return;
+        }
+        if (status === 503) {
+          setWorkspaceError(null);
+          setReleaseStatus((prev) => prev ?? DEFAULT_PRELAUNCH_STATUS);
+          setReleaseLoaded(true);
+          return;
+        }
+        if (status === 403 || status === 404) {
+          attemptedWorkspaceSlugsRef.current.add(tenantSlug);
+          const fallback = tenants.find(
+            (item) =>
+              item.slug !== tenantSlug &&
+              item.status === "ACTIVE" &&
+              !attemptedWorkspaceSlugsRef.current.has(item.slug),
+          );
+          if (fallback) {
+            setTenantSlug(fallback.slug);
+            return;
+          }
+          loadedWorkspaceSlugRef.current = null;
+          setCurrentActor(null);
+          setWorkspaceError(
+            getErrorMessage(
+              error,
+              "Could not load workspace permissions. Please try again.",
+              "Không thể tải thông tin không gian làm việc. Vui lòng thử lại.",
+            ),
+          );
           return;
         }
         setWorkspaceError(
@@ -321,11 +399,20 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [applyActor, authStatus, bootstrapTick, requestActor, tenantSlug]);
+  }, [
+    applyActor,
+    authStatus,
+    bootstrapTick,
+    requestActor,
+    setTenantSlug,
+    tenantSlug,
+    tenants,
+  ]);
 
   const retryWorkspace = useCallback(() => {
     invalidateApiCache();
     loadedWorkspaceSlugRef.current = null;
+    attemptedWorkspaceSlugsRef.current.clear();
     pendingActorRef.current = null;
     setWorkspaceError(null);
     setBootstrapTick((n) => n + 1);
@@ -337,18 +424,29 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     setReleaseLoaded(true);
   }, []);
 
-  const refreshWorkspace = useCallback(async () => {
+  const refreshWorkspace = useCallback(async (preferredSlug?: string) => {
     invalidateApiCache();
     const data = await fetchAuthSession();
+    setApiCacheUser(data.user.id);
     setSessionUser(data.user);
     setSession(data.session);
     setTenants(data.workspaces);
+    const requestedSlug = preferredSlug ?? tenantSlug;
 
     const nextSlug = data.workspaces.some(
-      (workspace) => workspace.slug === tenantSlug,
+      (workspace) => workspace.slug === requestedSlug,
     )
-      ? tenantSlug
-      : (data.workspaces[0]?.slug ?? DEFAULT_TENANT_SLUG);
+      ? requestedSlug
+      : (data.workspaces[0]?.slug ?? "");
+
+    if (!nextSlug) {
+      setTenantSlug("");
+      setCurrentActor(null);
+      setMembers([]);
+      setEntitlements(null);
+      loadedWorkspaceSlugRef.current = null;
+      return;
+    }
 
     if (nextSlug !== tenantSlug) {
       setTenantSlug(nextSlug);
@@ -359,17 +457,40 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   }, [applyActor, loadActor, setTenantSlug, tenantSlug]);
 
   const signIn = useCallback(
-    async (email: string, password: string) => {
+    async (email: string, password: string, targetTenantSlug?: string) => {
       setWorkspaceError(null);
-      const result = await signInRequest({ email, password });
+      invalidateApiCache();
+      loadedWorkspaceSlugRef.current = null;
+      attemptedWorkspaceSlugsRef.current.clear();
+      pendingActorRef.current = null;
+      const result = await signInRequest({
+        email,
+        password,
+        ...(targetTenantSlug ? { tenantSlug: targetTenantSlug } : {}),
+      });
+
+      setApiCacheUser(result.user.id);
+      if (result.tenantSlug) {
+        const actor = await loadActor(result.tenantSlug);
+        setSessionUser(result.user);
+        setSession(result.session);
+        setTenants(result.workspaces);
+        setTenantSlug(result.tenantSlug);
+        applyActor(result.tenantSlug, actor);
+        setAuthStatus("authenticated");
+        setSessionChecked(true);
+        return result;
+      }
+
       setSessionUser(result.user);
       setSession(result.session);
       setTenants(result.workspaces);
+      setTenantSlug("");
+      setCurrentActor(null);
+      setMembers([]);
+      setEntitlements(null);
       setAuthStatus("authenticated");
-      setTenantSlug(result.tenantSlug);
-
-      const actor = await loadActor(result.tenantSlug);
-      applyActor(result.tenantSlug, actor);
+      setSessionChecked(true);
       return result;
     },
     [applyActor, loadActor, setTenantSlug],
@@ -378,15 +499,34 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   const signUp = useCallback(
     async (payload: SignUpPayload) => {
       setWorkspaceError(null);
+      invalidateApiCache();
+      loadedWorkspaceSlugRef.current = null;
+      attemptedWorkspaceSlugsRef.current.clear();
+      pendingActorRef.current = null;
       const result = await signUpRequest(payload);
+
+      setApiCacheUser(result.user.id);
+      if (result.tenantSlug) {
+        const actor = await loadActor(result.tenantSlug);
+        setSessionUser(result.user);
+        setSession(result.session);
+        setTenants(result.workspaces);
+        setTenantSlug(result.tenantSlug);
+        applyActor(result.tenantSlug, actor);
+        setAuthStatus("authenticated");
+        setSessionChecked(true);
+        return result;
+      }
+
       setSessionUser(result.user);
       setSession(result.session);
       setTenants(result.workspaces);
+      setTenantSlug("");
+      setCurrentActor(null);
+      setMembers([]);
+      setEntitlements(null);
       setAuthStatus("authenticated");
-      setTenantSlug(result.tenantSlug);
-
-      const actor = await loadActor(result.tenantSlug);
-      applyActor(result.tenantSlug, actor);
+      setSessionChecked(true);
       return result;
     },
     [applyActor, loadActor, setTenantSlug],
@@ -399,7 +539,9 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       // Clear local session state even if the API is unreachable
     } finally {
       invalidateApiCache();
+      setApiCacheUser(null);
       loadedWorkspaceSlugRef.current = null;
+      attemptedWorkspaceSlugsRef.current.clear();
       pendingActorRef.current = null;
       setWorkspaceError(null);
       setAuthStatus("unauthenticated");
@@ -456,6 +598,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       workspaceError,
       releaseStatus,
       releaseLoaded,
+      sessionChecked,
       sessionUser,
       session,
       setTenantSlug,
@@ -485,6 +628,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       releaseStatus,
       retryWorkspace,
       session,
+      sessionChecked,
       sessionUser,
       setTenantSlug,
       signIn,

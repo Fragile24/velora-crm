@@ -79,12 +79,14 @@ export function OrganizationWorkspace() {
   const searchParams = useSearchParams();
   const { tenantSlug, currentActor, entitlements, can } = useTenant();
   const { t, tr, locale } = useI18n();
+  const canReadOrganization = can("organization:read");
   const canReadMembers = can("members:read");
   const canReadInvitations = can("invitations:read");
   const canReadRoles = can("roles:read");
   const canReadBilling = can("billing:read");
   const canReadAudit = can("audit:read");
   const isTabAllowed = (tab: string) => {
+    if (tab === "general" || tab === "localization") return canReadOrganization;
     if (tab === "members") return canReadMembers;
     if (tab === "invitations") return canReadInvitations;
     if (tab === "roles") return canReadRoles;
@@ -92,14 +94,31 @@ export function OrganizationWorkspace() {
     if (tab === "audit") return canReadAudit;
     return VALID_TABS.has(tab);
   };
+  const fallbackTab =
+    ["general", "members", "invitations", "roles", "billing", "localization", "audit"].find(
+      isTabAllowed,
+    ) ?? "general";
 
-  const initialTab = searchParams.get("tab");
+  const requestedParam = searchParams.get("tab");
   const requestedTab =
-    initialTab && VALID_TABS.has(initialTab) ? initialTab : "general";
+    requestedParam && VALID_TABS.has(requestedParam)
+      ? requestedParam
+      : fallbackTab;
   const [activeTab, setActiveTab] = useState<string>(
-    isTabAllowed(requestedTab) ? requestedTab : "general",
+    isTabAllowed(requestedTab) ? requestedTab : fallbackTab,
   );
-  const effectiveTab = isTabAllowed(activeTab) ? activeTab : "general";
+  const [lastRequestedParam, setLastRequestedParam] = useState(requestedParam);
+  if (requestedParam !== lastRequestedParam) {
+    setLastRequestedParam(requestedParam);
+    if (
+      requestedParam &&
+      VALID_TABS.has(requestedParam) &&
+      isTabAllowed(requestedParam)
+    ) {
+      setActiveTab(requestedParam);
+    }
+  }
+  const effectiveTab = isTabAllowed(activeTab) ? activeTab : fallbackTab;
   const [settings, setSettings] = useState<OrganizationSettings | null>(
     () =>
       peekApiCache<OrganizationSettings>(
@@ -121,7 +140,11 @@ export function OrganizationWorkspace() {
         tenantSlug,
       )?.catalog ?? [],
   );
-  const [loading, setLoading] = useState(() => !settings);
+  const [loading, setLoading] = useState(() => {
+    const shouldLoadRoles = canReadRoles || canReadMembers || canReadInvitations;
+    if (canReadOrganization) return !settings;
+    return shouldLoadRoles;
+  });
   const [error, setError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -133,8 +156,13 @@ export function OrganizationWorkspace() {
   useEffect(() => {
     let active = true;
     const shouldLoadRoles = canReadRoles || canReadMembers || canReadInvitations;
+    if (!canReadOrganization && !shouldLoadRoles) {
+      return;
+    }
     Promise.all([
-      fetchOrganizationSettings(tenantSlug),
+      canReadOrganization
+        ? fetchOrganizationSettings(tenantSlug)
+        : Promise.resolve(null),
       shouldLoadRoles
         ? fetchOrganizationRoles(tenantSlug).catch(() => ({
             roles: [],
@@ -144,7 +172,7 @@ export function OrganizationWorkspace() {
     ])
       .then(([settingsData, rolesData]) => {
         if (!active) return;
-        setSettings(settingsData);
+        if (settingsData) setSettings(settingsData);
         setRoles(rolesData.roles);
         setCatalog(rolesData.catalog);
         setError(null);
@@ -169,6 +197,7 @@ export function OrganizationWorkspace() {
     tenantSlug,
     currentActor?.userId,
     refreshTick,
+    canReadOrganization,
     canReadRoles,
     canReadMembers,
     canReadInvitations,
@@ -288,11 +317,11 @@ export function OrganizationWorkspace() {
         </div>
       ) : null}
 
-      {loading && !settings ? (
+      {loading && canReadOrganization && !settings ? (
         <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
           {t("common.loading")}
         </div>
-      ) : settings ? (
+      ) : (
         <Tabs
           value={effectiveTab}
           onValueChange={handleTabChange}
@@ -306,12 +335,14 @@ export function OrganizationWorkspace() {
             )}
             className="org-tablist flex flex-nowrap items-center gap-1 overflow-x-auto border-b border-slate-200"
           >
-            <TabsTab value="general" className="org-tab">
-              <TabsTabIcon>
-                <Building2Icon className="h-4 w-4" aria-hidden="true" />
-              </TabsTabIcon>
-              {t("org.tabs.general")}
-            </TabsTab>
+            {canReadOrganization ? (
+              <TabsTab value="general" className="org-tab">
+                <TabsTabIcon>
+                  <Building2Icon className="h-4 w-4" aria-hidden="true" />
+                </TabsTabIcon>
+                {t("org.tabs.general")}
+              </TabsTab>
+            ) : null}
             {canReadMembers ? (
               <TabsTab value="members" className="org-tab">
                 <TabsTabIcon>
@@ -344,12 +375,14 @@ export function OrganizationWorkspace() {
                 {t("org.tabs.billing")}
               </TabsTab>
             ) : null}
-            <TabsTab value="localization" className="org-tab">
-              <TabsTabIcon>
-                <GlobeIcon className="h-4 w-4" aria-hidden="true" />
-              </TabsTabIcon>
-              {t("org.tabs.localization")}
-            </TabsTab>
+            {canReadOrganization ? (
+              <TabsTab value="localization" className="org-tab">
+                <TabsTabIcon>
+                  <GlobeIcon className="h-4 w-4" aria-hidden="true" />
+                </TabsTabIcon>
+                {t("org.tabs.localization")}
+              </TabsTab>
+            ) : null}
             {canReadAudit ? (
               <TabsTab value="audit" className="org-tab">
                 <TabsTabIcon>
@@ -360,13 +393,15 @@ export function OrganizationWorkspace() {
             ) : null}
           </TabsList>
 
-          <TabsPanel value="general">
-            <GeneralSettingsPanel
-              key={`${settings.id}:${settings.updatedAt}`}
-              settings={settings}
-              onUpdated={(next) => setSettings(next)}
-            />
-          </TabsPanel>
+          {canReadOrganization && settings ? (
+            <TabsPanel value="general">
+              <GeneralSettingsPanel
+                key={`${settings.id}:${settings.updatedAt}`}
+                settings={settings}
+                onUpdated={(next) => setSettings(next)}
+              />
+            </TabsPanel>
+          ) : null}
 
           {canReadMembers ? (
             <TabsPanel value="members">
@@ -402,13 +437,15 @@ export function OrganizationWorkspace() {
             </TabsPanel>
           ) : null}
 
-          <TabsPanel value="localization">
-            <LocalizationPanel
-              key={`${settings.id}:${settings.updatedAt}`}
-              settings={settings}
-              onUpdated={(next) => setSettings(next)}
-            />
-          </TabsPanel>
+          {canReadOrganization && settings ? (
+            <TabsPanel value="localization">
+              <LocalizationPanel
+                key={`${settings.id}:${settings.updatedAt}`}
+                settings={settings}
+                onUpdated={(next) => setSettings(next)}
+              />
+            </TabsPanel>
+          ) : null}
 
           {canReadAudit ? (
             <TabsPanel value="audit">
@@ -416,7 +453,7 @@ export function OrganizationWorkspace() {
             </TabsPanel>
           ) : null}
         </Tabs>
-      ) : null}
+      )}
     </div>
   );
 }

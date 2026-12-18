@@ -117,7 +117,7 @@ export function TenantInspectorPanel({
 
         <TabsPanel value="health">
           <TenantHealthTab
-            key={`${detail.tenant.id}:${detail.tenant.updatedAt}`}
+            key={detail.tenant.id}
             detail={detail}
             onDetailUpdated={onDetailUpdated}
             onReload={onReload}
@@ -126,6 +126,7 @@ export function TenantInspectorPanel({
 
         <TabsPanel value="members">
           <TenantMembersTab
+            key={detail.tenant.id}
             detail={detail}
             onDetailUpdated={onDetailUpdated}
             onReload={onReload}
@@ -134,7 +135,7 @@ export function TenantInspectorPanel({
 
         <TabsPanel value="billing">
           <TenantBillingTab
-            key={`${detail.tenant.id}:${detail.tenant.plan}:${detail.subscription?.currentPeriodEnd ?? ""}`}
+            key={detail.tenant.id}
             detail={detail}
             onDetailUpdated={onDetailUpdated}
           />

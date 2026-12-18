@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { RateLimitGuard } from '../common/rate-limit/rate-limit.guard.js';
 import { AccountController } from './account.controller.js';
 import { AccountService } from './account.service.js';
 import { AuthController } from './auth.controller.js';
@@ -12,6 +13,7 @@ import { SessionService } from './session.service.js';
 @Module({
   controllers: [AuthController, OAuthController, AccountController],
   providers: [
+    RateLimitGuard,
     AuthRepository,
     SessionService,
     AuthService,

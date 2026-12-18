@@ -62,8 +62,13 @@ function parseEnumFilter<T extends string>(
   fieldName: string,
   strict: boolean,
 ): T[] {
-  if (strict && raw !== undefined && typeof raw !== 'string' && !Array.isArray(raw)) {
-    throw new BadRequestException(`Invalid ${fieldName} filter`);
+  if (strict && raw !== undefined) {
+    if (typeof raw !== 'string' && !Array.isArray(raw)) {
+      throw new BadRequestException(`Invalid ${fieldName} filter`);
+    }
+    if (Array.isArray(raw) && raw.some((entry) => typeof entry !== 'string')) {
+      throw new BadRequestException(`Invalid ${fieldName} filter`);
+    }
   }
   const tokens = splitCsvValues(raw as string | string[] | undefined);
   const valid: T[] = [];
@@ -82,8 +87,20 @@ function parseOptionalNumber(
   fieldName: string,
   strict: boolean,
 ): number | undefined {
-  if (value === undefined || value === null || value === '') return undefined;
-  const parsed = Number(value);
+  if (value === undefined || value === null) return undefined;
+  let parsed: number;
+  if (typeof value === 'number') {
+    parsed = value;
+  } else if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    parsed = Number(trimmed);
+  } else {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a number`);
+    }
+    return undefined;
+  }
   if (!Number.isFinite(parsed) || (strict && parsed < 0)) {
     if (strict) {
       throw new BadRequestException(`${fieldName} filter must be a non-negative number`);
@@ -91,6 +108,21 @@ function parseOptionalNumber(
     return undefined;
   }
   return parsed;
+}
+
+function parseOptionalString(
+  value: unknown,
+  fieldName: string,
+  strict: boolean,
+): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a string`);
+    }
+    return undefined;
+  }
+  return value.trim() || undefined;
 }
 
 function parseOptionalDate(
@@ -137,14 +169,11 @@ export function parseCampaignFilterParams(
   const typeValues = parseEnumFilter(raw.type, CAMPAIGN_TYPES, 'type', strict);
   const statusValues = parseEnumFilter(raw.status, CAMPAIGN_STATUSES, 'status', strict);
 
-  const trimString = (value: unknown) =>
-    typeof value === 'string' && value.trim() ? value.trim() : undefined;
-
   return {
-    search: trimString(raw.search),
+    search: parseOptionalString(raw.search, 'search', strict),
     type: typeValues.length > 0 ? typeValues : undefined,
     status: statusValues.length > 0 ? statusValues : undefined,
-    ownerId: trimString(raw.ownerId),
+    ownerId: parseOptionalString(raw.ownerId, 'ownerId', strict),
     startFrom: parseOptionalDate(raw.startFrom, false, 'startFrom', strict),
     startTo: parseOptionalDate(raw.startTo, true, 'startTo', strict),
     minBudget: parseOptionalNumber(raw.minBudget, 'minBudget', strict),

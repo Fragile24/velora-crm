@@ -416,7 +416,8 @@ export const RATING_BADGE_CLASSES: Record<LeadRating, string> = {
 const currencyFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
-  maximumFractionDigits: 0,
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
 });
 
 export function formatCurrency(value: number | null): string {

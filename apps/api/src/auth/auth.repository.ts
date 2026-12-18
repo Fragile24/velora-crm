@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import {
+  getPrismaConstraint,
   isPrismaUniqueConstraintError,
   rethrowPrismaError,
 } from '../database/prisma-errors.js';
@@ -24,6 +25,13 @@ const TENANT_SELECT = {
   slug: true,
   plan: true,
   status: true,
+  defaultLocale: true,
+  timezone: true,
+  defaultCurrency: true,
+  dateFormat: true,
+  timeFormat: true,
+  weekStartsOn: true,
+  fiscalYearStartMonth: true,
 } as const;
 
 const ROLE_SELECT = {
@@ -254,13 +262,7 @@ export class AuthRepository {
         });
       } catch (error) {
         if (isPrismaUniqueConstraintError(error)) {
-          const rawTarget = (error as { meta?: { target?: unknown } })?.meta
-            ?.target;
-          const target = Array.isArray(rawTarget)
-            ? rawTarget.join(',')
-            : typeof rawTarget === 'string'
-              ? rawTarget
-              : '';
+          const target = getPrismaConstraint(error);
           if (target.includes('slug') && attempt < maxAttempts - 1) {
             continue;
           }

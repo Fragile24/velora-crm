@@ -10,8 +10,11 @@ import {
   Req,
   Res,
   ServiceUnavailableException,
+  UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { RateLimit } from '../common/rate-limit/rate-limit.decorator.js';
+import { RateLimitGuard } from '../common/rate-limit/rate-limit.guard.js';
 import { PublicTenant } from '../tenancy/public-tenant.decorator.js';
 import {
   clearOAuthStateCookie,
@@ -58,6 +61,8 @@ export class OAuthController {
   }
 
   @Get(':provider/start')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 30, windowMs: 60_000, keyPrefix: 'oauth:start' })
   @Header('Cache-Control', 'no-store')
   start(
     @Param('provider') providerParam: string,
@@ -100,6 +105,8 @@ export class OAuthController {
   }
 
   @Get(':provider/callback')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 30, windowMs: 60_000, keyPrefix: 'oauth:callback' })
   @Header('Cache-Control', 'no-store')
   async callback(
     @Param('provider') providerParam: string,

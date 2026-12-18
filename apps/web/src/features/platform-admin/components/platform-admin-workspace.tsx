@@ -31,6 +31,8 @@ export function PlatformAdminWorkspace() {
   const isVi = locale === "vi";
 
   const isPlatformAdmin = Boolean(sessionUser?.isPlatformAdmin);
+  const isBillingReviewer = Boolean(sessionUser?.isBillingReviewer);
+  const canOpenConsole = isPlatformAdmin || isBillingReviewer;
 
   const [section, setSection] = useState<"workspaces" | "users">("workspaces");
   const [search, setSearch] = useState("");
@@ -65,12 +67,13 @@ export function PlatformAdminWorkspace() {
 
   const selectTenant = useCallback((tenantId: string) => {
     setSelectedTenantId(tenantId);
+    setDetail(null);
     setLoadingDetail(true);
     setDetailError(null);
   }, []);
 
   useEffect(() => {
-    if (!isPlatformAdmin) return;
+    if (!canOpenConsole) return;
     let active = true;
     fetchPlatformTenants({
       search: submittedSearch,
@@ -100,10 +103,10 @@ export function PlatformAdminWorkspace() {
     return () => {
       active = false;
     };
-  }, [isPlatformAdmin, listTick, locale, planFilter, statusFilter, submittedSearch]);
+  }, [canOpenConsole, isPlatformAdmin, listTick, locale, planFilter, statusFilter, submittedSearch]);
 
   useEffect(() => {
-    if (!selectedTenantId || !isPlatformAdmin) return;
+    if (!selectedTenantId || !canOpenConsole) return;
     let active = true;
     fetchPlatformTenantDetail(selectedTenantId)
       .then((data) => {
@@ -128,9 +131,9 @@ export function PlatformAdminWorkspace() {
     return () => {
       active = false;
     };
-  }, [detailTick, isPlatformAdmin, locale, selectedTenantId]);
+  }, [canOpenConsole, detailTick, isPlatformAdmin, locale, selectedTenantId]);
 
-  if (!isPlatformAdmin) {
+  if (!canOpenConsole) {
     return (
       <div className="flex flex-1 items-center justify-center px-4 py-12">
         <div className="crm-surface-card w-full max-w-md rounded-xl border border-[var(--border-card)] bg-[var(--surface-card)] p-6">
@@ -191,6 +194,7 @@ export function PlatformAdminWorkspace() {
             <Building2Icon className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{isVi ? "Không gian làm việc" : "Workspaces"}</span>
           </button>
+          {isPlatformAdmin ? (
           <button
             type="button"
             onClick={() => setSection("users")}
@@ -203,10 +207,11 @@ export function PlatformAdminWorkspace() {
             <UsersIcon className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{isVi ? "Người dùng" : "Users"}</span>
           </button>
+          ) : null}
         </div>
       </header>
 
-      <SiteReleaseControlCard />
+      {isPlatformAdmin ? <SiteReleaseControlCard /> : null}
 
       {summary ? (
         <section

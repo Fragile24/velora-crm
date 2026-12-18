@@ -132,12 +132,6 @@ export class ContactsRepository {
 
   remove(id: string) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
-      const cascadedActivities = await tx.activity.findMany({
-        where: { tenantId, contactId: id },
-        select: { id: true },
-      });
-      const activityIds = cascadedActivities.map((activity) => activity.id);
-
       const result = await tx.contact.deleteMany({
         where: { id, tenantId },
       });
@@ -150,15 +144,6 @@ export class ContactsRepository {
       await tx.document.deleteMany({
         where: { tenantId, entityType: 'CONTACT', entityId: id },
       });
-      if (activityIds.length > 0) {
-        await tx.note.deleteMany({
-          where: { tenantId, entityType: 'ACTIVITY', entityId: { in: activityIds } },
-        });
-        await tx.document.deleteMany({
-          where: { tenantId, entityType: 'ACTIVITY', entityId: { in: activityIds } },
-        });
-        await this.history.recordDeletes(tx, tenantId, 'ACTIVITY', activityIds);
-      }
       await this.history.recordDeletes(tx, tenantId, 'CONTACT', [id]);
       return { id, deleted: true };
     });
@@ -221,12 +206,6 @@ export class ContactsRepository {
         return { deletedCount: 0 };
       }
       const deletedIds = deleted.map((contact) => contact.id);
-      const cascadedActivities = await tx.activity.findMany({
-        where: { tenantId, contactId: { in: deletedIds } },
-        select: { id: true },
-      });
-      const activityIds = cascadedActivities.map((activity) => activity.id);
-
       const result = await tx.contact.deleteMany({
         where: { tenantId, id: { in: deletedIds } },
       });
@@ -236,17 +215,6 @@ export class ContactsRepository {
       await tx.document.deleteMany({
         where: { tenantId, entityType: 'CONTACT', entityId: { in: deletedIds } },
       });
-      if (activityIds.length > 0) {
-        await tx.note.deleteMany({
-          where: { tenantId, entityType: 'ACTIVITY', entityId: { in: activityIds } },
-        });
-        await tx.document.deleteMany({
-          where: { tenantId, entityType: 'ACTIVITY', entityId: { in: activityIds } },
-        });
-        await this.history.recordDeletes(tx, tenantId, 'ACTIVITY', activityIds, {
-          isBulk: true,
-        });
-      }
       await this.history.recordDeletes(tx, tenantId, 'CONTACT', deletedIds, {
         isBulk: true,
       });
@@ -268,10 +236,19 @@ export class ContactsRepository {
           id: true,
           email: true,
           emailOptOut: true,
+          firstName: true, lastName: true, title: true, account: { select: { name: true } },
         },
       });
 
       const deliverableIds: string[] = [];
+      const recipients: {
+        id: string;
+        email: string;
+        firstName: string | null;
+        lastName: string;
+        company: string;
+        title: string | null;
+      }[] = [];
       let skippedOptOutCount = 0;
       let skippedNoEmailCount = 0;
 
@@ -282,6 +259,14 @@ export class ContactsRepository {
           skippedNoEmailCount += 1;
         } else {
           deliverableIds.push(contact.id);
+          recipients.push({
+            id: contact.id,
+            email: contact.email,
+            firstName: contact.firstName ?? null,
+            lastName: contact.lastName,
+            company: contact.account?.name ?? '',
+            title: contact.title ?? null,
+          });
         }
       }
 
@@ -299,7 +284,7 @@ export class ContactsRepository {
         },
       });
 
-      return log;
+      return { ...log, recipients };
     });
   }
 

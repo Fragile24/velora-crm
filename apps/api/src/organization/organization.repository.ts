@@ -3,9 +3,13 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { STRIPE_PAST_DUE_GRACE_MS } from '../billing/billing.config.js';
+import {
+  isBillingReviewer,
+  STRIPE_PAST_DUE_GRACE_MS,
+} from '../billing/billing.config.js';
 import {
   getNextUpgradePlan,
   getPlanDefinition,
@@ -21,6 +25,7 @@ import type {
 } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { rethrowPrismaError } from '../database/prisma-errors.js';
+import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
 import {
   TenantDbService,
   type TenantTransactionClient,
@@ -54,7 +59,13 @@ const MEMBER_INCLUDE = {
 
 const INVITATION_INCLUDE = {
   organizationRole: {
-    select: { id: true, name: true, slug: true, baseRole: true },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      baseRole: true,
+      permissions: true,
+    },
   },
   invitedBy: {
     select: { id: true, name: true, email: true },
@@ -272,6 +283,40 @@ export class OrganizationRepository {
 
   async deleteRole(roleId: string, audit: AuditLogInput) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('org_roles:' || ${tenantId}))`;
+      const role = await tx.organizationRole.findFirst({
+        where: { id: roleId, tenantId },
+        include: { _count: { select: { members: true } } },
+      });
+      if (!role) throw new NotFoundException('Role not found');
+      if (role.isSystem) {
+        throw new BadRequestException('System roles cannot be deleted');
+      }
+      if (role._count.members > 0) {
+        throw new ConflictException(
+          `Cannot delete "${role.name}" while ${role._count.members} member(s) are assigned to it`,
+        );
+      }
+      const pendingInvites = await tx.organizationInvitation.count({
+        where: {
+          tenantId,
+          organizationRoleId: roleId,
+          status: 'PENDING',
+          expiresAt: { gt: new Date() },
+        },
+      });
+      if (pendingInvites > 0) {
+        throw new ConflictException(
+          `Cannot delete "${role.name}" while ${pendingInvites} pending invitation(s) reference it. Revoke them first.`,
+        );
+      }
+      await tx.organizationInvitation.deleteMany({
+        where: {
+          tenantId,
+          organizationRoleId: roleId,
+          status: { not: 'ACCEPTED' },
+        },
+      });
       const deleted = await tx.organizationRole.delete({
         where: { id: roleId },
       });
@@ -348,6 +393,7 @@ export class OrganizationRepository {
     try {
       return await this.tenantDb.withTenant(async (tx, tenantId) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quota:members:' || ${tenantId}))`;
+        await this.lockAndVerifyRole(tx, tenantId, input.organizationRoleId);
         const existingUser = await tx.user.findUnique({
           where: { email: input.email },
           select: { id: true },
@@ -423,6 +469,7 @@ export class OrganizationRepository {
   ) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('org_owners:' || ${tenantId}))`;
+      await this.lockAndVerifyRole(tx, tenantId, data.organizationRoleId);
       const existing = await tx.tenantMember.findFirst({
         where: { id: memberId, tenantId },
         select: { role: true, status: true },
@@ -581,6 +628,7 @@ export class OrganizationRepository {
   ) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quota:members:' || ${tenantId}))`;
+      await this.lockAndVerifyRole(tx, tenantId, input.organizationRoleId);
       const created = await tx.organizationInvitation.create({
         data: {
           tenantId,
@@ -610,6 +658,7 @@ export class OrganizationRepository {
     audit: AuditLogInput,
   ) {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
+      await this.lockAndVerifyRole(tx, tenantId, data.organizationRoleId);
       const updated = await tx.organizationInvitation.update({
         where: { id: invitationId },
         data,
@@ -679,6 +728,7 @@ export class OrganizationRepository {
 
       await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${rawInvite.tenantId}, true)`;
       // Serialize concurrent seat acceptances for this workspace.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quota_lock:members:' || ${rawInvite.tenantId}))`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quota:members:' || ${rawInvite.tenantId}))`;
       const invitation = await tx.organizationInvitation.findUnique({
         where: { id: rawInvite.id },
@@ -708,6 +758,21 @@ export class OrganizationRepository {
       });
 
       if (!invitation) return null;
+
+      const roleLinkMissing =
+        invitation.organizationRoleId !== null &&
+        invitation.organizationRoleId !== undefined &&
+        !invitation.organizationRole;
+      const deletedCustomRole =
+        invitation.organizationRoleId === null &&
+        !invitation.organizationRole &&
+        invitation.role !== 'MEMBER' &&
+        invitation.role !== 'VIEWER';
+      if (roleLinkMissing || deletedCustomRole) {
+        throw new BadRequestException(
+          'The role assigned to this invitation no longer exists',
+        );
+      }
 
       if (
         invitation.status !== 'PENDING' ||
@@ -751,10 +816,20 @@ export class OrganizationRepository {
             'This account is already a member of this organization',
           );
         }
-      } else if (!input.passwordHash) {
-        throw new BadRequestException(
-          'Create a password to finish joining this workspace',
-        );
+      } else {
+        if (
+          isPlatformAdmin(invitation.email) ||
+          isBillingReviewer(invitation.email)
+        ) {
+          throw new ForbiddenException(
+            'Platform administrator and billing reviewer accounts must be provisioned by an operator',
+          );
+        }
+        if (!input.passwordHash) {
+          throw new BadRequestException(
+            'Create a password to finish joining this workspace',
+          );
+        }
       }
 
       // Compute the workspace's true effective plan (handling expired paid periods)
@@ -797,6 +872,21 @@ export class OrganizationRepository {
         }
       }
 
+      const claim = await tx.organizationInvitation.updateMany({
+        where: {
+          id: invitation.id,
+          status: 'PENDING',
+          expiresAt: { gt: new Date() },
+        },
+        data: {
+          status: 'ACCEPTED',
+          acceptedAt: new Date(),
+        },
+      });
+      if (claim.count === 0) {
+        return { invitation, accepted: false as const };
+      }
+
       const user = existingUser
         ? existingUser
         : await tx.user.create({
@@ -808,21 +898,10 @@ export class OrganizationRepository {
             },
           });
 
-      const claim = await tx.organizationInvitation.updateMany({
-        where: {
-          id: invitation.id,
-          status: 'PENDING',
-          expiresAt: { gt: new Date() },
-        },
-        data: {
-          status: 'ACCEPTED',
-          acceptedAt: new Date(),
-          acceptedById: user.id,
-        },
+      await tx.organizationInvitation.update({
+        where: { id: invitation.id },
+        data: { acceptedById: user.id },
       });
-      if (claim.count === 0) {
-        return { invitation, accepted: false as const };
-      }
 
       const resolvedRole =
         invitation.organizationRole?.baseRole ?? invitation.role;
@@ -876,6 +955,22 @@ export class OrganizationRepository {
       ]);
       return { items, total };
     });
+  }
+
+  private async lockAndVerifyRole(
+    tx: TenantTransactionClient,
+    tenantId: string,
+    roleId: unknown,
+  ) {
+    if (typeof roleId !== 'string') return;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('org_roles:' || ${tenantId}))`;
+    const role = await tx.organizationRole.findFirst({
+      where: { id: roleId, tenantId },
+      select: { id: true },
+    });
+    if (!role) {
+      throw new BadRequestException('Selected role does not exist');
+    }
   }
 
   private async writeAuditLog(

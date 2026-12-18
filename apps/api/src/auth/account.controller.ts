@@ -8,8 +8,11 @@ import {
   Post,
   Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { RateLimit } from '../common/rate-limit/rate-limit.decorator.js';
+import { RateLimitGuard } from '../common/rate-limit/rate-limit.guard.js';
 import { CurrentActor } from '../rbac/current-actor.decorator.js';
 import { SkipPermissions } from '../rbac/require-permissions.decorator.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
@@ -45,6 +48,8 @@ export class AccountController {
   }
 
   @Post('password')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 10, windowMs: 60_000, keyPrefix: 'account:password' })
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   async changePassword(

@@ -8,8 +8,11 @@ import {
   Req,
   Res,
   UnauthorizedException,
+  UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { RateLimit } from '../common/rate-limit/rate-limit.decorator.js';
+import { RateLimitGuard } from '../common/rate-limit/rate-limit.guard.js';
 import { PublicTenant } from '../tenancy/public-tenant.decorator.js';
 import { AuthService } from './auth.service.js';
 import { clearSessionCookie, setSessionCookie } from './cookies.util.js';
@@ -26,6 +29,8 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('sign-up')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 10, windowMs: 60_000, keyPrefix: 'auth:sign-up' })
   @HttpCode(201)
   @Header('Cache-Control', 'no-store')
   async signUp(
@@ -50,6 +55,8 @@ export class AuthController {
   }
 
   @Post('sign-in')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 20, windowMs: 60_000, keyPrefix: 'auth:sign-in' })
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   async signIn(

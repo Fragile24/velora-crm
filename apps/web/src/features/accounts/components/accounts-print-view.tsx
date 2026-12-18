@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 const emptySubscribe = () => () => {};
-import { apiFetch } from "@/lib/api-client";
+import { fetchPrintRecords } from "@/lib/print-records";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
@@ -17,7 +17,6 @@ import {
 } from "../accounts.constants";
 import type {
   AccountRecord,
-  PaginatedAccountsResponse,
 } from "../accounts.types";
 
 export function AccountsPrintView() {
@@ -40,40 +39,23 @@ export function AccountsPrintView() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams(queryString);
-    params.delete("ids");
-    params.set("page", "1");
-    params.set("pageSize", "100");
-
-    apiFetch<PaginatedAccountsResponse>(
-      `/api/accounts?${params.toString()}`,
-      {
-        tenantSlug,
-        signal: controller.signal,
-      },
-    )
-      .then((response) => {
-        const selectedSet = new Set(
-          idsParam
-            .split(",")
-            .map((id) => id.trim())
-            .filter(Boolean),
-        );
-        const filtered =
-          selectedSet.size > 0
-            ? response.items.filter((account) => selectedSet.has(account.id))
-            : response.items;
-        setAccounts(filtered);
+    fetchPrintRecords<AccountRecord>({
+      basePath: "/accounts",
+      queryString,
+      idsParam,
+      tenantSlug,
+      signal: controller.signal,
+    })
+      .then((items) => {
+        setAccounts(items);
         setError(null);
         setLoading(false);
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setError(
-          err instanceof Error && err.message
+        setError(err instanceof Error && err.message
             ? err.message
-            : "__load_failed__",
-        );
+            : "__load_failed__",);
         setLoading(false);
       });
 

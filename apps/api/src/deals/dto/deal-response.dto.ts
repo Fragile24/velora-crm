@@ -1,3 +1,4 @@
+import { storedToMajor } from '../../common/money.js';
 import type {
   Account,
   Contact,
@@ -89,8 +90,8 @@ export function toDealResponse(deal: DealWithRelations): DealResponseDto {
       : null,
     contactName: contactFullName,
     title: deal.title,
-    valueCents: deal.valueCents,
-    value: deal.valueCents / 100,
+    valueCents: Number(deal.valueCents),
+    value: storedToMajor(deal.valueCents, deal.currency),
     currency: deal.currency,
     stage: deal.stage,
     expectedCloseAt: deal.expectedCloseAt,

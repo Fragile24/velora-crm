@@ -1,6 +1,7 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -358,6 +359,7 @@ model UserSession {
   @@index([userId, revokedAt])
   @@index([userId, lastSeenAt])
   @@index([expiresAt])
+  @@unique([userId], where: { revokedAt: null }, map: "user_sessions_one_active_per_user")
   @@map("user_sessions")
 }
 
@@ -609,7 +611,7 @@ model Deal {
   contactId       String?    @map("contact_id")
   ownerId         String?    @map("owner_id")
   title           String
-  valueCents      Int        @default(0) @map("value_cents")
+  valueCents      BigInt     @default(0) @map("value_cents")
   currency        String     @default("USD")
   stage           DealStage  @default(LEAD)
   expectedCloseAt DateTime?  @map("expected_close_at")
@@ -654,8 +656,8 @@ model Activity {
   completedAt     DateTime?        @map("completed_at")
   tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   account         Account?         @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  contact         Contact?         @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  deal            Deal?            @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  contact         Contact?         @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  deal            Deal?            @relation(fields: [dealId], references: [id], onDelete: SetNull)
   owner           User?            @relation("ActivityOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   createdAt       DateTime         @default(now()) @map("created_at")
   updatedAt       DateTime         @updatedAt @map("updated_at")

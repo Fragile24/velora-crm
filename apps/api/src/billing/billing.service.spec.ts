@@ -4,6 +4,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Prisma } from '../generated/prisma/client.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
 import type { BillingRepository } from './billing.repository.js';
 import { BillingService } from './billing.service.js';
@@ -443,5 +444,181 @@ describe('BillingService', () => {
     expect(repository.setPaymentStatus).not.toHaveBeenCalled();
     expect(repository.activatePayment).not.toHaveBeenCalled();
     expect(repository.markEventProcessed).toHaveBeenCalledTimes(3);
+  });
+
+  it('begins the event before locking and threads the lock transaction through all writes', async () => {
+    process.env.BILLING_STRIPE_SECRET_KEY = 'sk_test';
+    process.env.BILLING_STRIPE_WEBHOOK_SECRET = 'whsec_test';
+    const { service, repository } = makeService();
+    const order: string[] = [];
+    const lockTx = { tx: 'lock' } as unknown as Prisma.TransactionClient;
+    repository.beginEvent.mockImplementation(async () => {
+      order.push('beginEvent');
+      return { event: { id: 'be_lock', processedAt: null }, isNew: false };
+    });
+    repository.findPayment.mockResolvedValue({
+      id: 'pay_1',
+      provider: 'STRIPE',
+      plan: 'PRO',
+      interval: 'MONTHLY',
+      amount: 2900,
+      currency: 'USD',
+      status: 'PENDING',
+    });
+    repository.activatePayment.mockResolvedValue({
+      payment: { id: 'pay_1', status: 'PAID' },
+    });
+    const findEventById = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 'be_lock', processedAt: null })
+      .mockResolvedValueOnce({
+        id: 'be_lock',
+        processedAt: new Date(),
+      });
+    const runWithEventLock = vi.fn(
+      async (
+        _provider: string,
+        _eventId: string,
+        execute: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      ) => {
+        order.push('lock');
+        return execute(lockTx);
+      },
+    );
+    Object.assign(repository, { findEventById, runWithEventLock });
+
+    const body = JSON.stringify({
+      id: 'evt_lock',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_1',
+          mode: 'subscription',
+          payment_status: 'paid',
+          amount_total: 2900,
+          currency: 'usd',
+          metadata: {
+            tenantId: 'tenant_1',
+            paymentId: 'pay_1',
+            plan: 'PRO',
+            interval: 'MONTHLY',
+          },
+        },
+      },
+    });
+    const sign = (raw: string) => {
+      const ts = Math.floor(Date.now() / 1000);
+      return `t=${ts},v1=${hmacSha256Hex('whsec_test', `${ts}.${raw}`)}`;
+    };
+
+    const first = await service.handleStripeWebhook(
+      Buffer.from(body),
+      sign(body),
+    );
+    expect(first).toEqual({ received: true });
+    expect(order).toEqual(['beginEvent', 'lock']);
+    expect(findEventById).toHaveBeenCalledWith('be_lock', lockTx);
+    expect(repository.findPayment).toHaveBeenCalledWith(
+      'tenant_1',
+      'pay_1',
+      lockTx,
+    );
+    expect(repository.activatePayment).toHaveBeenCalledWith(
+      expect.objectContaining({ paymentId: 'pay_1' }),
+      lockTx,
+    );
+    expect(repository.markEventProcessed).toHaveBeenCalledWith(
+      'be_lock',
+      lockTx,
+    );
+
+    const second = await service.handleStripeWebhook(
+      Buffer.from(body),
+      sign(body),
+    );
+    expect(second).toEqual({ received: true, duplicate: true });
+    expect(repository.activatePayment).toHaveBeenCalledTimes(1);
+    expect(repository.markEventProcessed).toHaveBeenCalledTimes(1);
+  });
+
+  it('records webhook failures after the locked transaction rolls back', async () => {
+    process.env.BILLING_STRIPE_SECRET_KEY = 'sk_test';
+    process.env.BILLING_STRIPE_WEBHOOK_SECRET = 'whsec_test';
+    const { service, repository } = makeService();
+    const order: string[] = [];
+    const lockTx = { tx: 'rollback' } as unknown as Prisma.TransactionClient;
+    repository.beginEvent.mockImplementation(async () => {
+      order.push('beginEvent');
+      return { event: { id: 'be_fail', processedAt: null }, isNew: true };
+    });
+    repository.findPayment.mockResolvedValue({
+      id: 'pay_1',
+      provider: 'STRIPE',
+      plan: 'PRO',
+      interval: 'MONTHLY',
+      amount: 2900,
+      currency: 'USD',
+      status: 'PENDING',
+    });
+    repository.activatePayment.mockRejectedValue(new Error('activation failed'));
+    const findEventById = vi
+      .fn()
+      .mockResolvedValue({ id: 'be_fail', processedAt: null });
+    const runWithEventLock = vi.fn(
+      async (
+        _provider: string,
+        _eventId: string,
+        execute: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      ) => {
+        order.push('lock-start');
+        try {
+          return await execute(lockTx);
+        } catch (error) {
+          order.push('lock-rejected');
+          throw error;
+        }
+      },
+    );
+    repository.markEventFailed.mockImplementation(async () => {
+      order.push('markEventFailed');
+    });
+    Object.assign(repository, { findEventById, runWithEventLock });
+
+    const body = JSON.stringify({
+      id: 'evt_fail',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_2',
+          mode: 'subscription',
+          payment_status: 'paid',
+          amount_total: 2900,
+          currency: 'usd',
+          metadata: {
+            tenantId: 'tenant_1',
+            paymentId: 'pay_1',
+            plan: 'PRO',
+            interval: 'MONTHLY',
+          },
+        },
+      },
+    });
+    const ts = Math.floor(Date.now() / 1000);
+    const signature = `t=${ts},v1=${hmacSha256Hex('whsec_test', `${ts}.${body}`)}`;
+
+    await expect(
+      service.handleStripeWebhook(Buffer.from(body), signature),
+    ).rejects.toThrow('activation failed');
+    expect(order).toEqual([
+      'beginEvent',
+      'lock-start',
+      'lock-rejected',
+      'markEventFailed',
+    ]);
+    expect(repository.markEventFailed).toHaveBeenCalledWith(
+      'be_fail',
+      'activation failed',
+    );
+    expect(repository.markEventProcessed).not.toHaveBeenCalled();
   });
 });

@@ -61,7 +61,7 @@ export class LeadsController {
 
   @Post('mass-email')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.LEADS_BULK)
+  @RequirePermissions(PERMISSIONS.LEADS_READ, PERMISSIONS.LEADS_BULK)
   @RequirePlanFeature('massEmail')
   massEmail(
     @Body() body: MassEmailLeadsDto,
@@ -88,7 +88,7 @@ export class LeadsController {
   }
 
   @Get(':id/campaigns')
-  @RequirePermissions(PERMISSIONS.LEADS_READ)
+  @RequirePermissions(PERMISSIONS.LEADS_READ, PERMISSIONS.CAMPAIGNS_READ)
   @RequirePlanFeature('campaigns')
   findCampaigns(@Param('id') id: string) {
     return this.recordLinksService.campaignsForLead(id);
@@ -96,14 +96,14 @@ export class LeadsController {
 
   @Post(':id/campaigns')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.LEADS_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEADS_UPDATE, PERMISSIONS.CAMPAIGNS_READ)
   @RequirePlanFeature('campaigns')
   linkCampaign(@Param('id') id: string, @Body() body: LinkCampaignToLeadDto) {
     return this.recordLinksService.linkCampaignToLead(id, body);
   }
 
   @Delete(':id/campaigns/:campaignId')
-  @RequirePermissions(PERMISSIONS.LEADS_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEADS_UPDATE, PERMISSIONS.CAMPAIGNS_READ)
   @RequirePlanFeature('campaigns')
   unlinkCampaign(
     @Param('id') id: string,
@@ -113,20 +113,20 @@ export class LeadsController {
   }
 
   @Get(':id/deals')
-  @RequirePermissions(PERMISSIONS.LEADS_READ)
+  @RequirePermissions(PERMISSIONS.LEADS_READ, PERMISSIONS.DEALS_READ)
   findDeals(@Param('id') id: string) {
     return this.recordLinksService.dealsForLead(id);
   }
 
   @Post(':id/deals')
   @HttpCode(200)
-  @RequirePermissions(PERMISSIONS.LEADS_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEADS_UPDATE, PERMISSIONS.DEALS_READ)
   linkDeal(@Param('id') id: string, @Body() body: LinkDealToLeadDto) {
     return this.recordLinksService.linkDealToLead(id, body);
   }
 
   @Delete(':id/deals/:dealId')
-  @RequirePermissions(PERMISSIONS.LEADS_UPDATE)
+  @RequirePermissions(PERMISSIONS.LEADS_UPDATE, PERMISSIONS.DEALS_READ)
   unlinkDeal(@Param('id') id: string, @Param('dealId') dealId: string) {
     return this.recordLinksService.unlinkDealFromLead(id, dealId);
   }

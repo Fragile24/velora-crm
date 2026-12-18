@@ -5,8 +5,10 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { hashPassword, validatePassword } from '../auth/password.util.js';
+import { hashPasswordAsync, validatePassword } from '../auth/password.util.js';
+import { isBillingReviewer } from '../billing/billing.config.js';
 import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
+import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
 import type { MemberRole, MemberStatus } from '../generated/prisma/client.js';
 import {
   ROLE_RANK,
@@ -99,6 +101,11 @@ export class OrganizationMembersService {
     if (!email || !EMAIL_PATTERN.test(email)) {
       throw new BadRequestException('Enter a valid email address');
     }
+    if (isPlatformAdmin(email) || isBillingReviewer(email)) {
+      throw new ForbiddenException(
+        'Platform administrator and billing reviewer accounts must be provisioned by an operator',
+      );
+    }
 
     const passwordError = validatePassword(input.password);
     if (passwordError) throw new BadRequestException(passwordError);
@@ -166,7 +173,7 @@ export class OrganizationMembersService {
         {
           name,
           email,
-          passwordHash: hashPassword(input.password as string),
+          passwordHash: await hashPasswordAsync(input.password as string),
           role,
           organizationRoleId,
           jobTitle: input.jobTitle?.trim().slice(0, MAX_MEMBER_TEXT_LENGTH) || null,

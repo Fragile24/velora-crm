@@ -4,8 +4,13 @@ import {
   type ApiErrorFallbackKind,
 } from "@/lib/i18n/error-messages";
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+export const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL !== undefined
+    ? process.env.NEXT_PUBLIC_API_URL
+    : "http://localhost:4000"
+)
+  .trim()
+  .replace(/\/+$/, "");
 
 export const DEFAULT_TENANT_SLUG = "velora";
 
@@ -45,10 +50,28 @@ interface CacheEntry {
 }
 
 const readCache = new Map<string, CacheEntry>();
-const inflightReads = new Map<string, Promise<unknown>>();
+let activeCacheUser = "anonymous";
+interface InflightRead {
+  promise: Promise<unknown>;
+  controller: AbortController | null;
+}
+const inflightReads = new Map<string, InflightRead>();
+
+export function setApiCacheUser(userId: string | null): void {
+  const nextUser = userId ?? "anonymous";
+  if (nextUser === activeCacheUser) return;
+  activeCacheUser = nextUser;
+  invalidateApiCache();
+}
 
 function makeCacheKey(path: string, tenantSlug = DEFAULT_TENANT_SLUG): string {
-  return `${tenantSlug}|${path}`;
+  return `${activeCacheUser}|${tenantSlug}|${path}`;
+}
+
+function extractCachePath(key: string): string {
+  const first = key.indexOf("|");
+  const second = first >= 0 ? key.indexOf("|", first + 1) : -1;
+  return second >= 0 ? key.slice(second + 1) : key;
 }
 
 function writeCache(key: string, value: unknown): void {
@@ -92,12 +115,22 @@ export function peekApiCache<T>(
  */
 export function invalidateApiCache(pathPrefixes?: readonly string[]): void {
   if (!pathPrefixes || pathPrefixes.length === 0) {
+    for (const entry of inflightReads.values()) {
+      entry.controller?.abort();
+    }
+    inflightReads.clear();
     readCache.clear();
     return;
   }
+  for (const [key, entry] of inflightReads) {
+    const path = extractCachePath(key);
+    if (pathPrefixes.some((prefix) => path.startsWith(prefix))) {
+      entry.controller?.abort();
+      inflightReads.delete(key);
+    }
+  }
   for (const key of readCache.keys()) {
-    const sep = key.indexOf("|");
-    const path = sep >= 0 ? key.slice(sep + 1) : key;
+    const path = extractCachePath(key);
     if (pathPrefixes.some((prefix) => path.startsWith(prefix))) {
       readCache.delete(key);
     }
@@ -202,10 +235,13 @@ export function apiFetch<T>(
     }
     if (!rest.signal) {
       const pending = inflightReads.get(cacheKey);
-      if (pending) return pending as Promise<T>;
+      if (pending) return pending.promise as Promise<T>;
     }
   }
 
+  const readController =
+    cacheable && !rest.signal ? new AbortController() : null;
+  const requestSignal = rest.signal ?? readController?.signal;
   const request = (async (): Promise<T> => {
     const headers = new Headers(customHeaders);
     if (body !== undefined && !headers.has("Content-Type")) {
@@ -219,6 +255,7 @@ export function apiFetch<T>(
     try {
       response = await fetch(`${API_BASE_URL}${path}`, {
         ...rest,
+        signal: requestSignal,
         headers,
         credentials: "include",
         cache: "no-store",
@@ -250,20 +287,33 @@ export function apiFetch<T>(
     if (!rawText) {
       return undefined as T;
     }
-    return JSON.parse(rawText) as T;
+    try {
+      return JSON.parse(rawText) as T;
+    } catch {
+      throw new ApiError("Unexpected response from server.", response.status);
+    }
   })();
 
   if (cacheable) {
-    if (!rest.signal) inflightReads.set(cacheKey, request as Promise<unknown>);
+    if (!rest.signal) {
+      inflightReads.set(cacheKey, {
+        promise: request as Promise<unknown>,
+        controller: readController,
+      });
+    }
     request
       .then((value) => {
-        writeCache(cacheKey, value);
+        if (!requestSignal?.aborted) writeCache(cacheKey, value);
       })
       .catch(() => {
         // Failed reads are never cached.
       })
       .finally(() => {
-        if (!rest.signal && inflightReads.get(cacheKey) === request) {
+        if (
+          !rest.signal &&
+          inflightReads.get(cacheKey)?.promise ===
+            (request as Promise<unknown>)
+        ) {
           inflightReads.delete(cacheKey);
         }
       });

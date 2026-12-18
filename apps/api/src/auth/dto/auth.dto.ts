@@ -38,6 +38,7 @@ export interface AuthUserDto {
   preferredLocale: string | null;
   onboardingCompletedAt: Date | null;
   isPlatformAdmin?: boolean;
+  isBillingReviewer?: boolean;
 }
 
 export interface AuthWorkspaceDto {
@@ -49,6 +50,13 @@ export interface AuthWorkspaceDto {
   role: MemberRole;
   roleName: string;
   organizationRoleId: string | null;
+  defaultLocale: string;
+  timezone: string;
+  defaultCurrency: string;
+  dateFormat: string;
+  timeFormat: string;
+  weekStartsOn: number;
+  fiscalYearStartMonth: number;
 }
 
 export interface AuthSessionDto {

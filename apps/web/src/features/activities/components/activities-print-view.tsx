@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 const emptySubscribe = () => () => {};
-import { apiFetch } from "@/lib/api-client";
+import { fetchPrintRecords } from "@/lib/print-records";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
 import {
@@ -19,7 +19,6 @@ import {
 import type {
   ActivityModuleType,
   ActivityRecord,
-  PaginatedActivitiesResponse,
 } from "../activities.types";
 
 export function ActivitiesPrintView({
@@ -49,35 +48,21 @@ export function ActivitiesPrintView({
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams(queryString);
-    params.delete("ids");
-    params.set("page", "1");
-    params.set("pageSize", "100");
-
-    apiFetch<PaginatedActivitiesResponse>(
-      `/api${config.basePath}?${params.toString()}`,
-      { tenantSlug, signal: controller.signal },
-    )
-      .then((response) => {
-        const selectedSet = new Set(
-          idsParam
-            .split(",")
-            .map((id) => id.trim())
-            .filter(Boolean),
-        );
-        const filtered =
-          selectedSet.size > 0
-            ? response.items.filter((activity) => selectedSet.has(activity.id))
-            : response.items;
-        setActivities(filtered);
+    fetchPrintRecords<ActivityRecord>({
+      basePath: config.basePath,
+      queryString,
+      idsParam,
+      tenantSlug,
+      signal: controller.signal,
+    })
+      .then((items) => {
+        setActivities(items);
         setError(null);
         setLoading(false);
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setError(
-          err instanceof Error ? err.message : "__load_printable_failed__",
-        );
+        setError(err instanceof Error ? err.message : "__load_printable_failed__",);
         setLoading(false);
       });
 

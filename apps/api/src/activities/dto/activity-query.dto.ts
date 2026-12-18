@@ -69,8 +69,13 @@ function parseEnumFilter<T extends string>(
   fieldName: string,
   strict: boolean,
 ): T[] {
-  if (strict && raw !== undefined && typeof raw !== 'string' && !Array.isArray(raw)) {
-    throw new BadRequestException(`Invalid ${fieldName} filter`);
+  if (strict && raw !== undefined) {
+    if (typeof raw !== 'string' && !Array.isArray(raw)) {
+      throw new BadRequestException(`Invalid ${fieldName} filter`);
+    }
+    if (Array.isArray(raw) && raw.some((entry) => typeof entry !== 'string')) {
+      throw new BadRequestException(`Invalid ${fieldName} filter`);
+    }
   }
   const tokens = splitCsvValues(raw as string | string[] | undefined);
   const valid: T[] = [];
@@ -110,6 +115,21 @@ function parseOptionalDate(
   return date;
 }
 
+function parseOptionalString(
+  value: unknown,
+  fieldName: string,
+  strict: boolean,
+): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a string`);
+    }
+    return undefined;
+  }
+  return value.trim() || undefined;
+}
+
 export function parseActivityFilterParams(
   raw: Record<string, string | string[] | boolean | number | undefined> = {},
   strict = false,
@@ -128,17 +148,14 @@ export function parseActivityFilterParams(
   const statusValues = parseEnumFilter(raw.status, ACTIVITY_STATUSES, 'status', strict);
   const priorityValues = parseEnumFilter(raw.priority, ACTIVITY_PRIORITIES, 'priority', strict);
 
-  const trimString = (value: unknown) =>
-    typeof value === 'string' && value.trim() ? value.trim() : undefined;
-
   return {
-    search: trimString(raw.search),
+    search: parseOptionalString(raw.search, 'search', strict),
     status: statusValues.length > 0 ? statusValues : undefined,
     priority: priorityValues.length > 0 ? priorityValues : undefined,
-    ownerId: trimString(raw.ownerId),
-    accountId: trimString(raw.accountId),
-    contactId: trimString(raw.contactId),
-    dealId: trimString(raw.dealId),
+    ownerId: parseOptionalString(raw.ownerId, 'ownerId', strict),
+    accountId: parseOptionalString(raw.accountId, 'accountId', strict),
+    contactId: parseOptionalString(raw.contactId, 'contactId', strict),
+    dealId: parseOptionalString(raw.dealId, 'dealId', strict),
     dueFrom: parseOptionalDate(raw.dueFrom, false, 'dueFrom', strict),
     dueTo: parseOptionalDate(raw.dueTo, true, 'dueTo', strict),
     startFrom: parseOptionalDate(raw.startFrom, false, 'startFrom', strict),

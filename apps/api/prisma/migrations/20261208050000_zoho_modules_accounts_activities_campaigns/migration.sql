@@ -49,7 +49,9 @@ ALTER TABLE "activities"
   ADD COLUMN "call_direction" "CallDirection",
   ADD COLUMN "call_result" TEXT;
 
+ALTER TABLE "activities" NO FORCE ROW LEVEL SECURITY;
 UPDATE "activities" SET "status" = 'COMPLETED' WHERE "completed_at" IS NOT NULL;
+ALTER TABLE "activities" FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE "activities" ADD CONSTRAINT "activities_account_id_fkey" FOREIGN KEY ("account_id") REFERENCES "accounts"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "activities" ADD CONSTRAINT "activities_owner_id_fkey" FOREIGN KEY ("owner_id") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;

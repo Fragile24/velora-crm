@@ -143,6 +143,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
 
 function CrmShellInner({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const {
     tenantSlug,
     activeTenant,
@@ -152,6 +153,7 @@ function CrmShellInner({ children }: { children: ReactNode }) {
     workspaceError,
     releaseStatus,
     releaseLoaded,
+    sessionChecked,
     sessionUser,
     setTenantSlug,
     retryWorkspace,
@@ -191,25 +193,39 @@ function CrmShellInner({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!shellHydrated || !releaseLoaded || isBlockedByPreLaunch) return;
+    if (!shellHydrated || !releaseLoaded || !sessionChecked) return;
+    if (isBlockedByPreLaunch) return;
     if (authStatus === "unauthenticated") {
       router.replace("/signin");
       return;
     }
-    if (
-      authStatus === "authenticated" &&
-      sessionUser &&
-      !sessionUser.onboardingCompletedAt
-    ) {
-      router.replace("/onboarding");
+    if (authStatus === "authenticated" && sessionUser) {
+      if (
+        (sessionUser.isPlatformAdmin || sessionUser.isBillingReviewer) &&
+        tenants.length === 0 &&
+        !pathname.startsWith("/platform-admin")
+      ) {
+        router.replace("/platform-admin");
+      } else if (
+        !sessionUser.onboardingCompletedAt &&
+        !(
+          (sessionUser.isPlatformAdmin || sessionUser.isBillingReviewer) &&
+          pathname.startsWith("/platform-admin")
+        )
+      ) {
+        router.replace("/onboarding");
+      }
     }
   }, [
     authStatus,
     isBlockedByPreLaunch,
+    pathname,
     releaseLoaded,
     router,
+    sessionChecked,
     sessionUser,
     shellHydrated,
+    tenants.length,
   ]);
 
   const handleSignOut = async () => {
@@ -230,8 +246,51 @@ function CrmShellInner({ children }: { children: ReactNode }) {
     );
   }
 
-  if (releaseLoaded && authStatus !== "loading" && isBlockedByPreLaunch) {
+  if (releaseLoaded && sessionChecked && isBlockedByPreLaunch) {
     return <ComingSoonView status={releaseStatus} />;
+  }
+
+  if (
+    authStatus === "authenticated" &&
+    (sessionUser?.isPlatformAdmin || sessionUser?.isBillingReviewer) &&
+    !currentActor &&
+    pathname.startsWith("/platform-admin")
+  ) {
+    return (
+      <div className="flex min-h-dvh flex-col bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+        <header className="crm-topbar no-print sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 px-4 sm:px-6 lg:px-7">
+          <Link
+            href="/platform-admin"
+            className="flex min-w-0 items-center gap-2.5 text-sm font-semibold tracking-tight text-[var(--text-primary)]"
+          >
+            <BrandMark className="h-8 w-8" />
+            <span className="truncate">Velora CRM</span>
+            <span
+              aria-hidden="true"
+              className="hidden text-[var(--border-strong)] sm:inline"
+            >
+              /
+            </span>
+            <span className="hidden truncate font-medium text-[var(--text-muted)] sm:inline">
+              Platform Admin
+            </span>
+          </Link>
+          <div className="flex shrink-0 items-center gap-2">
+            <LanguageSwitcher />
+            <ThemeToggleButton />
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)] hover:text-[var(--text-primary)]"
+            >
+              <LogOutIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{t("header.signOut")}</span>
+            </button>
+          </div>
+        </header>
+        <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+      </div>
+    );
   }
 
   if (workspaceError && !currentActor) {
@@ -275,6 +334,14 @@ function CrmShellInner({ children }: { children: ReactNode }) {
                   : tr("Go to sign in", "Đến trang đăng nhập")}
               </span>
             </button>
+            {sessionUser?.isPlatformAdmin ? (
+              <Link
+                href="/platform-admin"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--border-control)] bg-[var(--surface-control)] px-3.5 text-sm font-medium text-[var(--text-secondary)] no-underline hover:bg-[var(--surface-control-hover)]"
+              >
+                <span>Platform Admin</span>
+              </Link>
+            ) : null}
           </div>
         </div>
       </div>

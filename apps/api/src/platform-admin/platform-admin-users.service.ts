@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import type { AuthUserDto } from '../auth/dto/auth.dto.js';
 import {
-  hashPassword,
+  hashPasswordAsync,
   normalizeEmail,
   validatePassword,
 } from '../auth/password.util.js';
@@ -51,9 +51,14 @@ export class PlatformAdminUsersService {
 
   async addTenantMember(
     tenantId: string,
-    input: AddPlatformTenantMemberDto,
+    rawInput: AddPlatformTenantMemberDto,
     admin: AuthUserDto,
+    actorSessionId?: string,
   ): Promise<void> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as AddPlatformTenantMemberDto);
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       select: { id: true },
@@ -84,6 +89,13 @@ export class PlatformAdminUsersService {
     }
 
     const markOnboarded = input.markOnboarded !== false;
+    const requestedName = typeof input.name === 'string' ? input.name.trim() : '';
+    const requestedJobTitle =
+      typeof input.jobTitle === 'string' ? input.jobTitle.trim() || null : null;
+    const requestedDepartment =
+      typeof input.department === 'string'
+        ? input.department.trim() || null
+        : null;
     const now = new Date();
 
     await this.tenantDb.withExplicitTenant(tenantId, async (tx) => {
@@ -132,10 +144,10 @@ export class PlatformAdminUsersService {
 
       if (existingUser) {
         userId = existingUser.id;
-        userName = input.name?.trim() || existingUser.name;
+        userName = requestedName || existingUser.name;
         const userUpdate: Prisma.UserUpdateInput = {};
-        if (input.name?.trim() && input.name.trim() !== existingUser.name) {
-          userUpdate.name = input.name.trim();
+        if (requestedName && requestedName !== existingUser.name) {
+          userUpdate.name = requestedName;
         }
         if (rawPassword) {
           if (
@@ -146,7 +158,7 @@ export class PlatformAdminUsersService {
               'Cannot overwrite another platform administrator password here',
             );
           }
-          userUpdate.passwordHash = hashPassword(rawPassword);
+          userUpdate.passwordHash = await hashPasswordAsync(rawPassword);
         }
         if (markOnboarded && !existingUser.onboardingCompletedAt) {
           userUpdate.onboardingCompletedAt = now;
@@ -157,19 +169,47 @@ export class PlatformAdminUsersService {
             data: userUpdate,
           });
           if (rawPassword) {
-            await this.sessionService.revokeAllForUser(
-              existingUser.id,
-              'PASSWORD_RESET_BY_ADMIN',
-            );
+            const exceptSessionId =
+              existingUser.id === admin.id ? actorSessionId : undefined;
+            const txSessions = (
+              tx as {
+                userSession?: {
+                  updateMany: (args: unknown) => Promise<unknown>;
+                };
+              }
+            ).userSession;
+            if (txSessions && typeof txSessions.updateMany === 'function') {
+              await txSessions.updateMany({
+                where: {
+                  userId: existingUser.id,
+                  revokedAt: null,
+                  ...(exceptSessionId
+                    ? { id: { not: exceptSessionId } }
+                    : {}),
+                },
+                data: {
+                  revokedAt: now,
+                  revokedReason: 'PASSWORD_RESET_BY_ADMIN',
+                },
+              });
+            } else {
+              await this.sessionService.revokeAllForUser(
+                existingUser.id,
+                'PASSWORD_RESET_BY_ADMIN',
+                exceptSessionId,
+              );
+            }
           }
         }
       } else {
-        userName = input.name?.trim() || email.split('@')[0];
+        userName = requestedName || email.split('@')[0];
         const createdUser = await tx.user.create({
           data: {
             email,
             name: userName,
-            passwordHash: rawPassword ? hashPassword(rawPassword) : null,
+            passwordHash: rawPassword
+              ? await hashPasswordAsync(rawPassword)
+              : null,
             onboardingCompletedAt: markOnboarded ? now : null,
           },
         });
@@ -184,18 +224,18 @@ export class PlatformAdminUsersService {
           role: resolvedRole,
           status: 'ACTIVE',
           organizationRoleId: resolvedOrgRoleId,
-          jobTitle: input.jobTitle?.trim() || null,
-          department: input.department?.trim() || null,
+          jobTitle: requestedJobTitle,
+          department: requestedDepartment,
         },
         update: {
           role: resolvedRole,
           status: 'ACTIVE',
           organizationRoleId: resolvedOrgRoleId,
           ...(input.jobTitle !== undefined
-            ? { jobTitle: input.jobTitle?.trim() || null }
+            ? { jobTitle: requestedJobTitle }
             : {}),
           ...(input.department !== undefined
-            ? { department: input.department?.trim() || null }
+            ? { department: requestedDepartment }
             : {}),
         },
       });
@@ -232,9 +272,13 @@ export class PlatformAdminUsersService {
   async updateTenantMember(
     tenantId: string,
     memberId: string,
-    input: UpdatePlatformTenantMemberDto,
+    rawInput: UpdatePlatformTenantMemberDto,
     admin: AuthUserDto,
   ): Promise<void> {
+    const input =
+      rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+        ? rawInput
+        : ({} as UpdatePlatformTenantMemberDto);
     await this.tenantDb.withExplicitTenant(tenantId, async (tx) => {
       const member = await tx.tenantMember.findFirst({
         where: { id: memberId, tenantId },
@@ -537,7 +581,7 @@ export class PlatformAdminUsersService {
 
     await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash: hashPassword(newPassword) },
+      data: { passwordHash: await hashPasswordAsync(newPassword) },
     });
 
     let sessionsRevoked = 0;

@@ -199,7 +199,8 @@ export const STATUS_BADGE_CLASSES: Record<CampaignStatus, string> = {
 const moneyFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
-  maximumFractionDigits: 0,
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
 });
 
 export function formatCampaignMoney(
@@ -211,7 +212,8 @@ export function formatCampaignMoney(
   return new Intl.NumberFormat(getLocaleTag(locale), {
     style: "currency",
     currency: "USD",
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   }).format(value);
 }
 
@@ -220,7 +222,9 @@ export function formatCampaignDate(
   locale: LocaleCode = "en",
 ): string {
   if (!value) return "—";
-  return new Date(value).toLocaleDateString(getLocaleTag(locale));
+  return new Date(value).toLocaleDateString(getLocaleTag(locale), {
+    timeZone: "UTC",
+  });
 }
 
 export function countActiveFilters(filters: CampaignFilters): number {

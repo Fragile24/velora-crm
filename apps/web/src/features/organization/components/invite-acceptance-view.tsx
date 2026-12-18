@@ -26,6 +26,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { BrandMark } from "@/components/crm/brand-mark";
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { useTenant } from "@/lib/tenant-context";
 import { SUPPORTED_LOCALES } from "@/lib/i18n/locales";
 import {
   acceptPublicInvitation,
@@ -42,6 +43,7 @@ const LOCALE_NAME_VI: Record<string, string> = {
 export function InviteAcceptanceView({ token }: { token: string }) {
   const router = useRouter();
   const { locale, t, tr, formatDateTime } = useI18n();
+  const { authStatus, signOut, refreshWorkspace, setTenantSlug } = useTenant();
   const isVi = locale === "vi";
 
   const localeOptions = useMemo(
@@ -156,6 +158,8 @@ export function InviteAcceptanceView({ token }: { token: string }) {
             ? `Đã tham gia ${result.tenantName}!`
             : `Joined ${result.tenantName}!`,
         );
+        setTenantSlug(result.tenantSlug);
+        await refreshWorkspace(result.tenantSlug);
         router.push("/");
       } else {
         toast.success(
@@ -166,6 +170,8 @@ export function InviteAcceptanceView({ token }: { token: string }) {
         const params = new URLSearchParams({
           email: result.email,
           notice: "invited",
+          tenant: result.tenantSlug,
+          redirect: "/",
         });
         router.push(`/signin?${params.toString()}`);
       }
@@ -307,12 +313,22 @@ export function InviteAcceptanceView({ token }: { token: string }) {
                     )}
                   </span>
                 </div>
-                <Link
-                  href={`/signin?email=${encodeURIComponent(invite.email)}`}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (authStatus === "authenticated") {
+                      await signOut();
+                    }
+                    const params = new URLSearchParams({
+                      email: invite.email,
+                      redirect: `/invite/${token}`,
+                    });
+                    router.push(`/signin?${params.toString()}`);
+                  }}
                   className="flex h-10 w-full items-center justify-center rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800"
                 >
                   {tr("Sign in to continue", "Đăng nhập để tiếp tục")}
-                </Link>
+                </button>
               </div>
             ) : (
             <form onSubmit={handleAccept} className="mt-5 space-y-4">

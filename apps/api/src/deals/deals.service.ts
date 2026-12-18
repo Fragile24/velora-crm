@@ -244,7 +244,7 @@ export class DealsService {
       );
     }
     const rounded = Math.round(parsed);
-    if (rounded > 2_147_483_647) {
+    if (!Number.isSafeInteger(rounded)) {
       throw new BadRequestException('Deal value is out of range');
     }
     return rounded;

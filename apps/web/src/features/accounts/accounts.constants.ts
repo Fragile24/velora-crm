@@ -273,12 +273,14 @@ const revenueFormatters: Record<LocaleCode, Intl.NumberFormat> = {
   en: new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   }),
   vi: new Intl.NumberFormat("vi-VN", {
     style: "currency",
     currency: "USD",
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   }),
 };
 

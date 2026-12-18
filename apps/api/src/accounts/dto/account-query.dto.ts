@@ -57,8 +57,20 @@ function parseOptionalNumber(
   fieldName: string,
   strict: boolean,
 ): number | undefined {
-  if (value === undefined || value === null || value === '') return undefined;
-  const parsed = Number(value);
+  if (value === undefined || value === null) return undefined;
+  let parsed: number;
+  if (typeof value === 'number') {
+    parsed = value;
+  } else if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    parsed = Number(trimmed);
+  } else {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a number`);
+    }
+    return undefined;
+  }
   if (!Number.isFinite(parsed) || (strict && parsed < 0)) {
     if (strict) {
       throw new BadRequestException(`${fieldName} filter must be a non-negative number`);
@@ -66,6 +78,21 @@ function parseOptionalNumber(
     return undefined;
   }
   return parsed;
+}
+
+function parseOptionalString(
+  value: unknown,
+  fieldName: string,
+  strict: boolean,
+): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') {
+    if (strict) {
+      throw new BadRequestException(`${fieldName} filter must be a string`);
+    }
+    return undefined;
+  }
+  return value.trim() || undefined;
 }
 
 export function parseAccountFilterParams(
@@ -81,12 +108,16 @@ export function parseAccountFilterParams(
         throw new BadRequestException(`Unknown filter key: ${key}`);
       }
     }
-    if (
-      raw.type !== undefined &&
-      typeof raw.type !== 'string' &&
-      !Array.isArray(raw.type)
-    ) {
-      throw new BadRequestException('Invalid type filter');
+    if (raw.type !== undefined) {
+      if (typeof raw.type !== 'string' && !Array.isArray(raw.type)) {
+        throw new BadRequestException('Invalid type filter');
+      }
+      if (
+        Array.isArray(raw.type) &&
+        raw.type.some((entry) => typeof entry !== 'string')
+      ) {
+        throw new BadRequestException('Invalid type filter');
+      }
     }
   }
 
@@ -100,16 +131,13 @@ export function parseAccountFilterParams(
     }
   }
 
-  const trimString = (value: unknown) =>
-    typeof value === 'string' && value.trim() ? value.trim() : undefined;
-
   return {
-    search: trimString(raw.search),
+    search: parseOptionalString(raw.search, 'search', strict),
     type: typeValues.length > 0 ? typeValues : undefined,
-    ownerId: trimString(raw.ownerId),
-    industry: trimString(raw.industry),
-    country: trimString(raw.country),
-    city: trimString(raw.city),
+    ownerId: parseOptionalString(raw.ownerId, 'ownerId', strict),
+    industry: parseOptionalString(raw.industry, 'industry', strict),
+    country: parseOptionalString(raw.country, 'country', strict),
+    city: parseOptionalString(raw.city, 'city', strict),
     minRevenue: parseOptionalNumber(raw.minRevenue, 'minRevenue', strict),
     maxRevenue: parseOptionalNumber(raw.maxRevenue, 'maxRevenue', strict),
   };

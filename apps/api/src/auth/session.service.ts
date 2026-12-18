@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { isBillingReviewer } from '../billing/billing.config.js';
 import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
 import { SESSION_TOUCH_INTERVAL_MS, SESSION_TTL_MS } from './auth.constants.js';
 import type {
@@ -131,6 +132,7 @@ export class SessionService {
       user: {
         ...session.user,
         isPlatformAdmin: isPlatformAdmin(session.user.email),
+        isBillingReviewer: isBillingReviewer(session.user.email),
       },
     };
   }
@@ -148,7 +150,12 @@ export class SessionService {
     });
   }
 
-  revokeAllForUser(userId: string, reason: string, exceptSessionId?: string) {
+  revokeAllForUser(
+    userId: string,
+    reason: string,
+    exceptSessionId?: string,
+    tx?: Prisma.TransactionClient,
+  ) {
     const where: Prisma.UserSessionWhereInput = {
       userId,
       revokedAt: null,
@@ -157,7 +164,7 @@ export class SessionService {
       where.id = { not: exceptSessionId };
     }
 
-    return this.prisma.userSession.updateMany({
+    return (tx ?? this.prisma).userSession.updateMany({
       where,
       data: {
         revokedAt: new Date(),

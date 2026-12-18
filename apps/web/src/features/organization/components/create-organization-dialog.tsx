@@ -154,7 +154,7 @@ export function CreateOrganizationDialog({
         ),
       );
       setTenantSlug(created.slug);
-      await refreshWorkspace();
+      await refreshWorkspace(created.slug);
       setName("");
       setSlug("");
       setSlugEdited(false);

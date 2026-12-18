@@ -37,6 +37,7 @@ describe('OrganizationRolesService', () => {
     createRole: ReturnType<typeof vi.fn>;
     updateRole: ReturnType<typeof vi.fn>;
     deleteRole: ReturnType<typeof vi.fn>;
+    countPendingInvitationsForRole: ReturnType<typeof vi.fn>;
   };
   let service: OrganizationRolesService;
 
@@ -53,6 +54,7 @@ describe('OrganizationRolesService', () => {
       })),
       updateRole: vi.fn(),
       deleteRole: vi.fn(),
+      countPendingInvitationsForRole: vi.fn().mockResolvedValue(0),
     };
     service = new OrganizationRolesService(
       repo as unknown as OrganizationRepository,
@@ -115,6 +117,24 @@ describe('OrganizationRolesService', () => {
     await expect(service.deleteRole('r_sales', OWNER_ACTOR)).rejects.toThrow(
       ConflictException,
     );
+  });
+
+  it('blocks deleting a custom role while pending invitations reference it', async () => {
+    repo.findRoleById.mockResolvedValue({
+      id: 'r_sales',
+      name: 'Sales Manager',
+      slug: 'sales-manager',
+      isSystem: false,
+      baseRole: 'MEMBER',
+      permissions: [PERMISSIONS.LEADS_READ],
+      _count: { members: 0 },
+    });
+    repo.countPendingInvitationsForRole.mockResolvedValue(2);
+
+    await expect(service.deleteRole('r_sales', OWNER_ACTOR)).rejects.toThrow(
+      ConflictException,
+    );
+    expect(repo.deleteRole).not.toHaveBeenCalled();
   });
 
   it('creates a valid custom role with normalized slug', async () => {

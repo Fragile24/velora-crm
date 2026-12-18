@@ -2,6 +2,7 @@ import {
   buildOAuthAuthorizationUrl,
   getGoogleConfig,
   getMicrosoftConfig,
+  getWebAppUrl,
 } from './oauth.config.js';
 
 const ENV_KEYS = [
@@ -13,6 +14,8 @@ const ENV_KEYS = [
   'MICROSOFT_TENANT_ID',
   'MICROSOFT_REDIRECT_URI',
   'API_PUBLIC_URL',
+  'WEB_APP_URL',
+  'CORS_ORIGIN',
 ] as const;
 
 describe('OAuth provider configuration', () => {
@@ -66,5 +69,53 @@ describe('OAuth provider configuration', () => {
     expect(url.searchParams.get('client_id')).toBe('microsoft-client');
     expect(url.searchParams.get('state')).toBe('state-2');
     expect(url.searchParams.get('scope')).toContain('User.Read');
+  });
+});
+
+describe('getWebAppUrl', () => {
+  const original = new Map<string, string | undefined>();
+
+  beforeEach(() => {
+    for (const key of ENV_KEYS) {
+      original.set(key, process.env[key]);
+      delete process.env[key];
+    }
+  });
+
+  afterEach(() => {
+    for (const key of ENV_KEYS) {
+      const value = original.get(key);
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  it('falls back to localhost when no URL is configured', () => {
+    expect(getWebAppUrl()).toBe('http://localhost:3000');
+  });
+
+  it('uses a single CORS_ORIGIN value', () => {
+    process.env.CORS_ORIGIN = 'https://app.velora.io';
+    expect(getWebAppUrl()).toBe('https://app.velora.io');
+  });
+
+  it('takes the first trimmed non-empty entry from a comma-separated CORS_ORIGIN', () => {
+    process.env.CORS_ORIGIN = ' ,  https://app.velora.io , https://admin.velora.io ';
+    expect(getWebAppUrl()).toBe('https://app.velora.io');
+  });
+
+  it('prefers WEB_APP_URL over CORS_ORIGIN', () => {
+    process.env.WEB_APP_URL = 'https://portal.velora.io';
+    process.env.CORS_ORIGIN = 'https://app.velora.io,https://admin.velora.io';
+    expect(getWebAppUrl()).toBe('https://portal.velora.io');
+  });
+
+  it('strips trailing slashes', () => {
+    process.env.WEB_APP_URL = 'https://portal.velora.io///';
+    expect(getWebAppUrl()).toBe('https://portal.velora.io');
+
+    delete process.env.WEB_APP_URL;
+    process.env.CORS_ORIGIN = 'https://app.velora.io/';
+    expect(getWebAppUrl()).toBe('https://app.velora.io');
   });
 });

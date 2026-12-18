@@ -1,6 +1,10 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
 import { CurrentActor } from '../rbac/current-actor.decorator.js';
-import { SkipPermissions } from '../rbac/require-permissions.decorator.js';
+import { PERMISSIONS } from '../rbac/permissions.constants.js';
+import {
+  RequirePermissions,
+  SkipPermissions,
+} from '../rbac/require-permissions.decorator.js';
 import { CurrentTenant } from '../tenancy/current-tenant.decorator.js';
 import type {
   ActiveActor,
@@ -35,7 +39,7 @@ export class TenantsController {
   }
 
   @Get('members')
-  @SkipPermissions()
+  @RequirePermissions(PERMISSIONS.MEMBERS_READ)
   getMembers() {
     return this.tenantsService.findMembers();
   }

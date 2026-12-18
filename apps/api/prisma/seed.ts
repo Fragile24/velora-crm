@@ -147,21 +147,6 @@ async function main() {
     },
   });
 
-  const subscriptionStart = new Date();
-  const subscriptionEnd = new Date(subscriptionStart);
-  subscriptionEnd.setFullYear(subscriptionEnd.getFullYear() + 1);
-  await prisma.billingSubscription.upsert({
-    where: { tenantId: tenant.id },
-    update: {},
-    create: {
-      tenantId: tenant.id,
-      plan: 'PRO',
-      status: 'ACTIVE',
-      interval: 'YEARLY',
-      currentPeriodStart: subscriptionStart,
-      currentPeriodEnd: subscriptionEnd,
-    },
-  });
 
   const ownerSpecs = [
     {
@@ -214,6 +199,22 @@ async function main() {
 
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenant.id}, true)`;
+
+    const subscriptionStart = new Date();
+    const subscriptionEnd = new Date(subscriptionStart);
+    subscriptionEnd.setFullYear(subscriptionEnd.getFullYear() + 1);
+    await tx.billingSubscription.upsert({
+      where: { tenantId: tenant.id },
+      update: {},
+      create: {
+        tenantId: tenant.id,
+        plan: 'PRO',
+        status: 'ACTIVE',
+        interval: 'YEARLY',
+        currentPeriodStart: subscriptionStart,
+        currentPeriodEnd: subscriptionEnd,
+      },
+    });
 
     const roleIdBySlug = new Map<string, string>();
     for (const def of SYSTEM_ROLE_DEFINITIONS) {
@@ -648,7 +649,7 @@ async function main() {
 
     await tx.lead.createMany({ data: rows });
     console.log(`Seeded tenant "velora" (${tenant.id}) with ${owners.length} members and ${rows.length} leads.`);
-  });
+  }, { maxWait: 10_000, timeout: 120_000 });
 }
 
 try {

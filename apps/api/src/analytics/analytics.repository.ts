@@ -22,6 +22,7 @@ export class AnalyticsRepository {
 
   async ensureSystemDashboards(): Promise<void> {
     await this.tenantDb.withTenant(async (tx, tenantId) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('analytics_sys_dash:' || ${tenantId}))`;
       const existing = await tx.analyticsDashboard.findMany({
         where: { tenantId, isSystem: true },
         select: { slug: true },
@@ -131,6 +132,7 @@ export class AnalyticsRepository {
 
   toggleStar(id: string, userId: string): Promise<DashboardWithWidgets | null> {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('analytics_dashboard:' || ${id}))`;
       const existing = await tx.analyticsDashboard.findFirst({
         where: { id, tenantId },
         select: { id: true, starredByUserIds: true },
@@ -245,6 +247,7 @@ export class AnalyticsRepository {
     },
   ): Promise<AnalyticsWidget> {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('analytics_widgets:' || ${dashboardId}))`;
       const count = await tx.analyticsWidget.count({
         where: { tenantId, dashboardId },
       });
@@ -253,6 +256,10 @@ export class AnalyticsRepository {
           'Dashboards can have at most 30 components',
         );
       }
+      const maxPosition = await tx.analyticsWidget.aggregate({
+        where: { tenantId, dashboardId },
+        _max: { position: true },
+      });
       return tx.analyticsWidget.create({
         data: {
           tenantId,
@@ -264,7 +271,7 @@ export class AnalyticsRepository {
           module: data.module,
           config: data.config,
           colSpan: data.colSpan,
-          position: count,
+          position: (maxPosition._max.position ?? -1) + 1,
         },
       });
     });
@@ -276,6 +283,7 @@ export class AnalyticsRepository {
     data: Prisma.AnalyticsWidgetUpdateInput,
   ): Promise<AnalyticsWidget | null> {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('analytics_widgets:' || ${dashboardId}))`;
       const existing = await tx.analyticsWidget.findFirst({
         where: { id: widgetId, dashboardId, tenantId },
         select: { id: true },
@@ -290,6 +298,7 @@ export class AnalyticsRepository {
 
   deleteWidget(dashboardId: string, widgetId: string): Promise<number> {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('analytics_widgets:' || ${dashboardId}))`;
       const result = await tx.analyticsWidget.deleteMany({
         where: { id: widgetId, dashboardId, tenantId },
       });
@@ -299,6 +308,7 @@ export class AnalyticsRepository {
 
   reorderWidgets(dashboardId: string, widgetIds: string[]): Promise<void> {
     return this.tenantDb.withTenant(async (tx, tenantId) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('analytics_widgets:' || ${dashboardId}))`;
       const uniqueIds = Array.from(new Set(widgetIds));
       if (uniqueIds.length !== widgetIds.length) {
         throw new BadRequestException('widgetIds must not contain duplicates');

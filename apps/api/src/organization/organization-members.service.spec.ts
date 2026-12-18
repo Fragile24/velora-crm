@@ -81,6 +81,49 @@ describe('OrganizationMembersService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  it('rejects creating accounts for platform admins and billing reviewers', async () => {
+    const previousPlatform = process.env.PLATFORM_ADMIN_EMAILS;
+    const previousBilling = process.env.BILLING_ADMIN_EMAILS;
+    process.env.PLATFORM_ADMIN_EMAILS = 'ops-platform@velora.io';
+    process.env.BILLING_ADMIN_EMAILS = 'ops-billing@velora.io';
+    try {
+      await expect(
+        service.createMemberAccount(
+          {
+            name: 'Ops Platform',
+            email: 'ops-platform@velora.io',
+            password: 'Secret123',
+          },
+          OWNER_ACTOR,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      await expect(
+        service.createMemberAccount(
+          {
+            name: 'Ops Billing',
+            email: 'ops-billing@velora.io',
+            password: 'Secret123',
+          },
+          OWNER_ACTOR,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(repo.createMemberAccount).not.toHaveBeenCalled();
+    } finally {
+      if (previousPlatform === undefined) {
+        delete process.env.PLATFORM_ADMIN_EMAILS;
+      } else {
+        process.env.PLATFORM_ADMIN_EMAILS = previousPlatform;
+      }
+      if (previousBilling === undefined) {
+        delete process.env.BILLING_ADMIN_EMAILS;
+      } else {
+        process.env.BILLING_ADMIN_EMAILS = previousBilling;
+      }
+    }
+  });
+
   it('prevents Admins from creating Owner accounts', async () => {
     repo.findRoleBySlug.mockResolvedValue({
       id: 'r_owner',

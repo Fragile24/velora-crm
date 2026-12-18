@@ -127,12 +127,16 @@ END
 $$;
 
 -- Backfill billing permissions for existing owner/admin roles
+ALTER TABLE "organization_roles" NO FORCE ROW LEVEL SECURITY;
 UPDATE "organization_roles"
 SET "permissions" = array_append("permissions", 'billing:read')
-WHERE "base_role" IN ('OWNER', 'ADMIN')
+WHERE "is_system" = true
+  AND "base_role" IN ('OWNER', 'ADMIN')
   AND NOT ('billing:read' = ANY("permissions"));
 
 UPDATE "organization_roles"
 SET "permissions" = array_append("permissions", 'billing:manage')
-WHERE "base_role" IN ('OWNER', 'ADMIN')
+WHERE "is_system" = true
+  AND "base_role" IN ('OWNER', 'ADMIN')
   AND NOT ('billing:manage' = ANY("permissions"));
+ALTER TABLE "organization_roles" FORCE ROW LEVEL SECURITY;

@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { isBillingReviewer } from '../billing/billing.config.js';
 import type { MemberRole } from '../generated/prisma/client.js';
 import {
   isValidTimezone,
@@ -25,10 +26,10 @@ import {
   type SignUpDto,
 } from './dto/auth.dto.js';
 import {
-  hashPassword,
+  hashPasswordAsync,
   normalizeEmail,
   validatePassword,
-  verifyPassword,
+  verifyPasswordAsync,
 } from './password.util.js';
 import { SessionService } from './session.service.js';
 
@@ -52,6 +53,13 @@ type MembershipRow = {
     slug: string;
     plan: 'FREE' | 'PRO' | 'ENTERPRISE';
     status: 'ACTIVE' | 'SUSPENDED';
+    defaultLocale?: string;
+    timezone?: string;
+    defaultCurrency?: string;
+    dateFormat?: string;
+    timeFormat?: string;
+    weekStartsOn?: number;
+    fiscalYearStartMonth?: number;
   };
 };
 
@@ -111,7 +119,7 @@ export class AuthService {
       );
     }
 
-    if (process.env.NODE_ENV === 'production' && isPlatformAdmin(email)) {
+    if (isPlatformAdmin(email) || isBillingReviewer(email)) {
       throw new ForbiddenException(
         'Platform administrator accounts must be provisioned by an operator',
       );
@@ -135,7 +143,7 @@ export class AuthService {
     const created = await this.repository.createAccountWithWorkspace({
       name,
       email,
-      passwordHash: hashPassword(password),
+      passwordHash: await hashPasswordAsync(password),
       workspaceName,
       defaultLocale,
       timezone,
@@ -169,7 +177,7 @@ export class AuthService {
     }
 
     const found = await this.repository.findUserForSignIn(email);
-    if (!verifyPassword(password, found?.user.passwordHash)) {
+    if (!(await verifyPasswordAsync(password, found?.user.passwordHash))) {
       throw new UnauthorizedException('Invalid email or password');
     }
     if (!found) {
@@ -252,6 +260,20 @@ export class AuthService {
       this.toWorkspace(membership),
     );
     if (workspaces.length === 0) {
+      if (isPlatformAdmin(user.email) || isBillingReviewer(user.email)) {
+        const { token, session, replacedExistingSession } =
+          await this.sessionService.createSession(user.id, meta);
+        return {
+          token,
+          response: {
+            user: this.toUser(user),
+            tenantSlug: '',
+            workspaces: [],
+            session: this.sessionService.toSessionDto(session),
+            replacedExistingSession,
+          },
+        };
+      }
       throw new ForbiddenException(
         'Your account is not an active member of any workspace',
       );
@@ -332,6 +354,7 @@ export class AuthService {
       preferredLocale: user.preferredLocale,
       onboardingCompletedAt: user.onboardingCompletedAt,
       isPlatformAdmin: isPlatformAdmin(user.email),
+      isBillingReviewer: isBillingReviewer(user.email),
     };
   }
 
@@ -348,6 +371,13 @@ export class AuthService {
         membership.role.charAt(0) + membership.role.slice(1).toLowerCase(),
       organizationRoleId:
         membership.organizationRole?.id ?? membership.organizationRoleId,
+      defaultLocale: membership.tenant.defaultLocale ?? 'en',
+      timezone: membership.tenant.timezone ?? 'UTC',
+      defaultCurrency: membership.tenant.defaultCurrency ?? 'USD',
+      dateFormat: membership.tenant.dateFormat ?? 'YYYY-MM-DD',
+      timeFormat: membership.tenant.timeFormat ?? '24h',
+      weekStartsOn: membership.tenant.weekStartsOn ?? 1,
+      fiscalYearStartMonth: membership.tenant.fiscalYearStartMonth ?? 1,
     };
   }
 }

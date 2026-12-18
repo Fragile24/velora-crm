@@ -47,7 +47,9 @@ END
 $$;
 
 -- Backfill history permission on existing roles that already have CRM access
+ALTER TABLE "organization_roles" NO FORCE ROW LEVEL SECURITY;
 UPDATE "organization_roles"
 SET "permissions" = array_append("permissions", 'history:read')
 WHERE ('leads:read' = ANY("permissions"))
   AND NOT ('history:read' = ANY("permissions"));
+ALTER TABLE "organization_roles" FORCE ROW LEVEL SECURITY;

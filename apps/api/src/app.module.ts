@@ -20,6 +20,7 @@ import { DocumentsModule } from './documents/documents.module.js';
 import { HealthModule } from './health/health.module.js';
 import { HistoryModule } from './history/history.module.js';
 import { LeadsModule } from './leads/leads.module.js';
+import { MailModule } from './mail/mail.module.js';
 import { NotesModule } from './notes/notes.module.js';
 import { OrganizationModule } from './organization/organization.module.js';
 import { PlatformAdminModule } from './platform-admin/platform-admin.module.js';
@@ -41,6 +42,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       serviceId: 'velora-crm-api',
     }),
     DatabaseModule,
+    MailModule,
     TenancyModule,
     AuthModule,
     RbacModule,

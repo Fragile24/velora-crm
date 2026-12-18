@@ -10,11 +10,12 @@ import type {
   ActiveActor,
   TenantContextService,
 } from '../tenancy/tenant-context.service.js';
+import { SYSTEM_DASHBOARD_BLUEPRINTS } from './analytics.constants.js';
 import { AnalyticsQueryEngineService } from './analytics-query-engine.service.js';
-import type {
+import {
   AnalyticsRepository,
-  DashboardWithCount,
-  DashboardWithWidgets,
+  type DashboardWithCount,
+  type DashboardWithWidgets,
 } from './analytics.repository.js';
 import { AnalyticsService } from './analytics.service.js';
 
@@ -57,6 +58,27 @@ function makeDashboard(
     updatedAt: new Date('2026-12-01T00:00:00Z'),
     widgets: [],
     ...overrides,
+  };
+}
+
+function makeWidget(
+  id: string,
+  module: AnalyticsWidget['module'],
+): AnalyticsWidget {
+  return {
+    id,
+    tenantId: 'tenant-1',
+    dashboardId: 'dash-1',
+    title: id,
+    subtitle: null,
+    type: 'KPI',
+    style: 'BASIC',
+    module,
+    config: { aggregation: 'COUNT', unit: 'number' },
+    colSpan: 3,
+    position: 0,
+    createdAt: new Date('2026-12-01T00:00:00Z'),
+    updatedAt: new Date('2026-12-01T00:00:00Z'),
   };
 }
 
@@ -191,6 +213,138 @@ describe('AnalyticsService', () => {
     await expect(
       service.getDashboardDetail('dash-mkt', { dateRange: 'ALL_TIME' }, makeActor()),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it('filters catalog modules by actor read permissions', () => {
+    const service = new AnalyticsService(
+      {} as AnalyticsRepository,
+      {} as AnalyticsQueryEngineService,
+    );
+    const actor = makeActor({ permissions: ['analytics:read', 'leads:read'] });
+
+    const catalog = service.getCatalog(actor);
+    expect(Object.keys(catalog.modules)).toEqual(['LEADS']);
+  });
+
+  it('filters unreadable module widgets out of detail and export computation', async () => {
+    const dashboard = makeDashboard({
+      isSystem: true,
+      widgets: [makeWidget('w-leads', 'LEADS'), makeWidget('w-deals', 'DEALS')],
+    });
+    const repo = {
+      ensureSystemDashboards: vi.fn().mockResolvedValue(undefined),
+      findDashboardById: vi.fn().mockResolvedValue(dashboard),
+    } as unknown as AnalyticsRepository;
+    const computeWidgets = vi.fn().mockImplementation(
+      async (widgets: AnalyticsWidget[]) =>
+        new Map(
+          widgets.map((widget) => [
+            widget.id,
+            { kind: 'KPI', value: 1, deltaPercent: null },
+          ]),
+        ),
+    );
+    const engine = { computeWidgets } as unknown as AnalyticsQueryEngineService;
+    const service = new AnalyticsService(repo, engine);
+    const actor = makeActor({ permissions: ['analytics:read', 'leads:read'] });
+
+    const detail = await service.getDashboardDetail(
+      'dash-1',
+      { dateRange: 'ALL_TIME' },
+      actor,
+    );
+    expect(detail.widgets.map((widget) => widget.id)).toEqual(['w-leads']);
+    expect(detail.widgetCount).toBe(1);
+    expect(
+      computeWidgets.mock.calls[0][0].map((widget: AnalyticsWidget) => widget.id),
+    ).toEqual(['w-leads']);
+
+    computeWidgets.mockClear();
+    const exported = await service.exportDashboard(
+      'dash-1',
+      { format: 'json' },
+      actor,
+    );
+    const parsed = JSON.parse(exported.content) as {
+      widgets: { id: string }[];
+    };
+    expect(parsed.widgets.map((widget) => widget.id)).toEqual(['w-leads']);
+    expect(
+      computeWidgets.mock.calls[0][0].map((widget: AnalyticsWidget) => widget.id),
+    ).toEqual(['w-leads']);
+  });
+
+  it('forbids adding or updating widgets in modules the actor cannot read', async () => {
+    const existing = makeDashboard({
+      isSystem: true,
+      widgets: [makeWidget('w-deals', 'DEALS')],
+    });
+    const addWidget = vi.fn();
+    const updateWidget = vi.fn();
+    const repo = {
+      findDashboardById: vi.fn().mockResolvedValue(existing),
+      addWidget,
+      updateWidget,
+    } as unknown as AnalyticsRepository;
+    const service = new AnalyticsService(
+      repo,
+      {} as AnalyticsQueryEngineService,
+    );
+    const actor = makeActor({
+      baseRole: 'ADMIN',
+      permissions: ['analytics:read', 'analytics:manage', 'leads:read'],
+    });
+
+    await expect(
+      service.addWidget(
+        'dash-1',
+        { title: 'Deals KPI', type: 'KPI', module: 'DEALS', config: {} },
+        { dateRange: 'ALL_TIME' },
+        actor,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    expect(addWidget).not.toHaveBeenCalled();
+
+    await expect(
+      service.updateWidget(
+        'dash-1',
+        'w-deals',
+        { title: 'Renamed' },
+        { dateRange: 'ALL_TIME' },
+        actor,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    expect(updateWidget).not.toHaveBeenCalled();
+  });
+});
+
+describe('AnalyticsRepository', () => {
+  it('acquires an advisory lock before querying system dashboards', async () => {
+    const executeRaw = vi.fn().mockResolvedValue(0);
+    const findMany = vi.fn().mockResolvedValue(
+      SYSTEM_DASHBOARD_BLUEPRINTS.map((blueprint) => ({
+        slug: blueprint.slug,
+      })),
+    );
+    const mockTx = {
+      $executeRaw: executeRaw,
+      analyticsDashboard: { findMany },
+    };
+    const tenantDb = {
+      withTenant: vi.fn().mockImplementation(
+        (fn: (tx: unknown, tenantId: string) => unknown) =>
+          fn(mockTx, 'tenant-1'),
+      ),
+    } as unknown as TenantDbService;
+    const repository = new AnalyticsRepository(tenantDb);
+
+    await repository.ensureSystemDashboards();
+
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      findMany.mock.invocationCallOrder[0],
+    );
   });
 });
 

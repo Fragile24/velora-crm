@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { PublicTenant } from '../tenancy/public-tenant.decorator.js';
 import {
+  AllowBillingReviewer,
   PlatformAdminGuard,
   type PlatformAdminRequest,
 } from './platform-admin.guard.js';
@@ -55,6 +56,7 @@ export class PlatformAdminController {
   }
 
   @Get('tenants')
+  @AllowBillingReviewer()
   listTenants(
     @Query('search') search?: string,
     @Query('plan') plan?: string,
@@ -64,6 +66,7 @@ export class PlatformAdminController {
   }
 
   @Get('tenants/:tenantId')
+  @AllowBillingReviewer()
   getTenantDetail(@Param('tenantId') tenantId: string) {
     return this.service.getTenantDetail(tenantId);
   }
@@ -91,6 +94,7 @@ export class PlatformAdminController {
   }
 
   @Post('tenants/:tenantId/payments/:paymentId/resolve')
+  @AllowBillingReviewer()
   resolveTenantPayment(
     @Param('tenantId') tenantId: string,
     @Param('paymentId') paymentId: string,
@@ -115,6 +119,7 @@ export class PlatformAdminController {
       tenantId,
       body,
       request.platformAdmin!,
+      request.platformAdminSessionId,
     );
     return this.service.getTenantDetail(tenantId);
   }

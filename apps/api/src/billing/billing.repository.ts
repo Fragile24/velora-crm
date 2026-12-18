@@ -63,6 +63,7 @@ export interface StripeSubscriptionSyncInput {
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
   downgrade: boolean;
+  isCreated?: boolean;
 }
 
 export interface EventInput {
@@ -138,11 +139,30 @@ export class BillingRepository {
     );
   }
 
-  findPayment(tenantId: string, paymentId: string) {
-    return this.tenantDb.withExplicitTenant(tenantId, (tx, activeTenantId) =>
-      tx.billingPayment.findFirst({
-        where: { id: paymentId, tenantId: activeTenantId },
-      }),
+  private async withTenantTx<T>(
+    tenantId: string,
+    fn: (tx: Prisma.TransactionClient, activeTenantId: string) => Promise<T>,
+    tx?: Prisma.TransactionClient,
+  ): Promise<T> {
+    if (tx) {
+      await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+      return fn(tx, tenantId);
+    }
+    return this.tenantDb.withExplicitTenant(tenantId, fn);
+  }
+
+  findPayment(
+    tenantId: string,
+    paymentId: string,
+    tx?: Prisma.TransactionClient,
+  ) {
+    return this.withTenantTx(
+      tenantId,
+      (client, activeTenantId) =>
+        client.billingPayment.findFirst({
+          where: { id: paymentId, tenantId: activeTenantId },
+        }),
+      tx,
     );
   }
 
@@ -150,11 +170,15 @@ export class BillingRepository {
     tenantId: string,
     provider: BillingProvider,
     providerRef: string,
+    tx?: Prisma.TransactionClient,
   ) {
-    return this.tenantDb.withExplicitTenant(tenantId, (tx, activeTenantId) =>
-      tx.billingPayment.findFirst({
-        where: { tenantId: activeTenantId, provider, providerRef },
-      }),
+    return this.withTenantTx(
+      tenantId,
+      (client, activeTenantId) =>
+        client.billingPayment.findFirst({
+          where: { tenantId: activeTenantId, provider, providerRef },
+        }),
+      tx,
     );
   }
 
@@ -192,11 +216,12 @@ export class BillingRepository {
     status: BillingPaymentStatus,
     metadata?: Prisma.InputJsonValue,
     expectedStatuses?: BillingPaymentStatus[],
+    tx?: Prisma.TransactionClient,
   ): Promise<BillingPayment> {
-    return this.tenantDb.withExplicitTenant(
+    return this.withTenantTx(
       tenantId,
-      async (tx, activeTenantId) => {
-        const existing = await tx.billingPayment.findFirst({
+      async (client, activeTenantId) => {
+        const existing = await client.billingPayment.findFirst({
           where: { id: paymentId, tenantId: activeTenantId },
         });
         if (!existing) {
@@ -217,7 +242,7 @@ export class BillingRepository {
               } as Prisma.InputJsonValue)
             : metadata;
 
-        const result = await tx.billingPayment.updateMany({
+        const result = await client.billingPayment.updateMany({
           where: {
             id: paymentId,
             tenantId: activeTenantId,
@@ -237,25 +262,28 @@ export class BillingRepository {
             'Payment status has already changed and could not be updated.',
           );
         }
-        return tx.billingPayment.findFirstOrThrow({
+        return client.billingPayment.findFirstOrThrow({
           where: { id: paymentId, tenantId: activeTenantId },
         });
       },
+      tx,
     );
   }
 
   async activatePayment(
     input: ActivatePaymentInput,
+    tx?: Prisma.TransactionClient,
   ): Promise<{ payment: BillingPayment; subscription: BillingSubscription }> {
-    return this.tenantDb.withExplicitTenant(
+    return this.withTenantTx(
       input.tenantId,
-      async (tx, tenantId) => {
-        const payment = await tx.billingPayment.findFirst({
+      async (client, tenantId) => {
+        await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('billing_tenant:' || ${tenantId}))`;
+        const payment = await client.billingPayment.findFirst({
           where: { id: input.paymentId, tenantId },
         });
         if (!payment) throw new NotFoundException('Payment not found');
 
-        const existing = await tx.billingSubscription.findUnique({
+        const existing = await client.billingSubscription.findUnique({
           where: { tenantId },
         });
 
@@ -286,16 +314,27 @@ export class BillingRepository {
           existing.currentPeriodEnd.getTime() > now.getTime()
             ? existing.currentPeriodEnd
             : null;
+        const sameStripeSubscription = Boolean(
+          input.provider === 'STRIPE' &&
+            existing?.provider === 'STRIPE' &&
+            existing.stripeSubscriptionId &&
+            (!input.stripe?.subscriptionId ||
+              input.stripe.subscriptionId === existing.stripeSubscriptionId),
+        );
         const periodStart =
-          input.stripe?.currentPeriodStart ?? existingEnd ?? now;
+          input.stripe?.currentPeriodStart ??
+          (sameStripeSubscription ? existing?.currentPeriodStart : null) ??
+          existingEnd ??
+          now;
         const periodEnd =
           input.stripe?.currentPeriodEnd ??
+          (sameStripeSubscription ? existing?.currentPeriodEnd : null) ??
           addInterval(periodStart, input.interval);
         const status = input.stripe?.status ?? 'ACTIVE';
 
         // Claim the payment atomically from an eligible open state only so
         // cancelled/expired/failed payments or racing retries cannot activate it.
-        const claim = await tx.billingPayment.updateMany({
+        const claim = await client.billingPayment.updateMany({
           where: {
             id: payment.id,
             tenantId,
@@ -315,10 +354,10 @@ export class BillingRepository {
         });
 
         if (claim.count === 0) {
-          const latestPayment = await tx.billingPayment.findFirstOrThrow({
+          const latestPayment = await client.billingPayment.findFirstOrThrow({
             where: { id: payment.id, tenantId },
           });
-          const latestSub = await tx.billingSubscription.findUnique({
+          const latestSub = await client.billingSubscription.findUnique({
             where: { tenantId },
           });
           if (latestPayment.status === 'PAID' && latestSub) {
@@ -336,7 +375,7 @@ export class BillingRepository {
               null)
             : null;
 
-        const subscription = await tx.billingSubscription.upsert({
+        const subscription = await client.billingSubscription.upsert({
           where: { tenantId },
           create: {
             tenantId,
@@ -365,12 +404,12 @@ export class BillingRepository {
           },
         });
 
-        await tx.tenant.update({
+        await client.tenant.update({
           where: { id: tenantId },
           data: { plan: input.plan },
         });
 
-        await tx.organizationAuditLog.create({
+        await client.organizationAuditLog.create({
           data: {
             tenantId,
             actorId: input.actorId ?? null,
@@ -391,25 +430,46 @@ export class BillingRepository {
         });
 
         return {
-          payment: await tx.billingPayment.findFirstOrThrow({
+          payment: await client.billingPayment.findFirstOrThrow({
             where: { id: payment.id, tenantId },
           }),
           subscription,
         };
       },
+      tx,
     );
   }
 
   async syncStripeSubscription(
     input: StripeSubscriptionSyncInput,
+    tx?: Prisma.TransactionClient,
   ): Promise<BillingSubscription> {
-    return this.tenantDb.withExplicitTenant(
+    return this.withTenantTx(
       input.tenantId,
-      async (tx, tenantId) => {
-        const existing = await tx.billingSubscription.findUnique({
+      async (client, tenantId) => {
+        await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('billing_tenant:' || ${tenantId}))`;
+        const existing = await client.billingSubscription.findUnique({
           where: { tenantId },
         });
 
+        if (
+          existing &&
+          existing.provider !== 'STRIPE' &&
+          !(
+            input.isCreated &&
+            (existing.plan === 'FREE' || existing.status === 'CANCELED')
+          )
+        ) {
+          return existing;
+        }
+        if (
+          existing &&
+          existing.stripeSubscriptionId &&
+          input.stripeSubscriptionId &&
+          existing.stripeSubscriptionId !== input.stripeSubscriptionId
+        ) {
+          return existing;
+        }
         if (
           existing &&
           input.downgrade &&
@@ -433,7 +493,7 @@ export class BillingRepository {
             existing?.stripeSubscriptionId ??
             null);
 
-        const subscription = await tx.billingSubscription.upsert({
+        const subscription = await client.billingSubscription.upsert({
           where: { tenantId },
           create: {
             tenantId,
@@ -464,11 +524,11 @@ export class BillingRepository {
 
         const changedPlan = !existing || existing.plan !== nextPlan;
         if (changedPlan) {
-          await tx.tenant.update({
+          await client.tenant.update({
             where: { id: tenantId },
             data: { plan: nextPlan },
           });
-          await tx.organizationAuditLog.create({
+          await client.organizationAuditLog.create({
             data: {
               tenantId,
               actorId: null,
@@ -487,6 +547,7 @@ export class BillingRepository {
 
         return subscription;
       },
+      tx,
     );
   }
 
@@ -631,13 +692,13 @@ export class BillingRepository {
 
   async runWithEventLock<T>(
     provider: BillingProvider,
-    eventId: string,
-    op: () => Promise<T>,
+    lockScopeId: string,
+    op: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
-    const lockKey = `billing_event:${provider}:${eventId}`;
+    const lockKey = `billing_scope:${provider}:${lockScopeId}`;
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-      return op();
+      return op(tx);
     });
   }
 
@@ -672,8 +733,15 @@ export class BillingRepository {
     }
   }
 
-  async markEventProcessed(eventId: string): Promise<void> {
-    await this.prisma.billingEvent.update({
+  findEventById(id: string, tx?: Prisma.TransactionClient) {
+    return (tx ?? this.prisma).billingEvent.findUnique({ where: { id } });
+  }
+
+  async markEventProcessed(
+    eventId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    await (tx ?? this.prisma).billingEvent.update({
       where: { id: eventId },
       data: { processedAt: new Date(), error: null },
     });
