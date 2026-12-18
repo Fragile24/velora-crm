@@ -251,7 +251,10 @@ export function TenantProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         setReleaseStatus(status);
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (!active) return;
+        setReleaseStatus((prev) => prev ?? DEFAULT_PRELAUNCH_STATUS);
+      })
       .finally(() => {
         if (active) setReleaseLoaded(true);
       });
@@ -291,10 +294,16 @@ export function TenantProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         const status = (error as Partial<ApiError>)?.status;
         if (status === 503) {
+          loadedWorkspaceSlugRef.current = null;
           setWorkspaceError(null);
           setReleaseStatus((prev) => prev ?? DEFAULT_PRELAUNCH_STATUS);
           setReleaseLoaded(true);
           setSessionUser(null);
+          setSession(null);
+          setTenants([]);
+          setMembers([]);
+          setCurrentActor(null);
+          setEntitlements(null);
           setAuthStatus("unauthenticated");
           return;
         }
@@ -419,9 +428,14 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshReleaseStatus = useCallback(async () => {
-    const status = await fetchPublicReleaseStatus();
-    setReleaseStatus(status);
-    setReleaseLoaded(true);
+    try {
+      const status = await fetchPublicReleaseStatus();
+      setReleaseStatus(status);
+    } catch {
+      setReleaseStatus((prev) => prev ?? DEFAULT_PRELAUNCH_STATUS);
+    } finally {
+      setReleaseLoaded(true);
+    }
   }, []);
 
   const refreshWorkspace = useCallback(async (preferredSlug?: string) => {

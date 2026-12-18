@@ -22,7 +22,8 @@ bun run start
 
 ## Environment Variables
 
-- `NEXT_PUBLIC_API_URL` — Base URL of the NestJS API (defaults to `http://localhost:4000`)
+- `API_PROXY_TARGET` - Backend API origin for the Next.js same-origin `/api/*` proxy (defaults to `API_PUBLIC_URL`, then `NEXT_PUBLIC_API_URL`, then `http://localhost:4000`)
+- `NEXT_PUBLIC_API_URL` - Optional explicit API base URL for the browser; leave unset/empty to use the same-origin `/api/*` proxy so cookies stay first-party
 
 ## Guidelines
 

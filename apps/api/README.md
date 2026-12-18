@@ -47,8 +47,8 @@ See `apps/api/.env.example` for the full list:
 
 OAuth sign-in is enabled per provider when its client ID and secret are set in `.env`.
 
-1. **Google** — create an OAuth 2.0 Client in Google Cloud Console, add the authorized redirect URI `http://localhost:4000/api/auth/oauth/google/callback`, then set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-2. **Microsoft** — create an App registration in Microsoft Entra, add the redirect URI `http://localhost:4000/api/auth/oauth/microsoft/callback`, then set `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, and optionally `MICROSOFT_TENANT_ID` (defaults to `common`).
-3. Set `WEB_APP_URL` (defaults to `CORS_ORIGIN`) so the callback redirects back to the web app. `API_PUBLIC_URL` controls the default callback base URL.
+1. **Google** — create an OAuth 2.0 Client in Google Cloud Console, add the authorized redirect URI `http://localhost:3000/api/auth/oauth/google/callback` (the web origin proxies `/api/*` to the API), then set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+2. **Microsoft** — create an App registration in Microsoft Entra, add the redirect URI `http://localhost:3000/api/auth/oauth/microsoft/callback` (the web origin proxies `/api/*` to the API), then set `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, and optionally `MICROSOFT_TENANT_ID` (defaults to `common`).
+3. Set `WEB_APP_URL` (defaults to `CORS_ORIGIN`) so the callback redirects back to the web app. OAuth callbacks default to `WEB_APP_URL` (proxied by the web app) so session cookies stay first-party.
 
 Users are matched by their verified provider email to an existing Velora account. OAuth does not create workspace memberships; the email must already belong to an active workspace member.

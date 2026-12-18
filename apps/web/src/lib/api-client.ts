@@ -4,11 +4,7 @@ import {
   type ApiErrorFallbackKind,
 } from "@/lib/i18n/error-messages";
 
-export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL !== undefined
-    ? process.env.NEXT_PUBLIC_API_URL
-    : "http://localhost:4000"
-)
+export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "")
   .trim()
   .replace(/\/+$/, "");
 

@@ -15,13 +15,6 @@ export interface MicrosoftOAuthConfig {
   redirectUri: string;
 }
 
-function apiPublicUrl(): string {
-  return (
-    process.env.API_PUBLIC_URL?.trim() ||
-    `http://localhost:${process.env.PORT ?? 4000}`
-  ).replace(/\/$/, '');
-}
-
 export function getWebAppUrl(): string {
   const explicit = process.env.WEB_APP_URL?.trim();
   const corsOrigin = (process.env.CORS_ORIGIN ?? '')
@@ -39,7 +32,7 @@ export function getGoogleConfig(): GoogleOAuthConfig {
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() ?? '';
   const redirectUri =
     process.env.GOOGLE_REDIRECT_URI?.trim() ||
-    `${apiPublicUrl()}/api/auth/oauth/google/callback`;
+    `${getWebAppUrl()}/api/auth/oauth/google/callback`;
 
   return {
     enabled: Boolean(clientId && clientSecret),
@@ -55,7 +48,7 @@ export function getMicrosoftConfig(): MicrosoftOAuthConfig {
   const tenantId = process.env.MICROSOFT_TENANT_ID?.trim() || 'common';
   const redirectUri =
     process.env.MICROSOFT_REDIRECT_URI?.trim() ||
-    `${apiPublicUrl()}/api/auth/oauth/microsoft/callback`;
+    `${getWebAppUrl()}/api/auth/oauth/microsoft/callback`;
 
   return {
     enabled: Boolean(clientId && clientSecret),

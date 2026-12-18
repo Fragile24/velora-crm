@@ -14,6 +14,7 @@ import { getWebAppUrl } from '../auth/oauth.config.js';
 import { MailService } from '../mail/mail.service.js';
 import { SessionService } from '../auth/session.service.js';
 import { readSessionToken } from '../auth/session.util.js';
+import { isBillingReviewer } from '../billing/billing.config.js';
 import { PlanEntitlementsService } from '../billing/plan-entitlements.service.js';
 import type {
   InvitationStatus,
@@ -130,6 +131,11 @@ export class OrganizationInvitationsService {
     ) {
       throw new BadRequestException('Invitation message must be a string');
     }
+    if (isPlatformAdmin(email) || isBillingReviewer(email)) {
+      throw new ForbiddenException(
+        'Platform administrator and billing reviewer accounts must be provisioned by an operator',
+      );
+    }
 
     const existingMember = await this.repository.findMemberByEmail(email);
     if (existingMember) {
@@ -206,7 +212,7 @@ export class OrganizationInvitationsService {
       });
     }
 
-    return this.toResponse(created);
+    return this.toResponse(created, actor);
   }
 
   async bulkCreateInvitations(
@@ -279,6 +285,11 @@ export class OrganizationInvitationsService {
     const existing = await this.repository.findInvitationById(invitationId);
     if (!existing) {
       throw new NotFoundException('Invitation not found');
+    }
+    if (isPlatformAdmin(existing.email) || isBillingReviewer(existing.email)) {
+      throw new ForbiddenException(
+        'Platform administrator and billing reviewer accounts must be provisioned by an operator',
+      );
     }
     if (existing.status === 'ACCEPTED') {
       throw new BadRequestException(

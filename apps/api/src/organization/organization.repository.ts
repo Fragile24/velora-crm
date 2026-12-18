@@ -346,7 +346,6 @@ export class OrganizationRepository {
       });
     });
   }
-
   findMemberById(memberId: string) {
     return this.tenantDb.withTenant((tx, tenantId) =>
       tx.tenantMember.findFirst({
@@ -355,7 +354,6 @@ export class OrganizationRepository {
       }),
     );
   }
-
   findMemberByEmail(email: string) {
     return this.tenantDb.withTenant((tx, tenantId) =>
       tx.tenantMember.findFirst({
@@ -367,7 +365,6 @@ export class OrganizationRepository {
       }),
     );
   }
-
   async createMemberAccount(
     input: {
       name: string;
@@ -395,7 +392,6 @@ export class OrganizationRepository {
             'An account with this email already exists. Send an organization invitation instead.',
           );
         }
-
         const user = await tx.user.create({
           data: {
             name: input.name,
@@ -625,6 +621,10 @@ export class OrganizationRepository {
     },
     audit: AuditLogInput,
   ) {
+    if (isPlatformAdmin(input.email) || isBillingReviewer(input.email))
+      throw new ForbiddenException(
+        'Platform administrator and billing reviewer accounts must be provisioned by an operator',
+      );
     return this.tenantDb.withTenant(async (tx, tenantId) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('quota:members:' || ${tenantId}))`;
       await this.lockAndVerifyRole(tx, tenantId, input.organizationRoleId);

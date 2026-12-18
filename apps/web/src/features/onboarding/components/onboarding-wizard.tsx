@@ -104,7 +104,9 @@ export function OnboardingWizard() {
     Boolean(sessionUser) &&
     Boolean(currentActor);
   const isBlockedByPreLaunch = Boolean(
-    releaseStatus && !releaseStatus.isReleased && !sessionUser?.isPlatformAdmin,
+    releaseLoaded &&
+      !(releaseStatus?.isReleased ?? false) &&
+      !sessionUser?.isPlatformAdmin,
   );
 
   const firstName =

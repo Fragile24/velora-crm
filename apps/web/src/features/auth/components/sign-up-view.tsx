@@ -67,9 +67,8 @@ export function SignUpView({ initialEmail = "" }: { initialEmail?: string }) {
   const [error, setError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
-  const isPreLaunchLocked = Boolean(
-    releaseLoaded && releaseStatus && !releaseStatus.isReleased,
-  );
+  const isPreLaunchLocked =
+    releaseLoaded && !(releaseStatus?.isReleased ?? false);
 
   useEffect(() => {
     if (authStatus === "authenticated" && sessionUser) {

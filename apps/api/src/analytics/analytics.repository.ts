@@ -29,9 +29,26 @@ export class AnalyticsRepository {
       });
       const existingSlugs = new Set(existing.map((row) => row.slug));
 
+      const runSql = async (sql: string): Promise<void> => {
+        const client = tx as {
+          $executeRawUnsafe?: (query: string) => Promise<unknown>;
+          $executeRaw: (
+            strings: TemplateStringsArray,
+            ...values: unknown[]
+          ) => Promise<unknown>;
+        };
+        if (typeof client.$executeRawUnsafe === 'function') {
+          await client.$executeRawUnsafe(sql);
+          return;
+        }
+        const strings = Object.assign([sql], { raw: [sql] }) as unknown as TemplateStringsArray;
+        await client.$executeRaw(strings);
+      };
+
       for (const blueprint of SYSTEM_DASHBOARD_BLUEPRINTS) {
         if (existingSlugs.has(blueprint.slug)) continue;
 
+        await runSql('SAVEPOINT ensure_system_dashboard');
         try {
           const created = await tx.analyticsDashboard.create({
             data: {
@@ -59,7 +76,10 @@ export class AnalyticsRepository {
               position,
             })),
           });
+          await runSql('RELEASE SAVEPOINT ensure_system_dashboard');
         } catch (error) {
+          await runSql('ROLLBACK TO SAVEPOINT ensure_system_dashboard');
+          await runSql('RELEASE SAVEPOINT ensure_system_dashboard');
           if (!isPrismaUniqueConstraintError(error)) {
             throw error;
           }

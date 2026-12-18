@@ -160,15 +160,13 @@ function CrmShellInner({ children }: { children: ReactNode }) {
     signOut,
   } = useTenant();
   const { t, tr } = useI18n();
+  const preLaunchBlocked =
+    releaseLoaded && !(releaseStatus?.isReleased ?? false);
   const isBlockedByPreLaunch = Boolean(
-    releaseStatus &&
-      !releaseStatus.isReleased &&
-      !sessionUser?.isPlatformAdmin,
+    preLaunchBlocked && !sessionUser?.isPlatformAdmin,
   );
   const isPreLaunchAdminPreview = Boolean(
-    releaseStatus &&
-      !releaseStatus.isReleased &&
-      sessionUser?.isPlatformAdmin,
+    preLaunchBlocked && sessionUser?.isPlatformAdmin,
   );
   const [createOrgOpen, setCreateOrgOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
