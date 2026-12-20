@@ -13,6 +13,18 @@ export interface ContactSupportResponse {
   supportEmail: string;
 }
 
+export interface ContactSupportInfoResponse {
+  supportEmail: string;
+}
+
+export function fetchSupportContactInfo() {
+  return apiFetch<ContactSupportInfoResponse>("/api/support/contact-info", {
+    method: "GET",
+    skipTenantHeader: true,
+    skipAuthRedirect: true,
+  });
+}
+
 export function sendSupportMessage(payload: ContactSupportPayload) {
   return apiFetch<ContactSupportResponse>("/api/support/contact", {
     method: "POST",

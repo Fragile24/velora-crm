@@ -12,15 +12,18 @@ import {
   MailIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { BrandMark } from "@/components/crm/brand-mark";
 import { LanguageSwitcher } from "@/components/crm/language-switcher";
 import { ThemeToggleButton } from "@/components/crm/theme-toggle";
 import { getErrorMessage } from "@/lib/i18n/error-messages";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useTenant } from "@/lib/tenant-context";
-import { sendSupportMessage } from "../support.api";
-import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "../support.constants";
+import {
+  fetchSupportContactInfo,
+  sendSupportMessage,
+} from "../support.api";
+import { SUPPORT_EMAIL } from "../support.constants";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -42,6 +45,22 @@ export function SupportView() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [supportEmail, setSupportEmail] = useState(SUPPORT_EMAIL);
+  const supportMailto = `mailto:${supportEmail}`;
+
+  useEffect(() => {
+    let active = true;
+    fetchSupportContactInfo()
+      .then((info) => {
+        if (active && info.supportEmail) {
+          setSupportEmail(info.supportEmail);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -76,7 +95,7 @@ export function SupportView() {
 
     setSubmitting(true);
     try {
-      await sendSupportMessage({
+      const result = await sendSupportMessage({
         name: trimmedName,
         email: trimmedEmail,
         subject: trimmedSubject,
@@ -85,6 +104,9 @@ export function SupportView() {
           ? `${activeTenant.name} (${activeTenant.slug})`
           : tenantSlug || undefined,
       });
+      if (result.supportEmail) {
+        setSupportEmail(result.supportEmail);
+      }
       setSent(true);
       toast.success(
         tr("Message sent to support.", "Đã gửi tin nhắn đến bộ phận hỗ trợ."),
@@ -105,7 +127,7 @@ export function SupportView() {
 
   const handleCopyEmail = async () => {
     try {
-      await navigator.clipboard.writeText(SUPPORT_EMAIL);
+      await navigator.clipboard.writeText(supportEmail);
       toast.success(
         tr("Support email copied.", "Đã sao chép email hỗ trợ."),
       );
@@ -324,10 +346,10 @@ export function SupportView() {
                 : "Or email us directly:"}
             </span>
             <a
-              href={SUPPORT_MAILTO}
+              href={supportMailto}
               className="font-medium text-[var(--accent-text)] hover:underline"
             >
-              {SUPPORT_EMAIL}
+              {supportEmail}
             </a>
             <button
               type="button"

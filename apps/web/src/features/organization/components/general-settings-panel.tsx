@@ -22,7 +22,7 @@ export function GeneralSettingsPanel({
   settings,
   onUpdated,
 }: GeneralSettingsPanelProps) {
-  const { tenantSlug, can, refreshWorkspace } = useTenant();
+  const { tenantSlug, can, refreshWorkspace, sessionUser } = useTenant();
   const { t, tr } = useI18n();
   const canEdit = can("organization:update");
 
@@ -78,14 +78,16 @@ export function GeneralSettingsPanel({
             </p>
           </div>
 
-          <Button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <PlusIcon className="h-4 w-4" aria-hidden="true" />
-            {t("org.general.createOrg")}
-          </Button>
+          {sessionUser?.isPlatformAdmin ? (
+            <Button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <PlusIcon className="h-4 w-4" aria-hidden="true" />
+              {t("org.general.createOrg")}
+            </Button>
+          ) : null}
         </div>
 
         {!canEdit ? (
@@ -229,10 +231,12 @@ export function GeneralSettingsPanel({
         </form>
       </div>
 
-      <CreateOrganizationDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-      />
+      {sessionUser?.isPlatformAdmin ? (
+        <CreateOrganizationDialog
+          open={createOpen}
+          onOpenChange={setCreateOpen}
+        />
+      ) : null}
     </div>
   );
 }

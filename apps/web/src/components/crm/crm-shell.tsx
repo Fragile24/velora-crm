@@ -371,20 +371,27 @@ function CrmShellInner({ children }: { children: ReactNode }) {
             {tr("No active workspace", "Chưa có không gian làm việc")}
           </h1>
           <p className="mt-1.5 text-sm leading-6 text-[var(--text-muted)]">
-            {tr(
-              "Your account is not an active member of any workspace. Create a new workspace to continue, or ask an administrator to add you.",
-              "Tài khoản của bạn chưa là thành viên đang hoạt động của không gian làm việc nào. Hãy tạo không gian làm việc mới để tiếp tục hoặc nhờ quản trị viên thêm bạn.",
-            )}
+            {sessionUser?.isPlatformAdmin
+              ? tr(
+                  "Your account is not an active member of any workspace. Create a new workspace to continue, or ask an administrator to add you.",
+                  "Tài khoản của bạn chưa là thành viên đang hoạt động của không gian làm việc nào. Hãy tạo không gian làm việc mới để tiếp tục hoặc nhờ quản trị viên thêm bạn.",
+                )
+              : tr(
+                  "Your account is not an active member of any workspace. Ask a platform administrator to add you to a workspace.",
+                  "Tài khoản của bạn chưa là thành viên đang hoạt động của không gian làm việc nào. Hãy nhờ quản trị viên nền tảng thêm bạn vào một không gian làm việc.",
+                )}
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setCreateOrgOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 text-sm font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
-            >
-              <PlusIcon className="h-4 w-4" aria-hidden="true" />
-              <span>{t("header.newOrg")}</span>
-            </button>
+            {sessionUser?.isPlatformAdmin ? (
+              <button
+                type="button"
+                onClick={() => setCreateOrgOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 text-sm font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
+              >
+                <PlusIcon className="h-4 w-4" aria-hidden="true" />
+                <span>{t("header.newOrg")}</span>
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => void handleSignOut()}
@@ -394,7 +401,7 @@ function CrmShellInner({ children }: { children: ReactNode }) {
               <span>{t("header.signOut")}</span>
             </button>
           </div>
-          {createOrgOpen ? (
+          {sessionUser?.isPlatformAdmin && createOrgOpen ? (
             <CreateOrganizationDialog
               open={createOrgOpen}
               onOpenChange={setCreateOrgOpen}
@@ -530,23 +537,25 @@ function CrmShellInner({ children }: { children: ReactNode }) {
         {!collapsed ? (
           <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] p-2.5">
             <div className="min-w-0 flex-1">{workspaceSwitcher}</div>
-            <Tooltip>
-              <TooltipTrigger
-                type="button"
-                onClick={() => setCreateOrgOpen(true)}
-                aria-label={t("header.newOrg")}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-control)] bg-[var(--surface-control)] text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)] hover:text-[var(--text-primary)]"
-              >
-                <PlusIcon className="h-4 w-4" aria-hidden="true" />
-              </TooltipTrigger>
-              <TooltipContent
-                side="right"
-                sideOffset={8}
-                className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)]"
-              >
-                {t("header.newOrg")}
-              </TooltipContent>
-            </Tooltip>
+            {sessionUser?.isPlatformAdmin ? (
+              <Tooltip>
+                <TooltipTrigger
+                  type="button"
+                  onClick={() => setCreateOrgOpen(true)}
+                  aria-label={t("header.newOrg")}
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-control)] bg-[var(--surface-control)] text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <PlusIcon className="h-4 w-4" aria-hidden="true" />
+                </TooltipTrigger>
+                <TooltipContent
+                  side="right"
+                  sideOffset={8}
+                  className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)]"
+                >
+                  {t("header.newOrg")}
+                </TooltipContent>
+              </Tooltip>
+            ) : null}
           </div>
         ) : (
           <div className="flex flex-col items-center gap-1.5 border-b border-[var(--border-subtle)] py-2.5">
@@ -606,17 +615,19 @@ function CrmShellInner({ children }: { children: ReactNode }) {
                   </div>
                   <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] p-3">
                     <div className="min-w-0 flex-1">{workspaceSwitcher}</div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        setCreateOrgOpen(true);
-                      }}
-                      aria-label={t("header.newOrg")}
-                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-control)] bg-[var(--surface-control)] text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)]"
-                    >
-                      <PlusIcon className="h-4 w-4" aria-hidden="true" />
-                    </button>
+                    {sessionUser?.isPlatformAdmin ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          setCreateOrgOpen(true);
+                        }}
+                        aria-label={t("header.newOrg")}
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-control)] bg-[var(--surface-control)] text-[var(--text-secondary)] hover:bg-[var(--surface-control-hover)]"
+                      >
+                        <PlusIcon className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    ) : null}
                   </div>
                   <Suspense fallback={<div className="flex-1" />}>
                     <SidebarNavList
@@ -784,7 +795,7 @@ function CrmShellInner({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      {createOrgOpen ? (
+      {sessionUser?.isPlatformAdmin && createOrgOpen ? (
         <CreateOrganizationDialog
           open={createOrgOpen}
           onOpenChange={setCreateOrgOpen}

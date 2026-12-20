@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Post,
   Req,
@@ -9,6 +10,7 @@ import {
 import type { Request } from 'express';
 import { AuthService } from '../auth/auth.service.js';
 import { readSessionToken } from '../auth/session.util.js';
+import { isPlatformAdmin } from '../platform-admin/platform-admin.config.js';
 import { PERMISSIONS } from '../rbac/permissions.constants.js';
 import {
   RequirePermissions,
@@ -30,21 +32,21 @@ export class TenantsController {
     private readonly authService: AuthService,
   ) {}
 
-  private async resolveUserId(request: Request): Promise<string> {
+  private async resolveUser(request: Request) {
     const token = readSessionToken(request.headers);
     if (!token) {
       throw new UnauthorizedException('Sign in required');
     }
     const session = await this.authService.getSession(token);
-    return session.user.id;
+    return session.user;
   }
 
   @Get()
   @PublicTenant()
   @SkipPermissions()
   async findAllActive(@Req() request: Request) {
-    const userId = await this.resolveUserId(request);
-    return this.tenantsService.findAllActiveForUser(userId);
+    const user = await this.resolveUser(request);
+    return this.tenantsService.findAllActiveForUser(user.id);
   }
 
   @Post()
@@ -54,8 +56,13 @@ export class TenantsController {
     @Body() body: CreateTenantDto,
     @Req() request: Request,
   ) {
-    const userId = await this.resolveUserId(request);
-    return this.tenantsService.create(body, { userId } as ActiveActor);
+    const user = await this.resolveUser(request);
+    if (!isPlatformAdmin(user.email)) {
+      throw new ForbiddenException(
+        'Only platform administrators can create organizations.',
+      );
+    }
+    return this.tenantsService.create(body, { userId: user.id } as ActiveActor);
   }
 
   @Get('current')
