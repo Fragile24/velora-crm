@@ -89,14 +89,25 @@ export function parseVndAmountFromText(text: string): number | null {
   const generic = /(?:^|[\s:])([0-9][0-9.,]*)\s*(?:VND|VNĐ|đ)/i.exec(text);
   const raw = (plus ?? generic)?.[1];
   if (!raw) return null;
-  const amount = Number(raw.replace(/[.,]/g, ''));
+  // Strip trailing .00 or ,00 decimal cents (VND has no minor unit) before
+  // removing thousands separators so "690000.00 VND" parses as 690000.
+  const withoutZeroDecimals = raw.replace(/[.,]00$/, '');
+  const amount = Number(withoutZeroDecimals.replace(/[.,]/g, ''));
   return Number.isInteger(amount) && amount > 0 ? amount : null;
 }
 
+export function hasExplicitIncomingMarker(text: string): boolean {
+  return /(?:^|[\s:])\+\s*[0-9][0-9.,]*\s*(?:VND|VNĐ|đ)/i.test(text);
+}
+
+const OUTGOING_KEYWORDS =
+  /\b(chuyển\s*(?:tiền|khoản)|chuyen\s*(?:tien|khoan)|rút\s*tiền|rut\s*tien|thanh\s*toán|thanh\s*toan|trừ\s*tiền|tru\s*tien|ghi\s*nợ|ghi\s*no|chi\s*tiền|chi\s*tien|debit|outgoing)\b/i;
+
 export function looksLikeOutgoingTransfer(text: string): boolean {
+  const credit = hasExplicitIncomingMarker(text);
+  if (credit) return false;
   const debit = /[-−]\s*[0-9][0-9.,]*\s*(?:VND|VNĐ|đ)/i.test(text);
-  const credit = /\+\s*[0-9][0-9.,]*\s*(?:VND|VNĐ|đ)/i.test(text);
-  return debit && !credit;
+  return debit || OUTGOING_KEYWORDS.test(text);
 }
 
 export interface ParsedStripeEvent {

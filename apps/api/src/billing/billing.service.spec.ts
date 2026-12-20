@@ -6,6 +6,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { ActiveActor } from '../tenancy/tenant-context.service.js';
+import type { BillingReceiptService } from './billing-receipt.service.js';
 import type { BillingRepository } from './billing.repository.js';
 import { BillingService } from './billing.service.js';
 import { hmacSha256Hex } from './providers/signature.util.js';
@@ -26,7 +27,9 @@ const ACTOR: ActiveActor = {
   permissions: [],
 };
 
-function makeService() {
+function makeService(receipts?: {
+  sendReceiptForPayment: ReturnType<typeof vi.fn>;
+}) {
   const repository = {
     getTenant: vi.fn(),
     findSubscription: vi.fn(),
@@ -48,8 +51,10 @@ function makeService() {
   };
   const service = new BillingService(
     repository as unknown as BillingRepository,
+    undefined,
+    receipts as unknown as BillingReceiptService | undefined,
   );
-  return { service, repository };
+  return { service, repository, receipts };
 }
 
 const ENV_KEYS = [
@@ -132,7 +137,8 @@ describe('BillingService', () => {
 
   it('allows configured platform billing reviewers to confirm pending bank transfers', async () => {
     process.env.BILLING_ADMIN_EMAILS = 'ops@velora.test, owner@example.com';
-    const { service, repository } = makeService();
+    const receipts = { sendReceiptForPayment: vi.fn().mockResolvedValue(true) };
+    const { service, repository } = makeService(receipts);
     const pendingBank = {
       id: 'pay_1',
       reference: 'VL12345',
@@ -156,6 +162,10 @@ describe('BillingService', () => {
     const result = await service.confirmPayment('tenant_1', ACTOR, 'pay_1');
     expect(result.status).toBe('PAID');
     expect(repository.activatePayment).toHaveBeenCalledTimes(1);
+    expect(receipts.sendReceiptForPayment).toHaveBeenCalledWith(
+      'tenant_1',
+      'pay_1',
+    );
   });
 
   it('prevents resurrecting a cancelled or failed bank transfer via markTransferred', async () => {
@@ -284,11 +294,15 @@ describe('BillingService', () => {
         Buffer.from(tamperedBody),
         sign(tamperedBody),
       ),
-    ).rejects.toThrow('Stripe checkout amount does not match.');
+    ).resolves.toEqual({ received: true, rejected: true });
+    expect(repository.markEventFailed).toHaveBeenCalledWith(
+      'be_1',
+      'Stripe checkout amount does not match.',
+    );
     expect(repository.activatePayment).not.toHaveBeenCalled();
   });
 
-  it('downgrades incomplete or paused Stripe subscriptions to Starter', async () => {
+  it('ignores in-flight incomplete Stripe subscription updates and downgrades terminal states', async () => {
     process.env.BILLING_STRIPE_SECRET_KEY = 'sk_test';
     process.env.BILLING_STRIPE_WEBHOOK_SECRET = 'whsec_test';
     const { service, repository } = makeService();
@@ -297,7 +311,12 @@ describe('BillingService', () => {
       isNew: true,
     });
 
-    const body = JSON.stringify({
+    const sign = (raw: string) => {
+      const ts = Math.floor(Date.now() / 1000);
+      return `t=${ts},v1=${hmacSha256Hex('whsec_test', `${ts}.${raw}`)}`;
+    };
+
+    const incompleteBody = JSON.stringify({
       id: 'evt_incomplete',
       type: 'customer.subscription.updated',
       data: {
@@ -314,10 +333,35 @@ describe('BillingService', () => {
         },
       },
     });
-    const ts = Math.floor(Date.now() / 1000);
-    const sig = hmacSha256Hex('whsec_test', `${ts}.${body}`);
 
-    await service.handleStripeWebhook(Buffer.from(body), `t=${ts},v1=${sig}`);
+    await service.handleStripeWebhook(
+      Buffer.from(incompleteBody),
+      sign(incompleteBody),
+    );
+    expect(repository.syncStripeSubscription).not.toHaveBeenCalled();
+
+    const pausedBody = JSON.stringify({
+      id: 'evt_paused',
+      type: 'customer.subscription.updated',
+      data: {
+        object: {
+          id: 'sub_1',
+          customer: 'cus_1',
+          status: 'paused',
+          cancel_at_period_end: false,
+          metadata: {
+            tenantId: 'tenant_1',
+            plan: 'ENTERPRISE',
+            interval: 'MONTHLY',
+          },
+        },
+      },
+    });
+
+    await service.handleStripeWebhook(
+      Buffer.from(pausedBody),
+      sign(pausedBody),
+    );
     expect(repository.syncStripeSubscription).toHaveBeenCalledWith(
       expect.objectContaining({ downgrade: true, status: 'CANCELED' }),
     );
@@ -483,7 +527,8 @@ describe('BillingService', () => {
   it('begins the event before locking and threads the lock transaction through all writes', async () => {
     process.env.BILLING_STRIPE_SECRET_KEY = 'sk_test';
     process.env.BILLING_STRIPE_WEBHOOK_SECRET = 'whsec_test';
-    const { service, repository } = makeService();
+    const receipts = { sendReceiptForPayment: vi.fn().mockResolvedValue(true) };
+    const { service, repository } = makeService(receipts);
     const order: string[] = [];
     const lockTx = { tx: 'lock' } as unknown as Prisma.TransactionClient;
     repository.beginEvent.mockImplementation(async () => {
@@ -564,6 +609,11 @@ describe('BillingService', () => {
     expect(repository.markEventProcessed).toHaveBeenCalledWith(
       'be_lock',
       lockTx,
+    );
+    expect(receipts.sendReceiptForPayment).toHaveBeenCalledTimes(1);
+    expect(receipts.sendReceiptForPayment).toHaveBeenCalledWith(
+      'tenant_1',
+      'pay_1',
     );
 
     const second = await service.handleStripeWebhook(

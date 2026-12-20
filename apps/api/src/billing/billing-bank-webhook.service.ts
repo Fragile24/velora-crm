@@ -2,15 +2,18 @@ import { createHash } from 'node:crypto';
 import {
   BadRequestException,
   Injectable,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import { isPaidPlan } from './billing.constants.js';
 import { getBankConfig, getBankWebhookConfig } from './billing.config.js';
+import { BillingReceiptService } from './billing-receipt.service.js';
 import { BillingRepository } from './billing.repository.js';
 import {
   extractBankPaymentReference,
+  hasExplicitIncomingMarker,
   looksLikeOutgoingTransfer,
   normalizeBankAccountNumber,
   parseBankRelayPayload,
@@ -20,7 +23,10 @@ import { safeEqualText } from './providers/signature.util.js';
 
 @Injectable()
 export class BillingBankWebhookService {
-  constructor(private readonly repository: BillingRepository) {}
+  constructor(
+    private readonly repository: BillingRepository,
+    @Optional() private readonly receipts?: BillingReceiptService,
+  ) {}
 
   async handleWebhook(input: {
     rawBody: Buffer | undefined;
@@ -62,6 +68,12 @@ export class BillingBankWebhookService {
       return { success: true };
     }
     if (looksLikeOutgoingTransfer(allText)) return { success: true };
+    if (
+      !payload.transferType &&
+      !hasExplicitIncomingMarker(allText)
+    ) {
+      return { success: true };
+    }
 
     const reference = extractBankPaymentReference(
       payload.content,
@@ -95,6 +107,7 @@ export class BillingBankWebhookService {
     });
     if (!isNew && event.processedAt) return { success: true };
 
+    const activated: Array<{ tenantId: string; paymentId: string }> = [];
     const execute = async (tx?: Prisma.TransactionClient): Promise<void> => {
       if (tx && typeof this.repository.findEventById === 'function') {
         const current = await this.repository.findEventById(event.id, tx);
@@ -148,6 +161,7 @@ export class BillingBankWebhookService {
       };
       if (tx) await this.repository.activatePayment(activation, tx);
       else await this.repository.activatePayment(activation);
+      activated.push({ tenantId: match.tenantId, paymentId: payment.id });
       await this.markProcessed(event.id, tx);
     };
 
@@ -159,6 +173,12 @@ export class BillingBankWebhookService {
         error instanceof Error ? error.message : 'Unknown webhook error',
       );
       throw error;
+    }
+    for (const receipt of activated) {
+      void this.receipts?.sendReceiptForPayment(
+        receipt.tenantId,
+        receipt.paymentId,
+      );
     }
     return { success: true };
   }

@@ -6,6 +6,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '../generated/prisma/client.js';
 import { BillingBankWebhookService } from './billing-bank-webhook.service.js';
+import type { BillingReceiptService } from './billing-receipt.service.js';
 import type { BillingRepository } from './billing.repository.js';
 
 const ENV_KEYS = [
@@ -16,7 +17,9 @@ const ENV_KEYS = [
   'BILLING_BANK_WEBHOOK_KEY',
 ] as const;
 
-function makeService() {
+function makeService(receipts?: {
+  sendReceiptForPayment: ReturnType<typeof vi.fn>;
+}) {
   const repository = {
     resolveBankPaymentReference: vi.fn(),
     beginEvent: vi.fn(),
@@ -35,8 +38,9 @@ function makeService() {
   };
   const service = new BillingBankWebhookService(
     repository as unknown as BillingRepository,
+    receipts as unknown as BillingReceiptService | undefined,
   );
-  return { service, repository };
+  return { service, repository, receipts };
 }
 
 const PENDING_BANK_PAYMENT = {
@@ -131,6 +135,24 @@ describe('BillingBankWebhookService', () => {
     ).resolves.toEqual({ success: true });
     await expect(
       service.handleWebhook(
+        request(
+          notificationPayload({
+            text: 'Chuyen tien 690,000 VND den STK 123456 ND: VELORA VL9A2B3C4D5E',
+          }),
+        ),
+      ),
+    ).resolves.toEqual({ success: true });
+    await expect(
+      service.handleWebhook(
+        request(
+          notificationPayload({
+            text: 'Agribank: TK 9704051028195496 690,000 VND ND: VELORA VL9A2B3C4D5E',
+          }),
+        ),
+      ),
+    ).resolves.toEqual({ success: true });
+    await expect(
+      service.handleWebhook(
         request(notificationPayload({ text: 'Agribank: +690,000 VND tien hang' })),
       ),
     ).resolves.toEqual({ success: true });
@@ -141,7 +163,8 @@ describe('BillingBankWebhookService', () => {
 
   it('parses the amount from the notification text and activates the payment', async () => {
     configure();
-    const { service, repository } = makeService();
+    const receipts = { sendReceiptForPayment: vi.fn().mockResolvedValue(true) };
+    const { service, repository } = makeService(receipts);
     repository.resolveBankPaymentReference.mockResolvedValue({
       paymentId: 'pay_1',
       tenantId: 'tenant_1',
@@ -178,6 +201,10 @@ describe('BillingBankWebhookService', () => {
     expect(repository.markEventProcessed).toHaveBeenCalledWith('be_1', {
       tx: 'lock',
     });
+    expect(receipts.sendReceiptForPayment).toHaveBeenCalledWith(
+      'tenant_1',
+      'pay_1',
+    );
   });
 
   it('rejects an unreadable amount and an amount mismatch', async () => {

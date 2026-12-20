@@ -10,6 +10,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { BillingReceiptService } from '../billing/billing-receipt.service.js';
 import { PublicTenant } from '../tenancy/public-tenant.decorator.js';
 import {
   AllowBillingReviewer,
@@ -40,6 +41,7 @@ export class PlatformAdminController {
     private readonly service: PlatformAdminService,
     private readonly usersService: PlatformAdminUsersService,
     private readonly launchService: PlatformLaunchService,
+    private readonly billingReceipts: BillingReceiptService,
   ) {}
 
   @Get('release')
@@ -98,18 +100,22 @@ export class PlatformAdminController {
 
   @Post('tenants/:tenantId/payments/:paymentId/resolve')
   @AllowBillingReviewer()
-  resolveTenantPayment(
+  async resolveTenantPayment(
     @Param('tenantId') tenantId: string,
     @Param('paymentId') paymentId: string,
     @Body() body: ResolveTenantPaymentDto,
     @Req() request: PlatformAdminRequest,
   ) {
-    return this.service.resolveTenantPayment(
+    const result = await this.service.resolveTenantPayment(
       tenantId,
       paymentId,
       body,
       request.platformAdmin!,
     );
+    if (body?.status === 'PAID') {
+      void this.billingReceipts.sendReceiptForPayment(tenantId, paymentId);
+    }
+    return result;
   }
 
   @Post('tenants/:tenantId/members')

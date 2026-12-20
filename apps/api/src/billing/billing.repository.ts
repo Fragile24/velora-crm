@@ -48,6 +48,7 @@ export interface ActivatePaymentInput {
   actorId?: string | null;
   startAtExistingEnd?: boolean;
   auditAction: string;
+  onCancelStripeSubscription?: (subscriptionId: string) => void;
   stripe?: {
     status?: BillingSubscriptionStatus;
     customerId?: string | null;
@@ -71,6 +72,7 @@ export interface StripeSubscriptionSyncInput {
   downgrade: boolean;
   isCreated?: boolean;
   shouldCancelInStripe?: boolean;
+  onCancelStripeSubscription?: (subscriptionId: string) => void;
 }
 
 export interface EventInput {
@@ -342,7 +344,8 @@ export class BillingRepository {
     input: ActivatePaymentInput,
     tx?: Prisma.TransactionClient,
   ): Promise<{ payment: BillingPayment; subscription: BillingSubscription }> {
-    return this.withTenantTx(
+    let stripeSubIdToCancel: string | null = null;
+    const outcome = await this.withTenantTx(
       input.tenantId,
       async (client, tenantId) => {
         await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('billing_tenant:' || ${tenantId}))`;
@@ -445,18 +448,9 @@ export class BillingRepository {
 
         if (
           existing?.stripeSubscriptionId &&
-          nextStripeSubId !== existing.stripeSubscriptionId &&
-          getStripeConfig().enabled
+          nextStripeSubId !== existing.stripeSubscriptionId
         ) {
-          try {
-            await cancelStripeSubscription(existing.stripeSubscriptionId);
-          } catch (error) {
-            this.logger.error(
-              `Failed to cancel replaced Stripe subscription ${existing.stripeSubscriptionId}`,
-              error instanceof Error ? error.stack : undefined,
-            );
-            throw error;
-          }
+          stripeSubIdToCancel = existing.stripeSubscriptionId;
         }
 
         const subscription = await client.billingSubscription.upsert({
@@ -522,13 +516,31 @@ export class BillingRepository {
       },
       tx,
     );
+
+    if (stripeSubIdToCancel) {
+      if (input.onCancelStripeSubscription) {
+        input.onCancelStripeSubscription(stripeSubIdToCancel);
+      } else if (getStripeConfig().enabled) {
+        try {
+          await cancelStripeSubscription(stripeSubIdToCancel);
+        } catch (error) {
+          this.logger.error(
+            `Failed to cancel replaced Stripe subscription ${stripeSubIdToCancel} after activation commit`,
+            error instanceof Error ? error.stack : undefined,
+          );
+        }
+      }
+    }
+
+    return outcome;
   }
 
   async syncStripeSubscription(
     input: StripeSubscriptionSyncInput,
     tx?: Prisma.TransactionClient,
   ): Promise<BillingSubscription> {
-    return this.withTenantTx(
+    let stripeSubIdToCancel: string | null = null;
+    const subscription = await this.withTenantTx(
       input.tenantId,
       async (client, tenantId) => {
         await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('billing_tenant:' || ${tenantId}))`;
@@ -577,18 +589,9 @@ export class BillingRepository {
         if (
           input.downgrade &&
           input.shouldCancelInStripe &&
-          input.stripeSubscriptionId &&
-          getStripeConfig().enabled
+          input.stripeSubscriptionId
         ) {
-          try {
-            await cancelStripeSubscription(input.stripeSubscriptionId);
-          } catch (error) {
-            this.logger.warn(
-              `Stripe subscription ${input.stripeSubscriptionId} could not be canceled on downgrade: ${
-                error instanceof Error ? error.message : 'unknown error'
-              }`,
-            );
-          }
+          stripeSubIdToCancel = input.stripeSubscriptionId;
         }
 
         const subscription = await client.billingSubscription.upsert({
@@ -647,6 +650,24 @@ export class BillingRepository {
       },
       tx,
     );
+
+    if (stripeSubIdToCancel) {
+      if (input.onCancelStripeSubscription) {
+        input.onCancelStripeSubscription(stripeSubIdToCancel);
+      } else if (getStripeConfig().enabled) {
+        try {
+          await cancelStripeSubscription(stripeSubIdToCancel);
+        } catch (error) {
+          this.logger.warn(
+            `Stripe subscription ${stripeSubIdToCancel} could not be canceled on downgrade: ${
+              error instanceof Error ? error.message : 'unknown error'
+            }`,
+          );
+        }
+      }
+    }
+
+    return subscription;
   }
 
   async setCancelAtPeriodEnd(
@@ -701,89 +722,101 @@ export class BillingRepository {
       return subscription;
     }
 
-    if (
-      subscription.stripeSubscriptionId &&
-      !isCanceled &&
-      getStripeConfig().enabled
-    ) {
+    let stripeSubIdToCancel: string | null = null;
+    const updated = await this.tenantDb.withExplicitTenant(
+      tenantId,
+      async (tx, activeId) => {
+        if (typeof tx.$executeRaw === 'function') {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('billing_tenant:' || ${activeId}))`;
+        }
+        const before = await tx.billingSubscription.findUnique({
+          where: { tenantId: activeId },
+          select: { stripeSubscriptionId: true, status: true },
+        });
+        const claim = await tx.billingSubscription.updateMany({
+          where: {
+            tenantId: activeId,
+            plan: { not: 'FREE' },
+            OR: [
+              { status: 'CANCELED' },
+              {
+                provider: { not: 'STRIPE' },
+                currentPeriodEnd: { lte: now },
+              },
+              {
+                stripeSubscriptionId: null,
+                currentPeriodEnd: { lte: now },
+              },
+              {
+                provider: 'STRIPE',
+                stripeSubscriptionId: { not: null },
+                status: 'PAST_DUE',
+                currentPeriodStart: { lte: graceCutoff },
+              },
+              {
+                provider: 'STRIPE',
+                stripeSubscriptionId: { not: null },
+                status: 'PAST_DUE',
+                currentPeriodStart: null,
+                currentPeriodEnd: { lte: graceCutoff },
+              },
+            ],
+          },
+          data: {
+            plan: 'FREE',
+            status: 'CANCELED',
+            cancelAtPeriodEnd: false,
+            stripeSubscriptionId: null,
+          },
+        });
+
+        const current = await tx.billingSubscription.findUnique({
+          where: { tenantId: activeId },
+        });
+        if (claim.count === 0) {
+          return current;
+        }
+        if (before?.stripeSubscriptionId && before.status !== 'CANCELED') {
+          stripeSubIdToCancel = before.stripeSubscriptionId;
+        }
+
+        await tx.tenant.update({
+          where: { id: activeId },
+          data: { plan: 'FREE' },
+        });
+        await tx.organizationAuditLog.create({
+          data: {
+            tenantId: activeId,
+            actorId: null,
+            action: 'BILLING_PLAN_CHANGED',
+            targetType: 'ORGANIZATION',
+            targetId: activeId,
+            targetLabel: `${getPlanLabel('FREE')} plan`,
+            metadata: {
+              reason: pastDueExpired
+                ? 'stripe_past_due_expired'
+                : isCanceled
+                  ? 'subscription_canceled'
+                  : 'period_ended',
+            },
+          },
+        });
+        return current;
+      },
+    );
+
+    if (stripeSubIdToCancel && getStripeConfig().enabled) {
       try {
-        await cancelStripeSubscription(subscription.stripeSubscriptionId);
+        await cancelStripeSubscription(stripeSubIdToCancel);
       } catch (error) {
         this.logger.error(
-          `Failed to cancel Stripe subscription ${subscription.stripeSubscriptionId} while expiring local access`,
+          `Failed to cancel Stripe subscription ${stripeSubIdToCancel} after expiring local access`,
           error instanceof Error ? error.stack : undefined,
         );
       }
     }
 
-    return this.tenantDb.withExplicitTenant(tenantId, async (tx, activeId) => {
-      const claim = await tx.billingSubscription.updateMany({
-        where: {
-          tenantId: activeId,
-          plan: { not: 'FREE' },
-          OR: [
-            { status: 'CANCELED' },
-            {
-              provider: { not: 'STRIPE' },
-              currentPeriodEnd: { lte: now },
-            },
-            {
-              stripeSubscriptionId: null,
-              currentPeriodEnd: { lte: now },
-            },
-            {
-              provider: 'STRIPE',
-              stripeSubscriptionId: { not: null },
-              status: 'PAST_DUE',
-              currentPeriodStart: { lte: graceCutoff },
-            },
-            {
-              provider: 'STRIPE',
-              stripeSubscriptionId: { not: null },
-              status: 'PAST_DUE',
-              currentPeriodStart: null,
-              currentPeriodEnd: { lte: graceCutoff },
-            },
-          ],
-        },
-        data: {
-          plan: 'FREE',
-          status: 'CANCELED',
-          cancelAtPeriodEnd: false,
-          stripeSubscriptionId: null,
-        },
-      });
-
-      const current = await tx.billingSubscription.findUnique({
-        where: { tenantId: activeId },
-      });
-      if (claim.count === 0) {
-        return current;
-      }
-
-      await tx.tenant.update({
-        where: { id: activeId },
-        data: { plan: 'FREE' },
-      });
-      await tx.organizationAuditLog.create({
-        data: {
-          tenantId: activeId,
-          actorId: null,
-          action: 'BILLING_PLAN_CHANGED',
-          targetType: 'ORGANIZATION',
-          targetId: activeId,
-          targetLabel: `${getPlanLabel('FREE')} plan`,
-          metadata: {
-            reason: pastDueExpired
-              ? 'stripe_past_due_expired'
-              : isCanceled
-                ? 'subscription_canceled'
-                : 'period_ended',
-          },
-        },
-      });
-      return current;
-    });
+    return updated;
   }
 
   async recordAudit(input: {

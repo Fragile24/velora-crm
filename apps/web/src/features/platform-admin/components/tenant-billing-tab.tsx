@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { getErrorMessage } from "@/lib/i18n/error-messages";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import {
@@ -63,6 +63,24 @@ export function TenantBillingTab({
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPlan(detail.tenant.plan);
+    setInterval(detail.subscription?.interval ?? "MONTHLY");
+    setSubStatus(
+      detail.subscription?.status ??
+        (detail.tenant.plan === "FREE" ? "CANCELED" : "ACTIVE"),
+    );
+    setPeriodEnd(toDateInputValue(detail.subscription?.currentPeriodEnd));
+    setCancelAtPeriodEnd(detail.subscription?.cancelAtPeriodEnd ?? false);
+  }, [
+    detail.tenant.id,
+    detail.tenant.plan,
+    detail.subscription?.interval,
+    detail.subscription?.status,
+    detail.subscription?.currentPeriodEnd,
+    detail.subscription?.cancelAtPeriodEnd,
+  ]);
 
   const effectiveSubStatus: BillingSubStatusCode =
     plan === "FREE" ? "CANCELED" : subStatus === "CANCELED" ? "ACTIVE" : subStatus;

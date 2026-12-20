@@ -108,21 +108,17 @@ export class TenantGuard implements CanActivate {
           isStripePastDueExpired(sub),
       );
       if (isExpiredNonStripe || isCanceledSub || isExpiredPastDueStripe) {
-        if (
-          sub?.stripeSubscriptionId &&
-          sub.status !== 'CANCELED' &&
-          getStripeConfig().enabled
-        ) {
+        const stripeSubIdToCancel = await this.expireStalePlan(tenant.id);
+        if (stripeSubIdToCancel && getStripeConfig().enabled) {
           try {
-            await cancelStripeSubscription(sub.stripeSubscriptionId);
+            await cancelStripeSubscription(stripeSubIdToCancel);
           } catch (error) {
             this.logger.error(
-              `Failed to cancel Stripe subscription for tenant ${tenant.id}`,
+              `Failed to cancel Stripe subscription for tenant ${tenant.id} after expiring local access`,
               error instanceof Error ? error.stack : undefined,
             );
           }
         }
-        await this.expireStalePlan(tenant.id);
         const refreshed = await this.prisma.tenant.findUnique({
           where: { id: tenant.id },
           select: { plan: true },
@@ -169,14 +165,21 @@ export class TenantGuard implements CanActivate {
     }
   }
 
-  private async expireStalePlan(tenantId: string): Promise<boolean> {
-    if (typeof this.prisma.$transaction !== 'function') return false;
+  private async expireStalePlan(tenantId: string): Promise<string | null> {
+    if (typeof this.prisma.$transaction !== 'function') return null;
     const now = new Date();
     const graceCutoff = new Date(now.getTime() - STRIPE_PAST_DUE_GRACE_MS);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+        if (typeof tx.$executeRaw === 'function') {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('billing_tenant:' || ${tenantId}))`;
+        }
+        const before = await tx.billingSubscription.findUnique({
+          where: { tenantId },
+          select: { stripeSubscriptionId: true, status: true },
+        });
         const updated = await tx.billingSubscription.updateMany({
           where: {
             tenantId,
@@ -232,7 +235,7 @@ export class TenantGuard implements CanActivate {
           }
         }
         if (!shouldReconcile) {
-          return false;
+          return null;
         }
 
         await tx.tenant.update({
@@ -250,14 +253,21 @@ export class TenantGuard implements CanActivate {
             metadata: { reason: 'period_ended' },
           },
         });
-        return true;
+        if (
+          updated.count > 0 &&
+          before?.stripeSubscriptionId &&
+          before.status !== 'CANCELED'
+        ) {
+          return before.stripeSubscriptionId;
+        }
+        return null;
       });
     } catch (error) {
       this.logger.error(
         `Failed to expire stale plan for tenant ${tenantId}`,
         error instanceof Error ? error.stack : undefined,
       );
-      return false;
+      return null;
     }
   }
 

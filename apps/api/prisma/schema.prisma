@@ -868,6 +868,7 @@ model BillingPayment {
   checkoutUrl       String?              @map("checkout_url") @db.Text
   paidAt            DateTime?            @map("paid_at")
   periodEnd         DateTime?            @map("period_end")
+  receiptEmailedAt  DateTime?            @map("receipt_emailed_at")
   createdById       String?              @map("created_by_id")
   metadata          Json?
   tenant            Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)

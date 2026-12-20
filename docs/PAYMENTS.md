@@ -1,6 +1,6 @@
 # Plan Billing — Stripe and Bank Transfer
 
-Workspace plans are billed through three channels:
+Workspace plans are billed through two channels:
 
 | Channel | Type | Currency | Confirmation |
 | --- | --- | --- | --- |
@@ -87,10 +87,12 @@ transaction notifications to `POST /api/billing/webhooks/bank`:
      `X-Velora-Webhook-Key: <BILLING_BANK_WEBHOOK_KEY>`.
    - Body (JSON):
      ```json
-     {"accountNumber":"9704051028195496","text":"{notification_message}"}
+     {"accountNumber":"9704051028195496","transferType":"in","text":"{notification_message}"}
      ```
      Optionally add `"transactionId"` for exact deduplication, or structured
-     `"amount"`, `"content"`, and `"transferType":"in"` fields.
+     `"amount"` and `"content"` fields. When `"transferType"` is omitted, the
+     endpoint requires an explicit `+<amount> VND` credit marker in the text
+     so outgoing transfers cannot accidentally activate a plan.
 4. When a notification arrives, the endpoint checks the webhook key and account
    number, extracts the amount (preferring a `+amount VND` match) and the `VL...`
    reference from the notification text, rejects amount mismatches, deduplicates
@@ -105,6 +107,21 @@ apps' notifications to automations.
 Bank reconciliation without any relay is manual. To automate it differently, add
 a provider callback that matches the transfer note to
 `billing_payments.reference` and calls the same confirm path.
+
+## Payment receipts
+
+When a payment is activated — through Stripe Checkout confirmation, manual bank
+transfer review, the phone-relay bank webhook, or a platform-admin payment
+resolution — the API emails a plain-text receipt via the configured SMTP
+settings (`SMTP_*`). The receipt includes the workspace name, plan and interval,
+amount and currency, payment method, payment reference, paid date, period end,
+and billing link.
+
+The email goes to the user who started the checkout (`created_by_id`), falling
+back to an active workspace owner/admin. Receipts are attempted once per payment
+using the `billing_payments.receipt_emailed_at` claim; if SMTP delivery fails,
+the payment still activates, the failure is logged, and the claim is released.
+Stripe subscription renewals are not yet emailed separately.
 
 ## Permissions and audit
 
@@ -136,7 +153,9 @@ organization audit log and shown in the Audit tab.
 
 ## Known limits
 
-- Refunds and tax invoices are not implemented.
+- Refunds and tax invoices are not implemented; payment receipts are plain-text
+  confirmations and are not VAT e-invoices. Stripe subscription renewals are not
+  yet emailed separately.
 - Paid periods automatically expire and revert to Starter both on workspace entry (`TenantGuard`) and when opening billing (`BillingRepository.expireIfNeeded`).
 - Bank transfers without the phone relay or another provider callback require a
   platform billing reviewer (`BILLING_ADMIN_EMAILS` or `PLATFORM_ADMIN_EMAILS`)

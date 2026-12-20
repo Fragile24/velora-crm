@@ -36,6 +36,7 @@ import {
   isBillingReviewer,
 } from './billing.config.js';
 import { BillingRepository } from './billing.repository.js';
+import { BillingReceiptService } from './billing-receipt.service.js';
 import {
   asBoolean,
   asNumber,
@@ -56,6 +57,7 @@ import {
 } from './dto/billing.dto.js';
 import { buildBankTransferInfo } from './providers/bank.provider.js';
 import {
+  cancelStripeSubscription,
   createStripeCheckoutSession,
   createStripePortalSession,
   setStripeSubscriptionCancellation,
@@ -69,6 +71,7 @@ export class BillingService {
   constructor(
     private readonly repository: BillingRepository,
     @Optional() private readonly entitlements?: PlanEntitlementsService,
+    @Optional() private readonly receipts?: BillingReceiptService,
   ) {}
   async getEntitlements(tenantId: string): Promise<WorkspaceEntitlementsDto> {
     const [tenant, subscriptionRow] = await Promise.all([
@@ -346,6 +349,7 @@ export class BillingService {
       startAtExistingEnd: true,
       auditAction: 'BILLING_PAYMENT_CONFIRMED',
     });
+    void this.receipts?.sendReceiptForPayment(tenantId, result.payment.id);
     return toBillingPaymentDto(result.payment);
   }
   async rejectPayment(
@@ -453,7 +457,7 @@ export class BillingService {
   async handleStripeWebhook(
     rawBody: Buffer | undefined,
     signature: string | undefined,
-  ): Promise<{ received: boolean; duplicate?: boolean }> {
+  ): Promise<{ received: boolean; duplicate?: boolean; rejected?: boolean }> {
     const config = getStripeConfig();
     if (!config.enabled || !config.webhookSecret) {
       throw new ServiceUnavailableException(
@@ -489,6 +493,14 @@ export class BillingService {
     if (!isNew && record.processedAt) {
       return { received: true, duplicate: true };
     }
+    const receipts: Array<{ tenantId: string; paymentId: string }> = [];
+    const recordReceipt = (receipt: { tenantId: string; paymentId: string }) => {
+      receipts.push(receipt);
+    };
+    const stripeCancels: string[] = [];
+    const recordStripeCancel = (subscriptionId: string) => {
+      stripeCancels.push(subscriptionId);
+    };
     const execute = async (
       tx?: Prisma.TransactionClient,
     ): Promise<{ received: boolean; duplicate?: boolean }> => {
@@ -496,37 +508,96 @@ export class BillingService {
         const current = await this.repository.findEventById(record.id, tx);
         if (current?.processedAt) return { received: true, duplicate: true };
       }
-      if (tx) await this.processStripeEvent(event.type, event.object, tx);
-      else await this.processStripeEvent(event.type, event.object);
+      if (tx) {
+        await this.processStripeEvent(
+          event.type,
+          event.object,
+          tx,
+          recordReceipt,
+          recordStripeCancel,
+        );
+      } else {
+        await this.processStripeEvent(
+          event.type,
+          event.object,
+          undefined,
+          recordReceipt,
+          recordStripeCancel,
+        );
+      }
       await (tx
         ? this.repository.markEventProcessed(record.id, tx)
         : this.repository.markEventProcessed(record.id));
       return { received: true };
     };
+    let result: { received: boolean; duplicate?: boolean; rejected?: boolean };
     try {
-      return typeof this.repository.runWithEventLock === 'function'
-        ? await this.repository.runWithEventLock(
-            'STRIPE',
-            tenantId ?? event.id,
-            execute,
-          )
-        : await execute();
+      result =
+        typeof this.repository.runWithEventLock === 'function'
+          ? await this.repository.runWithEventLock(
+              'STRIPE',
+              tenantId ?? event.id,
+              execute,
+            )
+          : await execute();
     } catch (error) {
-      await this.repository.markEventFailed(
-        record.id,
-        error instanceof Error ? error.message : 'Unknown webhook error',
-      );
+      const message =
+        error instanceof Error ? error.message : 'Unknown webhook error';
+      await this.repository.markEventFailed(record.id, message);
+      if (
+        error instanceof BadRequestException ||
+        error instanceof ConflictException
+      ) {
+        this.logger.error(
+          `Stripe webhook event ${event.id} (${event.type}) permanently rejected: ${message}`,
+        );
+        return { received: true, rejected: true };
+      }
       throw error;
     }
+    if (stripeCancels.length > 0 && getStripeConfig().enabled) {
+      for (const subscriptionId of stripeCancels) {
+        try {
+          await cancelStripeSubscription(subscriptionId);
+        } catch (error) {
+          this.logger.error(
+            `Failed to cancel Stripe subscription ${subscriptionId} after webhook commit`,
+            error instanceof Error ? error.stack : undefined,
+          );
+        }
+      }
+    }
+    for (const receipt of receipts) {
+      void this.receipts?.sendReceiptForPayment(
+        receipt.tenantId,
+        receipt.paymentId,
+      );
+    }
+    return result;
   }
   private async processStripeEvent(
     type: string,
     object: JsonObject,
     tx?: Prisma.TransactionClient,
+    onActivated?: (receipt: { tenantId: string; paymentId: string }) => void,
+    onCancelStripeSubscription?: (subscriptionId: string) => void,
   ): Promise<void> {
     if (type === 'checkout.session.completed') {
-      if (tx) await this.handleStripeCheckoutCompleted(object, tx);
-      else await this.handleStripeCheckoutCompleted(object);
+      if (tx) {
+        await this.handleStripeCheckoutCompleted(
+          object,
+          tx,
+          onActivated,
+          onCancelStripeSubscription,
+        );
+      } else {
+        await this.handleStripeCheckoutCompleted(
+          object,
+          undefined,
+          onActivated,
+          onCancelStripeSubscription,
+        );
+      }
       return;
     }
     if (type === 'checkout.session.expired') {
@@ -539,13 +610,28 @@ export class BillingService {
       type === 'customer.subscription.updated' ||
       type === 'customer.subscription.deleted'
     ) {
-      if (tx) await this.handleStripeSubscriptionChanged(type, object, tx);
-      else await this.handleStripeSubscriptionChanged(type, object);
+      if (tx) {
+        await this.handleStripeSubscriptionChanged(
+          type,
+          object,
+          tx,
+          onCancelStripeSubscription,
+        );
+      } else {
+        await this.handleStripeSubscriptionChanged(
+          type,
+          object,
+          undefined,
+          onCancelStripeSubscription,
+        );
+      }
     }
   }
   private async handleStripeCheckoutCompleted(
     session: JsonObject,
     tx?: Prisma.TransactionClient,
+    onActivated?: (receipt: { tenantId: string; paymentId: string }) => void,
+    onCancelStripeSubscription?: (subscriptionId: string) => void,
   ): Promise<void> {
     if (asString(session.mode) !== 'subscription') return;
     const paymentStatus = asString(session.payment_status);
@@ -563,6 +649,9 @@ export class BillingService {
       !isPaidPlan(plan) ||
       !isBillingInterval(interval)
     ) {
+      this.logger.warn(
+        `Ignoring Stripe checkout.session.completed ${asString(session.id) ?? 'unknown'} due to missing/invalid metadata`,
+      );
       return;
     }
     const payment = tx
@@ -598,6 +687,7 @@ export class BillingService {
         'Stripe checkout currency does not match.',
       );
     }
+    if (payment.status === 'PAID') return;
     const activation = {
       tenantId,
       paymentId,
@@ -605,6 +695,9 @@ export class BillingService {
       interval,
       provider: 'STRIPE' as const,
       providerRef: sessionId,
+      ...(tx && onCancelStripeSubscription
+        ? { onCancelStripeSubscription }
+        : {}),
       stripe: {
         status: 'ACTIVE' as const,
         customerId: asString(session.customer),
@@ -614,6 +707,7 @@ export class BillingService {
     };
     if (tx) await this.repository.activatePayment(activation, tx);
     else await this.repository.activatePayment(activation);
+    onActivated?.({ tenantId, paymentId });
   }
   private async handleStripeCheckoutExpired(
     session: JsonObject,
@@ -641,6 +735,7 @@ export class BillingService {
     type: string,
     subscription: JsonObject,
     tx?: Prisma.TransactionClient,
+    onCancelStripeSubscription?: (subscriptionId: string) => void,
   ): Promise<void> {
     const metadata = asObject(subscription.metadata);
     const tenantId = asString(metadata.tenantId);
@@ -663,7 +758,8 @@ export class BillingService {
     }
     const stripeStatus = asString(subscription.status) ?? '';
     if (
-      type === 'customer.subscription.created' &&
+      (type === 'customer.subscription.created' ||
+        type === 'customer.subscription.updated') &&
       stripeStatus === 'incomplete'
     ) {
       return;
@@ -696,6 +792,9 @@ export class BillingService {
         type !== 'customer.subscription.deleted' &&
         stripeStatus !== 'canceled' &&
         stripeStatus !== 'incomplete_expired',
+      ...(tx && onCancelStripeSubscription
+        ? { onCancelStripeSubscription }
+        : {}),
     };
     if (tx) await this.repository.syncStripeSubscription(sync, tx);
     else await this.repository.syncStripeSubscription(sync);
